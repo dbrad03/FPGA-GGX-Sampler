@@ -125,7 +125,11 @@ package ggx_latency_pkg;
   // not the engine's. The only live instance is event_basis's, FOLD_INVSQRT=1.
   // 9 -> 10 for issue #25: the output scale was one stage doing a 16-way
   // barrel shift and a saturate, and is now two.
-  localparam int NORM3_WRAPPER_STAGES = 10;
+  // 10 -> 12 for issue #34: the square DSPs and the three s3a normalize DSPs
+  // each carried NO input register (routed: AREG=0 BREG=0), so the operand route
+  // and the whole multiply array shared a cycle. Stages 00p and s3p are the
+  // second operand register those DSPs absorb as AREG. Per-burst, so free.
+  localparam int NORM3_WRAPPER_STAGES = 12;
 
   // NOTE: norm3_pipelined_latency() was deleted along with its last reader when
   // the Oct32 encoder replaced the per-sample normalize (issue #16). norm3

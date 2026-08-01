@@ -227,8 +227,12 @@ module axis_ggx_event_basis #
 	/// DSP multiply is a clean reg -> DSP path. Shares the norm_en enable, so the
 	/// whole front (s0r, s0) stalls together with no data loss; adds one cycle.
 	logic s0r_valid;
-	logic signed [17:0] vx_r18, vy_r18;
-	logic signed [24:0] alpha_r25;
+	// (* keep *): stage 0P below is a SECOND operand register, for the warp DSPs to
+	// absorb as AREG/BREG (#34). Without the keep Vivado absorbs both and the
+	// rnd_s18/rnd_u25 carry lands back on the reg -> DSP path -- the relocation
+	// #24 paid 0.281 ns to undo. See docs/handoff.md, "#24 is DONE".
+	(* keep = "true" *) logic signed [17:0] vx_r18, vy_r18;
+	(* keep = "true" *) logic signed [24:0] alpha_r25;
 	logic signed [31:0] vz_0r;
 	always_ff @(posedge s00_axis_aclk) begin
 		if (s00_axis_aresetn==0) begin
@@ -245,6 +249,32 @@ module axis_ggx_event_basis #
 		end
 	end
 
+	/// STAGE 0P (#34): the operand register the two warp DSPs absorb as AREG/BREG.
+	///
+	/// 0R already registered these, but the routed netlist read `AREG=0 BREG=0
+	/// MREG=0 PREG=1` on both mul_pre_q131_uq032_to_q131 cells: nothing on the
+	/// DSP's input side, so the route out of vx_r18 and the whole 18x25 array sat
+	/// in one cycle. 10 of u_basis's 40 failing endpoints were these two cells
+	/// (8 on _return0, 2 on __0). Per-burst, so the cycle is free.
+	logic s0p_valid;
+	logic signed [17:0] vx_p18, vy_p18;
+	logic signed [24:0] alpha_p25;
+	logic signed [31:0] vz_0p;
+	always_ff @(posedge s00_axis_aclk) begin
+		if (s00_axis_aresetn==0) begin
+			s0p_valid <= 1'b0;
+			vx_p18 <= '0; vy_p18 <= '0; alpha_p25 <= '0; vz_0p <= '0;
+		end else if (norm_en) begin
+			s0p_valid <= s0r_valid;
+			if (s0r_valid) begin
+				vx_p18    <= vx_r18;
+				vy_p18    <= vy_r18;
+				alpha_p25 <= alpha_r25;
+				vz_0p     <= vz_0r;
+			end
+		end
+	end
+
 	/// STAGE 0: WARP VIEW VECTOR
 	logic s0_valid;
 	logic signed [31:0] vx_scaled, vy_scaled, vz_00; // Q1.31
@@ -253,11 +283,11 @@ module axis_ggx_event_basis #
 			s0_valid <= 1'b0;
 			vx_scaled <= '0; vy_scaled <= '0; vz_00 <= '0;
 		end else if (norm_en) begin
-			s0_valid <= s0r_valid;
-			if (s0r_valid) begin
-				vx_scaled <= mul_pre_q131_uq032_to_q131(vx_r18, alpha_r25);
-				vy_scaled <= mul_pre_q131_uq032_to_q131(vy_r18, alpha_r25);
-				vz_00 		<= vz_0r;
+			s0_valid <= s0p_valid;
+			if (s0p_valid) begin
+				vx_scaled <= mul_pre_q131_uq032_to_q131(vx_p18, alpha_p25);
+				vy_scaled <= mul_pre_q131_uq032_to_q131(vy_p18, alpha_p25);
+				vz_00 		<= vz_0p;
 			end
 		end
 	end
@@ -481,8 +511,10 @@ module axis_ggx_event_basis #
 	logic s3r_valid;
 	logic use_inv_sqrt_3r;
 	logic [95:0] Vh_3r;
-	logic signed [17:0] vhy_r18_3r, vhx_r18_3r;
-	logic signed [24:0] invlen_r25_3r;
+	// (* keep *): stage 3P below is the register the t1a DSPs absorb; these are the
+	// fabric capture that has to survive it. Same argument as 0R above.
+	(* keep = "true" *) logic signed [17:0] vhy_r18_3r, vhx_r18_3r;
+	(* keep = "true" *) logic signed [24:0] invlen_r25_3r;
 	always_ff @(posedge s00_axis_aclk) begin
 		if (s00_axis_aresetn==0) begin
 			s3r_valid <= 1'b0;
@@ -501,6 +533,37 @@ module axis_ggx_event_basis #
 		end
 	end
 
+	/// STAGE 3P (#34): the operand register the two t1a DSPs absorb as AREG/BREG.
+	///
+	/// Routed, `mul_pre_q131_q725_to_q8560_return0__0` read `AREG=0 BREG=0 MREG=0
+	/// PREG=1` and carried 6 failing endpoints (4 on A, 2 on B, worst -0.115, all
+	/// at ZERO logic levels -- the whole 18x25 array in the operand route's cycle).
+	/// Its sibling `_return0` already had AREG=1 BREG=1 and is NOT this defect: its
+	/// 3 inbound endpoints run 8 logic levels out of the inv_sqrt output and belong
+	/// to #36. This stage is for the sibling that has nothing to absorb.
+	logic s3p_valid;
+	logic use_inv_sqrt_3p;
+	logic [95:0] Vh_3p;
+	logic signed [17:0] vhy_p18, vhx_p18;
+	logic signed [24:0] invlen_p25;
+	always_ff @(posedge s00_axis_aclk) begin
+		if (s00_axis_aresetn==0) begin
+			s3p_valid <= 1'b0;
+			use_inv_sqrt_3p <= 1'b0;
+			Vh_3p <= '0;
+			vhy_p18 <= '0; vhx_p18 <= '0; invlen_p25 <= '0;
+		end else if (pipe_en) begin
+			s3p_valid <= s3r_valid;
+			if (s3r_valid) begin
+				use_inv_sqrt_3p <= use_inv_sqrt_3r;
+				Vh_3p           <= Vh_3r;
+				vhy_p18         <= vhy_r18_3r;
+				vhx_p18         <= vhx_r18_3r;
+				invlen_p25      <= invlen_r25_3r;
+			end
+		end
+	end
+
 	/// STAGE 4: FORM T1
 	logic s4a_valid, s4b_valid, s4c_valid;
 	logic use_inv_sqrt_40, use_inv_sqrt_41, use_inv_sqrt_42;
@@ -510,7 +573,8 @@ module axis_ggx_event_basis #
 	// Pre-rounded, pre-narrowed operands for the stage-5a DSP multiplies, computed
 	// here in 4c (where t1c / Vh_42 are already being registered) so the rounding
 	// carry chain does not sit on the reg -> DSP path in 5a. No added latency.
-	logic signed [24:0] t1c_x_r25, t1c_y_r25;
+	// (* keep *) with vh43_* below: stage 4E is the register the t2a DSPs absorb.
+	(* keep = "true" *) logic signed [24:0] t1c_x_r25, t1c_y_r25;
 	logic signed [17:0] vh42_z_r18, vh42_x_r18, vh42_y_r18;
 	logic [95:0] Vh_40, Vh_41, Vh_42;
 	// STAGE 4D (issue #17): splits satq131 from rnd_s25. Both used to run in 4c
@@ -524,7 +588,32 @@ module axis_ggx_event_basis #
 	logic use_inv_sqrt_43;
 	logic [95:0] Vh_43;
 	logic signed [31:0] t1c_x_d, t1c_y_d;
-	logic signed [17:0] vh43_z_r18, vh43_x_r18, vh43_y_r18;
+	// (* keep *): stage 4E below is the register the t2a DSPs absorb as AREG/BREG;
+	// these are the fabric capture that has to survive it (#34, and #24's trap).
+	(* keep = "true" *) logic signed [17:0] vh43_z_r18, vh43_x_r18, vh43_y_r18;
+
+	// STAGE 4A2 (#34, Form 2): a second PRODUCT register for the t1a multiplies.
+	// `mul_pre_q131_q725_to_q8560_return0` is one of only two DSPs in the design
+	// that routed with MREG=0 AND PREG=0 -- the 18x25 array runs combinationally
+	// from AREG straight to P, and its 2 failing endpoints (-0.004, 0 logic levels)
+	// are that clock-to-out landing on t1a_x's fabric replicas. With two product
+	// registers Vivado has an MREG to place, which splits the array. Per-burst.
+	logic s4a2_valid;
+	logic use_inv_sqrt_4a2;
+	logic [95:0] Vh_4a2;
+	logic signed [63:0] t1a2_x, t1a2_y;
+
+	// STAGE 4E (#34): the operand register the t2a DSPs absorb as AREG.
+	// Routed, t2a_x/t2a_z0 read AREG=0 BREG=1 and t2b_y_r/t2b_z_r AREG=0 BREG=1
+	// MREG=1 -- the A port is the one with nothing on it, which is why the defect
+	// is per-PORT and not per-cell. t2b_y_r_reg carries 1 failing endpoint at
+	// -0.009 (t1c_x_reg[10] -> A[0], 2 logic levels).
+	logic s4e_valid;
+	logic use_inv_sqrt_4e;
+	logic [95:0] Vh_4e;
+	logic signed [31:0] t1c_x_e, t1c_y_e;
+	logic signed [24:0] t1c_x_e25, t1c_y_e25;
+	logic signed [17:0] vh4e_z_r18, vh4e_x_r18, vh4e_y_r18;
 	always_ff @(posedge s00_axis_aclk) begin
 		if (s00_axis_aresetn==0) begin
 			s4a_valid <= 1'b0;
@@ -544,24 +633,45 @@ module axis_ggx_event_basis #
 			Vh_43 <= '0;
 			t1c_x_d <= '0; t1c_y_d <= '0;
 			vh43_z_r18 <= '0; vh43_x_r18 <= '0; vh43_y_r18 <= '0;
+			s4a2_valid <= 1'b0;
+			use_inv_sqrt_4a2 <= 1'b0;
+			Vh_4a2 <= '0;
+			t1a2_x <= '0; t1a2_y <= '0;
+			s4e_valid <= 1'b0;
+			use_inv_sqrt_4e <= 1'b0;
+			Vh_4e <= '0;
+			t1c_x_e <= '0; t1c_y_e <= '0;
+			t1c_x_e25 <= '0; t1c_y_e25 <= '0;
+			vh4e_z_r18 <= '0; vh4e_x_r18 <= '0; vh4e_y_r18 <= '0;
 		end else if (pipe_en) begin
-			s4a_valid <= s3r_valid;
-			if (s3r_valid) begin
-				use_inv_sqrt_40 <= use_inv_sqrt_3r;
-				Vh_40 <= Vh_3r;
-				if (use_inv_sqrt_3r) begin
-					t1a_x <= mul_pre_q131_q725_to_q856(vhy_r18_3r, invlen_r25_3r);
-					t1a_y <= mul_pre_q131_q725_to_q856(vhx_r18_3r, invlen_r25_3r);
+			s4a_valid <= s3p_valid;
+			if (s3p_valid) begin
+				use_inv_sqrt_40 <= use_inv_sqrt_3p;
+				Vh_40 <= Vh_3p;
+				if (use_inv_sqrt_3p) begin
+					t1a_x <= mul_pre_q131_q725_to_q856(vhy_p18, invlen_p25);
+					t1a_y <= mul_pre_q131_q725_to_q856(vhx_p18, invlen_p25);
 				end
 			end
 
-			s4b_valid <= s4a_valid;
+			// STAGE 4A2: the second product register (Form 2). Nothing but a delay.
+			s4a2_valid <= s4a_valid;
 			if (s4a_valid) begin
-				use_inv_sqrt_41 <= use_inv_sqrt_40;
-				Vh_41 <= Vh_40;
+				use_inv_sqrt_4a2 <= use_inv_sqrt_40;
+				Vh_4a2 <= Vh_40;
 				if (use_inv_sqrt_40) begin
-					t1b_x_shift <= round_shift_right_signed(-t1a_x,23);
-					t1b_y_shift <= round_shift_right_signed(t1a_y,23);
+					t1a2_x <= t1a_x;
+					t1a2_y <= t1a_y;
+				end
+			end
+
+			s4b_valid <= s4a2_valid;
+			if (s4a2_valid) begin
+				use_inv_sqrt_41 <= use_inv_sqrt_4a2;
+				Vh_41 <= Vh_4a2;
+				if (use_inv_sqrt_4a2) begin
+					t1b_x_shift <= round_shift_right_signed(-t1a2_x,23);
+					t1b_y_shift <= round_shift_right_signed(t1a2_y,23);
 				end
 			end
 
@@ -597,6 +707,24 @@ module axis_ggx_event_basis #
 					t1c_y_d <= t1c_y;
 					t1c_x_r25 <= rnd_s25(t1c_x);
 					t1c_y_r25 <= rnd_s25(t1c_y);
+				end
+			end
+
+			// STAGE 4E: the operand register the four t2a DSPs absorb as AREG.
+			// 4D rounds; this one exists purely for the DSP to swallow, so the
+			// A-port route stops being in the same cycle as the multiply array.
+			s4e_valid <= s4d_valid;
+			if (s4d_valid) begin
+				use_inv_sqrt_4e <= use_inv_sqrt_43;
+				Vh_4e <= Vh_43;
+				vh4e_z_r18 <= vh43_z_r18;
+				vh4e_x_r18 <= vh43_x_r18;
+				vh4e_y_r18 <= vh43_y_r18;
+				if (use_inv_sqrt_43) begin
+					t1c_x_e   <= t1c_x_d;
+					t1c_y_e   <= t1c_y_d;
+					t1c_x_e25 <= t1c_x_r25;
+					t1c_y_e25 <= t1c_y_r25;
 				end
 			end
 		end
@@ -637,16 +765,16 @@ module axis_ggx_event_basis #
 			Vh_52 <= '0; T1_out_final2 <= '0;
 		end else if (pipe_en) begin
 			// Stage 5a: DSP multiplies
-			s5a_valid <= s4d_valid;
-			if (s4d_valid) begin
-				Vh_50 <= Vh_43;
-				use_inv_sqrt_50 <= use_inv_sqrt_43;
-				if (use_inv_sqrt_43) begin
-					t2a_x  <= mul_pre_q131_q131_to_q241(vh43_z_r18, t1c_y_r25);
-					t2a_y  <= mul_pre_q131_q131_to_q241(vh43_z_r18, t1c_x_r25);
-					t2a_z0 <= mul_pre_q131_q131_to_q241(vh43_x_r18, t1c_y_r25);
-					t2a_z1 <= mul_pre_q131_q131_to_q241(vh43_y_r18, t1c_x_r25);
-					T1_out0 <= {32'b0, t1c_y_d, t1c_x_d};
+			s5a_valid <= s4e_valid;
+			if (s4e_valid) begin
+				Vh_50 <= Vh_4e;
+				use_inv_sqrt_50 <= use_inv_sqrt_4e;
+				if (use_inv_sqrt_4e) begin
+					t2a_x  <= mul_pre_q131_q131_to_q241(vh4e_z_r18, t1c_y_e25);
+					t2a_y  <= mul_pre_q131_q131_to_q241(vh4e_z_r18, t1c_x_e25);
+					t2a_z0 <= mul_pre_q131_q131_to_q241(vh4e_x_r18, t1c_y_e25);
+					t2a_z1 <= mul_pre_q131_q131_to_q241(vh4e_y_r18, t1c_x_e25);
+					T1_out0 <= {32'b0, t1c_y_e, t1c_x_e};
 				end else begin
 					T1_out0 <= {32'b0, 32'b0, ONE_Q1};
 				end

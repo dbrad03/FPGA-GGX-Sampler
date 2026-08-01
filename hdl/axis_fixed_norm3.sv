@@ -61,12 +61,14 @@ module axis_fixed_norm3#
   // FOLD_INVSQRT generate selects, by segment:
   localparam int PRE_INVSQRT_STAGES  =
         1   // s00a:      input capture + rnd_s18 operands
+      + 1   // s00p:      operand stage the square DSPs absorb as AREG/BREG (#34)
       + 1   // dims_sq:   x^2, y^2, z^2
       + 1   // sq_0:      x^2 + y^2
       + 1   // lensq_a:   + z^2
       + 1;  // lensq:     normalize lensq to UQ0.32 + shift
   localparam int POST_INVSQRT_STAGES =
         1   // s3r:       re-register inv_len and the delayed vector
+      + 1   // s3p:       operand stage the s3a DSPs absorb as AREG/BREG (#34)
       + 1   // s3a:       the Q8.56 product
       + 1   // s3s:       the >>> (23 + shift) barrel shift
       + 1   // s3b:       saturate to Q1.31
@@ -114,7 +116,14 @@ module axis_fixed_norm3#
   logic signed [31:0] x_in_r, y_in_r, z_in_r;
   // 18-bit rounded operands for the squares, captured here alongside x_in_r so the
   // round-half-up carry rides the input-capture path, not the reg -> DSP path.
-  logic signed [17:0] x18_r, y18_r, z18_r;
+  //
+  // (* keep *) because stage 00p below is a SECOND operand register, added for
+  // #34 so the square DSPs have one to absorb as AREG. Without the keep Vivado
+  // would happily absorb BOTH (AREG=2) and leave nothing in fabric, which puts
+  // the rnd_s18 carry back on the reg -> DSP path -- exactly the relocation #24
+  // paid 0.281 ns to undo. The added stage has to be an EXTRA register, not a
+  // moved one. See docs/handoff.md, "#24 is DONE".
+  (* keep = "true" *) logic signed [17:0] x18_r, y18_r, z18_r;
   logic              s00a_valid;
 
   always_ff @(posedge s00_axis_aclk) begin
@@ -131,6 +140,34 @@ module axis_fixed_norm3#
         x18_r <= rnd_s18(in_x);
         y18_r <= rnd_s18(in_y);
         z18_r <= rnd_s18(in_z);
+      end
+    end
+  end
+
+  /// STAGE 00p (#34): a second operand register, for the square DSPs to absorb.
+  ///
+  /// 00a already registered the operands, but the routed netlist read
+  /// `AREG=0 BREG=0 MREG=0 PREG=1` on x2_reg/y2_reg: the DSP held nothing on its
+  /// input side, so the route out of the x18_r flop AND the whole 18x18 array sat
+  /// in one cycle against a 3.722 ns Setup_dsp48e1_CLK_A arc. 11 of u_basis's
+  /// failing endpoints were these two cells. Vivado absorbs THIS stage as AREG,
+  /// which splits that into (route to AREG) + (array to PREG). 00a stays in
+  /// fabric under its keep. norm3's only instance is per-burst, so the cycle
+  /// is free.
+  logic signed [31:0] x_in_p, y_in_p, z_in_p;
+  logic signed [17:0] x18_p, y18_p, z18_p;
+  logic              s00p_valid;
+
+  always_ff @(posedge s00_axis_aclk) begin
+    if (s00_axis_aresetn==0) begin
+      x_in_p <= '0; y_in_p <= '0; z_in_p <= '0;
+      x18_p <= '0; y18_p <= '0; z18_p <= '0;
+      s00p_valid <= 1'b0;
+    end else if (norm_en) begin
+      s00p_valid <= s00a_valid;
+      if (s00a_valid) begin
+        x_in_p <= x_in_r; y_in_p <= y_in_r; z_in_p <= z_in_r;
+        x18_p <= x18_r;   y18_p <= y18_r;   z18_p <= z18_r;
       end
     end
   end
@@ -175,9 +212,9 @@ module axis_fixed_norm3#
     end
   endfunction
 
-  wire signed [35:0] x18_sq = x18_r * x18_r; // Q2.34, single DSP (registered operand)
-  wire signed [35:0] y18_sq = y18_r * y18_r;
-  wire signed [35:0] z18_sq = z18_r * z18_r;
+  wire signed [35:0] x18_sq = x18_p * x18_p; // Q2.34, single DSP (registered operand)
+  wire signed [35:0] y18_sq = y18_p * y18_p;
+  wire signed [35:0] z18_sq = z18_p * z18_p;
   // Keep the squares at their natural Q2.34 width. The old code zero-extended to
   // Q2.62 ({x18_sq, 28'b0}); those low 28 bits are structurally zero, so the
   // lensq sum, the 66-way MSB scan and the barrel shifter all ran 28 bits too
@@ -193,9 +230,9 @@ module axis_fixed_norm3#
       x2 <= '0; y2 <= '0; z2 <= '0;
       dims_sq_valid <= 1'b0;
     end else if (norm_en) begin
-      dims_sq_valid <= s00a_valid;
-      if (s00a_valid) begin
-        x00 <= x_in_r; y00 <= y_in_r; z00 <= z_in_r;
+      dims_sq_valid <= s00p_valid;
+      if (s00p_valid) begin
+        x00 <= x_in_p; y00 <= y_in_p; z00 <= z_in_p;
         x2 <= $unsigned(x2_w);
         y2 <= $unsigned(y2_w);
         z2 <= $unsigned(z2_w);
@@ -453,8 +490,10 @@ module axis_fixed_norm3#
   // through), absorbed by the elastic consumers (event_basis s2a, reproject META).
   logic s3r_valid;
   logic [3:0] s3r_shift;
-  logic signed [17:0] dx_r18, dy_r18, dz_r18;
-  logic signed [24:0] invlen_r25;
+  // (* keep *) for the same reason as x18_r above: stage S3P is the register the
+  // DSP is meant to absorb, and these are the fabric capture that must survive it.
+  (* keep = "true" *) logic signed [17:0] dx_r18, dy_r18, dz_r18;
+  (* keep = "true" *) logic signed [24:0] invlen_r25;
   always_ff @(posedge s00_axis_aclk) begin
     if (s00_axis_aresetn==0) begin
       s3r_valid <= 1'b0;
@@ -473,15 +512,45 @@ module axis_fixed_norm3#
     end
   end
 
+  /// Stage S3P (#34): the operand register the three s3a DSPs absorb as AREG/BREG.
+  ///
+  /// S3R above rounds; it does not help the DSP, because the routed netlist read
+  /// `AREG=0 BREG=0 MREG=0 PREG=1` on all three mul_pre_q131_q725_to_q856 cells.
+  /// The block's worst endpoint was one of these at -0.158 with ZERO logic levels
+  /// -- 1.352 ns of data path against a 3.722 ns Setup_dsp48e1_CLK_A[19], i.e. the
+  /// whole 18x25 array sharing the operand route's cycle. 10 of u_basis's failing
+  /// endpoints are these three cells. Per-burst, so the cycle is free.
+  logic s3p_valid;
+  logic [3:0] s3p_shift;
+  logic signed [17:0] dx_p18, dy_p18, dz_p18;
+  logic signed [24:0] invlen_p25;
+  always_ff @(posedge s00_axis_aclk) begin
+    if (s00_axis_aresetn==0) begin
+      s3p_valid <= 1'b0;
+      s3p_shift <= '0;
+      dx_p18 <= '0; dy_p18 <= '0; dz_p18 <= '0;
+      invlen_p25 <= '0;
+    end else if (pipe_en) begin
+      s3p_valid <= s3r_valid;
+      if (s3r_valid) begin
+        s3p_shift  <= s3r_shift;
+        dx_p18     <= dx_r18;
+        dy_p18     <= dy_r18;
+        dz_p18     <= dz_r18;
+        invlen_p25 <= invlen_r25;
+      end
+    end
+  end
+
   logic s3a_valid, s3s_valid, s3b_valid;
   logic [3:0] s3a_shift;
   logic signed [63:0] s3a_x_q856, s3a_y_q856, s3a_z_q856;
   logic signed [63:0] s3s_x_q856, s3s_y_q856, s3s_z_q856;
   logic signed [31:0] s3b_x_q131, s3b_y_q131, s3b_z_q131;
 
-  wire signed [63:0] s3a_x_q856_w = mul_pre_q131_q725_to_q856(dx_r18, invlen_r25);
-  wire signed [63:0] s3a_y_q856_w = mul_pre_q131_q725_to_q856(dy_r18, invlen_r25);
-  wire signed [63:0] s3a_z_q856_w = mul_pre_q131_q725_to_q856(dz_r18, invlen_r25);
+  wire signed [63:0] s3a_x_q856_w = mul_pre_q131_q725_to_q856(dx_p18, invlen_p25);
+  wire signed [63:0] s3a_y_q856_w = mul_pre_q131_q725_to_q856(dy_p18, invlen_p25);
+  wire signed [63:0] s3a_z_q856_w = mul_pre_q131_q725_to_q856(dz_p18, invlen_p25);
 
   wire signed [63:0] s3s_x_q856_w = shift_q856(s3a_x_q856, s3a_shift);
   wire signed [63:0] s3s_y_q856_w = shift_q856(s3a_y_q856, s3a_shift);
@@ -512,9 +581,9 @@ module axis_fixed_norm3#
       // m00_axis_tlast <= 1'b0;
       // m00_axis_tstrb <= '1;
     end else if (pipe_en) begin
-      s3a_valid <= s3r_valid;
-      if (s3r_valid) begin
-        s3a_shift <= s3r_shift;
+      s3a_valid <= s3p_valid;
+      if (s3p_valid) begin
+        s3a_shift <= s3p_shift;
         s3a_x_q856 <= s3a_x_q856_w;
         s3a_y_q856 <= s3a_y_q856_w;
         s3a_z_q856 <= s3a_z_q856_w;
