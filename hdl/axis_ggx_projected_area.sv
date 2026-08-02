@@ -274,10 +274,31 @@ module axis_ggx_projected_area #
   logic signed [31:0] s1b_trig_sin_q131, s1b_trig_cos_q131;
   logic signed [31:0] s1b_vhz_q131;
 
+  // Stage B1P (issue #40): one dedicated operand register pair per multiply,
+  // for the r*cos / r*sin DSPs to absorb as AREG/BREG. Same shape as
+  // reproject's B0P and A0P.
+  //
+  // Routed without it, `mul_q131_uq032_to_q131_return0` carried BREG=0 MREG=0,
+  // so the whole 18x25 array sat inside the B pin's setup: 3.708 ns of a 5 ns
+  // period. (Its A port already had AREG=2 and was fine -- which is why the
+  // lever here is "a register in front of the array", not "AREG".)
+  logic s1bp_valid, s1bp_last;
+  logic signed [31:0] s1bp_cos_a, s1bp_sin_a;
+  logic [31:0]        s1bp_cos_b, s1bp_sin_b;
+  logic signed [31:0] s1bp_vhz_q131;
+
   // Stage C0: Register t1/t2 partials after the DSP multiplies.
   logic s2_valid, s2_last;
   logic signed [31:0] s2_t1_q131, s2_t2_q131;
   logic signed [31:0] s2_vhz_q131;
+
+  // Stage C0P (issue #40): the square's operand pair. c0_t1_sq_q240_reg routed
+  // AREG=0 BREG=0 MREG=0 and held 6 endpoints at zero logic levels, on a
+  // 3.895 ns setup arc. Both halves are the same value; they are two registers
+  // because each must drive exactly one DSP port to pack into it.
+  logic s2p_valid, s2p_last;
+  logic signed [31:0] s2p_t1_a, s2p_t1_b;
+  logic signed [31:0] s2p_t1_q131, s2p_t2_q131, s2p_vhz_q131;
 
   // Stage C1: Register t1^2 before the second sqrt.
   logic c0_valid, c0_last;
@@ -291,10 +312,14 @@ module axis_ggx_projected_area #
   wire sqrt_t_fifo_ready;
   wire c0_to_sqrt2 = c0_valid && sqrt_t_fifo_ready;
   wire c0_ready = !c0_valid || c0_to_sqrt2;
-  wire s2_to_c0 = s2_valid && c0_ready;
-  wire s2_ready = !s2_valid || s2_to_c0;
-  wire s1b_to_s2 = s1b_valid && s2_ready;
-  wire s1b_ready = !s1b_valid || s1b_to_s2;
+  wire s2p_to_c0 = s2p_valid && c0_ready;
+  wire s2p_ready = !s2p_valid || s2p_to_c0;
+  wire s2_to_s2p = s2_valid && s2p_ready;
+  wire s2_ready = !s2_valid || s2_to_s2p;
+  wire s1bp_to_s2 = s1bp_valid && s2_ready;
+  wire s1bp_ready = !s1bp_valid || s1bp_to_s2;
+  wire s1b_to_s1bp = s1b_valid && s1bp_ready;
+  wire s1b_ready = !s1b_valid || s1b_to_s1bp;
 
   axis_trig_lut #(
     .C_S00_AXIS_TDATA_WIDTH(64),
@@ -370,14 +395,36 @@ module axis_ggx_projected_area #
         s1b_trig_sin_q131 <= $signed(trig_out_data[63:32]);
         s1b_trig_cos_q131 <= $signed(trig_out_data[31:0]);
         s1b_vhz_q131 <= delayed_vhz_1;
-      end else if (s1b_to_s2) begin
+      end else if (s1b_to_s1bp) begin
         s1b_valid <= 1'b0;
       end
     end
   end
 
-  wire signed [31:0] t1_q131_pre = mul_q131_uq032_to_q131(s1b_trig_cos_q131, s1b_r_uq032);
-  wire signed [31:0] t2_q131_pre = mul_q131_uq032_to_q131(s1b_trig_sin_q131, s1b_r_uq032);
+  // Stage B1P: the r*cos / r*sin operand pairs. A straight copy; the pair
+  // exists so each register drives exactly one DSP port.
+  always_ff @(posedge s00_axis_aclk) begin
+    if (s00_axis_aresetn==0) begin
+      s1bp_valid <= 1'b0;
+      s1bp_last <= 1'b0;
+      s1bp_cos_a <= '0; s1bp_cos_b <= '0;
+      s1bp_sin_a <= '0; s1bp_sin_b <= '0;
+      s1bp_vhz_q131 <= '0;
+    end else begin
+      if (s1b_to_s1bp) begin
+        s1bp_valid <= 1'b1;
+        s1bp_last <= s1b_last;
+        s1bp_cos_a <= s1b_trig_cos_q131; s1bp_cos_b <= s1b_r_uq032;
+        s1bp_sin_a <= s1b_trig_sin_q131; s1bp_sin_b <= s1b_r_uq032;
+        s1bp_vhz_q131 <= s1b_vhz_q131;
+      end else if (s1bp_to_s2) begin
+        s1bp_valid <= 1'b0;
+      end
+    end
+  end
+
+  wire signed [31:0] t1_q131_pre = mul_q131_uq032_to_q131(s1bp_cos_a, s1bp_cos_b);
+  wire signed [31:0] t2_q131_pre = mul_q131_uq032_to_q131(s1bp_sin_a, s1bp_sin_b);
 
   // --------------------------------------------------------------------------
   // Stage C: sqrt(max(0, 1 - t1^2))
@@ -390,19 +437,42 @@ module axis_ggx_projected_area #
       s2_t2_q131 <= '0;
       s2_vhz_q131 <= '0;
     end else begin
-      if (s1b_to_s2) begin
+      if (s1bp_to_s2) begin
         s2_valid <= 1'b1;
-        s2_last <= s1b_last;
+        s2_last <= s1bp_last;
         s2_t1_q131 <= t1_q131_pre;
         s2_t2_q131 <= t2_q131_pre;
-        s2_vhz_q131 <= s1b_vhz_q131;
-      end else if (s2_to_c0) begin
+        s2_vhz_q131 <= s1bp_vhz_q131;
+      end else if (s2_to_s2p) begin
         s2_valid <= 1'b0;
       end
     end
   end
 
-  wire signed [41:0] c0_t1_sq_q240_w = mul_q131_q131_to_q240(s2_t1_q131, s2_t1_q131);
+  // Stage C0P: the square's operand pair, plus the values C0 forwards to meta2.
+  // s2p_t1_a/_b are deliberately separate from s2p_t1_q131 -- the DSP operands
+  // must stay fanout-1 or they will not pack into the DSP.
+  always_ff @(posedge s00_axis_aclk) begin
+    if (s00_axis_aresetn==0) begin
+      s2p_valid <= 1'b0;
+      s2p_last <= 1'b0;
+      s2p_t1_a <= '0; s2p_t1_b <= '0;
+      s2p_t1_q131 <= '0; s2p_t2_q131 <= '0; s2p_vhz_q131 <= '0;
+    end else begin
+      if (s2_to_s2p) begin
+        s2p_valid <= 1'b1;
+        s2p_last <= s2_last;
+        s2p_t1_a <= s2_t1_q131; s2p_t1_b <= s2_t1_q131;
+        s2p_t1_q131 <= s2_t1_q131;
+        s2p_t2_q131 <= s2_t2_q131;
+        s2p_vhz_q131 <= s2_vhz_q131;
+      end else if (s2p_to_c0) begin
+        s2p_valid <= 1'b0;
+      end
+    end
+  end
+
+  wire signed [41:0] c0_t1_sq_q240_w = mul_q131_q131_to_q240(s2p_t1_a, s2p_t1_b);
   wire [31:0] t1_sq_uq032 = c0_t1_sq_q240[39:8];   // old [61:30], -22
   wire [31:0] sqrt_t_arg_uq032 = c0_t1_sq_q240[40] ? 32'd0 : (ONE_UQ0_32 - t1_sq_uq032);
 
@@ -465,12 +535,12 @@ module axis_ggx_projected_area #
       c0_vhz_q131 <= '0;
       c0_t1_sq_q240 <= '0;
     end else begin
-      if (s2_to_c0) begin
+      if (s2p_to_c0) begin
         c0_valid <= 1'b1;
-        c0_last <= s2_last;
-        c0_t1_q131 <= s2_t1_q131;
-        c0_t2_q131 <= s2_t2_q131;
-        c0_vhz_q131 <= s2_vhz_q131;
+        c0_last <= s2p_last;
+        c0_t1_q131 <= s2p_t1_q131;
+        c0_t2_q131 <= s2p_t2_q131;
+        c0_vhz_q131 <= s2p_vhz_q131;
         c0_t1_sq_q240 <= c0_t1_sq_q240_w;
       end else if (c0_to_sqrt2) begin
         c0_valid <= 1'b0;

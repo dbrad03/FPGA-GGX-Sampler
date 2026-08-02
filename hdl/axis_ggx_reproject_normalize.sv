@@ -250,6 +250,25 @@ module axis_ggx_reproject_normalize #
   // b0_t1_s/b0_t2_s/b0_t3_s below.
   (* keep = "true" *) logic signed [17:0] a0_t1_r18, a0_t2_r18;
   (* keep = "true" *) logic signed [24:0] a0_t1_r25, a0_t2_r25;
+  // Stage A0P (issue #40): one dedicated operand register pair per multiply,
+  // for the DSP to absorb as AREG/BREG. Same stage B0P below already is, and
+  // the same one #34 added to norm3 as 00p/s3p.
+  //
+  // Without it these two DSPs routed AREG=0 BREG=0 MREG=0, and with no register
+  // anywhere between the operand pin and the array, the whole 18x25 multiply
+  // sat inside the pin's SETUP requirement: 3.722 ns of a 5 ns period, leaving
+  // 1.19 ns for clock-to-Q plus route against a measured 1.295 ns. That was 16
+  // failing endpoints at zero logic levels -- nothing on the path to pipeline,
+  // because the path is a flop, a wire and a setup arc.
+  //
+  // Note what this is NOT: a0_t*_r18/r25 above stay under `keep`. #24 measured
+  // that letting the DSP eat THOSE costs 0.281 ns, because it deletes the
+  // reg -> DSP hop the RTL already paid a cycle for. The DSP needs a register
+  // of its own to absorb, which is what these are -- fanout-1, no other reader.
+  logic signed [17:0] a0p_t1_a, a0p_t2_a;
+  logic signed [24:0] a0p_t1_b, a0p_t2_b;
+  logic a0p_valid, a0p_last;
+  logic [C_S00_AXIS_TDATA_WIDTH-1:0] a0p_data;
   logic a1a_valid, a1a_last;
   logic [C_S00_AXIS_TDATA_WIDTH-1:0] a1a_data;
   logic signed [63:0] a1a_t1_sq_q262_s, a1a_t2_sq_q262_s;
@@ -270,7 +289,9 @@ module axis_ggx_reproject_normalize #
   wire a0i_to_a0;
   wire a0i_ready;
   wire a0_ready;
-  wire a0_to_a1a;
+  wire a0_to_a0p;
+  wire a0p_ready;
+  wire a0p_to_a1a;
   wire a1a_ready;
   wire a1a_to_a1;
   wire a1_ready;
@@ -281,8 +302,8 @@ module axis_ggx_reproject_normalize #
   wire a2_ready;
   wire s00_axis_fire = s00_axis_tvalid && s00_axis_tready;
 
-  wire signed [63:0] a1a_t1_sq_q262_s_w = mul_pre_q131_q131_to_q262(a0_t1_r18, a0_t1_r25);
-  wire signed [63:0] a1a_t2_sq_q262_s_w = mul_pre_q131_q131_to_q262(a0_t2_r18, a0_t2_r25);
+  wire signed [63:0] a1a_t1_sq_q262_s_w = mul_pre_q131_q131_to_q262(a0p_t1_a, a0p_t1_b);
+  wire signed [63:0] a1a_t2_sq_q262_s_w = mul_pre_q131_q131_to_q262(a0p_t2_a, a0p_t2_b);
   // t1^2 and t2^2 are non-negative for any input (even (-1.0)^2 = +1.0), so the
   // old sign-bit clamp to zero was dead logic on a register reset path; drop it.
   wire [63:0] a1_t1_sq_q262_u_w = $unsigned(a1a_t1_sq_q262_s);
@@ -313,8 +334,10 @@ module axis_ggx_reproject_normalize #
 
   assign a0i_to_a0 = a0i_valid && a0_ready;
   assign a0i_ready = !a0i_valid || a0i_to_a0;
-  assign a0_to_a1a = a0_valid && a1a_ready;
-  assign a0_ready = !a0_valid || a0_to_a1a;
+  assign a0_to_a0p = a0_valid && a0p_ready;
+  assign a0_ready = !a0_valid || a0_to_a0p;
+  assign a0p_to_a1a = a0p_valid && a1a_ready;
+  assign a0p_ready = !a0p_valid || a0p_to_a1a;
   assign a1a_to_a1 = a1a_valid && a1_ready;
   assign a1a_ready = !a1a_valid || a1a_to_a1;
   assign a1_to_a1b = a1_valid && a1b_ready;
@@ -397,8 +420,31 @@ module axis_ggx_reproject_normalize #
         a0_t1_r25 <= rnd_s25($signed(a0i_data[31:0]));
         a0_t2_r18 <= rnd_s18($signed(a0i_data[63:32]));
         a0_t2_r25 <= rnd_s25($signed(a0i_data[63:32]));
-      end else if (a0_to_a1a) begin
+      end else if (a0_to_a0p) begin
         a0_valid <= 1'b0;
+      end
+    end
+  end
+
+  // Stage A0P: the operand register pair the two square DSPs absorb as
+  // AREG/BREG. A straight copy -- no arithmetic, no Q-format change -- whose
+  // only job is to exist between the kept fabric capture and the DSP pin.
+  always_ff @(posedge s00_axis_aclk) begin
+    if (s00_axis_aresetn==0) begin
+      a0p_valid <= 1'b0;
+      a0p_last <= 1'b0;
+      a0p_data <= '0;
+      a0p_t1_a <= '0; a0p_t1_b <= '0;
+      a0p_t2_a <= '0; a0p_t2_b <= '0;
+    end else begin
+      if (a0_to_a0p) begin
+        a0p_valid <= 1'b1;
+        a0p_last <= a0_last;
+        a0p_data <= a0_data;
+        a0p_t1_a <= a0_t1_r18; a0p_t1_b <= a0_t1_r25;
+        a0p_t2_a <= a0_t2_r18; a0p_t2_b <= a0_t2_r25;
+      end else if (a0p_to_a1a) begin
+        a0p_valid <= 1'b0;
       end
     end
   end
@@ -411,10 +457,10 @@ module axis_ggx_reproject_normalize #
       a1a_t1_sq_q262_s <= '0;
       a1a_t2_sq_q262_s <= '0;
     end else begin
-      if (a0_to_a1a) begin
+      if (a0p_to_a1a) begin
         a1a_valid <= 1'b1;
-        a1a_last <= a0_last;
-        a1a_data <= a0_data;
+        a1a_last <= a0p_last;
+        a1a_data <= a0p_data;
         a1a_t1_sq_q262_s <= a1a_t1_sq_q262_s_w;
         a1a_t2_sq_q262_s <= a1a_t2_sq_q262_s_w;
       end else if (a1a_to_a1) begin
