@@ -598,13 +598,24 @@ module axis_ggx_event_basis #
 	logic signed [63:0] t1an_x, t1an_y;
 	logic signed [63:0] t1b_x_shift, t1b_y_shift;
 	logic signed [31:0] t1c_x, t1c_y;
-	// Pre-rounded, pre-narrowed operands for the stage-5a DSP multiplies, computed
-	// here in 4c (where t1c / Vh_42 are already being registered) so the rounding
-	// carry chain does not sit on the reg -> DSP path in 5a. No added latency.
-	// NO (* keep *) here, deliberately: with no 4E stage (see below) these ARE the
-	// register the t2a DSPs absorb as BREG, and pinning them in fabric would take
-	// that away and leave the port with nothing -- worse than baseline.
-	logic signed [24:0] t1c_x_r25, t1c_y_r25;
+	// Pre-rounded, pre-narrowed operands for the stage-5a DSP multiplies, rounded
+	// in 4d and HELD IN FABRIC.
+	//
+	// These used to carry no `keep`, deliberately: with no 4E stage they were the
+	// only register the t2a DSPs had to absorb, and pinning them in fabric would
+	// have left the operand port with nothing. That reasoning was right, and the
+	// answer to it is the 4E stage below rather than the absorption -- because
+	// what the DSPs actually absorbed them as is the PRE-ADDER register
+	// (USE_DPORT=1 ADREG=1 AREG=0), whose pin setup is 1.756 ns. That put rnd_s25
+	// back on the reg -> DSP path the 4d split exists to keep it off, and routed
+	// at `4255c2f` it held WNS and every remaining endpoint in the design:
+	//   t1c_y_reg[6]/C  -> t2a_x_reg/D[0]    -0.215 (WNS), 2 levels, 78.1% route
+	//   t1c_y_reg[6]/C  -> t2a_z0_reg/A[0]   -0.195
+	//   t1c_x_reg[15]/C -> t2b_z_r_reg/D[0]  -0.026
+	//   t1c_x_reg[15]/C -> t2b_y_r_reg/A[0]  -0.006
+	// Same defect, same fix as `keep` + A0P on reproject's a-side and B0R + B0P
+	// on its b-side.
+	(* keep = "true" *) logic signed [24:0] t1c_x_r25, t1c_y_r25;
 	logic signed [17:0] vh42_z_r18, vh42_x_r18, vh42_y_r18;
 	logic [95:0] Vh_40, Vh_4an, Vh_41, Vh_42;
 	// STAGE 4D (issue #17): splits satq131 from rnd_s25. Both used to run in 4c
@@ -620,20 +631,28 @@ module axis_ggx_event_basis #
 	logic signed [31:0] t1c_x_d, t1c_y_d;
 	logic signed [17:0] vh43_z_r18, vh43_x_r18, vh43_y_r18;
 
-	// TWO STAGES DELIBERATELY NOT ADDED HERE (#34, measured at `fa7ce38`):
+	// STAGE 4E: one fanout-1 operand pair per stage-5a multiply, for the DSP to
+	// absorb as a real AREG/BREG instead of eating t1c_*_r25 into its pre-adder.
 	//
-	// A "4A2" second product register (for Form 2's missing MREG on
-	// mul_pre_q131_q725_to_q8560_return0) and a "4E" operand register (for the
-	// t2a A ports) were both built and measured. They work -- 4A2 bought the DSP
-	// a PREG, 4E took t2a's A ports to AREG=1 -- but between them they cost ~490
-	// flops to close THREE endpoints worth -0.004, -0.004 and -0.009. u_basis is
-	// per-burst so the latency was free, but the area was not: u_basis grew
-	// +388 FF / +320 LUT and the per-sample blocks, whose netlists did not change
-	// by a single cell, lost 0.3 ns to the resulting placement.
+	// #34 built this stage at `fa7ce38`, measured it, and took it OUT on cost:
+	// together with a "4A2" product register it cost ~490 flops (+388 FF / +320
+	// LUT) to close three endpoints worth -0.004, -0.004 and -0.009, and the
+	// per-sample blocks lost 0.3 ns to the resulting placement. That was the right
+	// call on those numbers. It is reinstated here on different numbers, and 4A2
+	// is NOT: after the reproject b-side fix (B0R), these four ports held ALL FIVE
+	// of the design's remaining failing endpoints and 0.215 ns of WNS, so the cost
+	// per endpoint that ruled the stage out has inverted. Watch the area anyway --
+	// #34's trap is about this exact stage.
 	//
-	// The remaining stages (0P, 3P here; 00p, s3p in norm3) close 37 endpoints
-	// for a fraction of that. Cost per endpoint is the reason these two are out,
-	// not correctness. See docs/handoff.md.
+	// Only the 'b' operand needs the split (t1c_*_r25 is what the pre-adder ate);
+	// the 'a' operand is carried alongside so each multiply gets a dedicated,
+	// fanout-1 pair, which is what makes the pair absorbable at all.
+	logic s4e_valid;
+	logic use_inv_sqrt_4e;
+	logic [95:0] Vh_4e;
+	logic signed [31:0] t1c_x_e, t1c_y_e;
+	logic signed [17:0] t2a_x_a18, t2a_y_a18, t2a_z0_a18, t2a_z1_a18;
+	logic signed [24:0] t2a_x_b25, t2a_y_b25, t2a_z0_b25, t2a_z1_b25;
 	always_ff @(posedge s00_axis_aclk) begin
 		if (s00_axis_aresetn==0) begin
 			s4a_valid <= 1'b0;
@@ -656,6 +675,12 @@ module axis_ggx_event_basis #
 			Vh_43 <= '0;
 			t1c_x_d <= '0; t1c_y_d <= '0;
 			vh43_z_r18 <= '0; vh43_x_r18 <= '0; vh43_y_r18 <= '0;
+			s4e_valid <= 1'b0;
+			use_inv_sqrt_4e <= 1'b0;
+			Vh_4e <= '0;
+			t1c_x_e <= '0; t1c_y_e <= '0;
+			t2a_x_a18 <= '0; t2a_y_a18 <= '0; t2a_z0_a18 <= '0; t2a_z1_a18 <= '0;
+			t2a_x_b25 <= '0; t2a_y_b25 <= '0; t2a_z0_b25 <= '0; t2a_z1_b25 <= '0;
 		end else if (pipe_en) begin
 			s4a_valid <= s3p_valid;
 			if (s3p_valid) begin
@@ -726,6 +751,23 @@ module axis_ggx_event_basis #
 					t1c_y_r25 <= rnd_s25(t1c_y);
 				end
 			end
+
+			// STAGE 4E: one fanout-1 operand pair per 5a multiply. Plain copies --
+			// no arithmetic here, that is all in 4d. This is the register the t2a
+			// DSPs absorb, which is what keeps rnd_s25 off the reg -> DSP path.
+			s4e_valid <= s4d_valid;
+			if (s4d_valid) begin
+				use_inv_sqrt_4e <= use_inv_sqrt_43;
+				Vh_4e <= Vh_43;
+				if (use_inv_sqrt_43) begin
+					t1c_x_e <= t1c_x_d;
+					t1c_y_e <= t1c_y_d;
+					t2a_x_a18  <= vh43_z_r18;  t2a_x_b25  <= t1c_y_r25;
+					t2a_y_a18  <= vh43_z_r18;  t2a_y_b25  <= t1c_x_r25;
+					t2a_z0_a18 <= vh43_x_r18;  t2a_z0_b25 <= t1c_y_r25;
+					t2a_z1_a18 <= vh43_y_r18;  t2a_z1_b25 <= t1c_x_r25;
+				end
+			end
 		end
 	end
 
@@ -764,16 +806,18 @@ module axis_ggx_event_basis #
 			Vh_52 <= '0; T1_out_final2 <= '0;
 		end else if (pipe_en) begin
 			// Stage 5a: DSP multiplies
-			s5a_valid <= s4d_valid;
-			if (s4d_valid) begin
-				Vh_50 <= Vh_43;
-				use_inv_sqrt_50 <= use_inv_sqrt_43;
-				if (use_inv_sqrt_43) begin
-					t2a_x  <= mul_pre_q131_q131_to_q241(vh43_z_r18, t1c_y_r25);
-					t2a_y  <= mul_pre_q131_q131_to_q241(vh43_z_r18, t1c_x_r25);
-					t2a_z0 <= mul_pre_q131_q131_to_q241(vh43_x_r18, t1c_y_r25);
-					t2a_z1 <= mul_pre_q131_q131_to_q241(vh43_y_r18, t1c_x_r25);
-					T1_out0 <= {32'b0, t1c_y_d, t1c_x_d};
+			s5a_valid <= s4e_valid;
+			if (s4e_valid) begin
+				Vh_50 <= Vh_4e;
+				use_inv_sqrt_50 <= use_inv_sqrt_4e;
+				if (use_inv_sqrt_4e) begin
+					// Every operand here is a fanout-1 4E register, so each pair is
+					// absorbable as its DSP's AREG/BREG.
+					t2a_x  <= mul_pre_q131_q131_to_q241(t2a_x_a18,  t2a_x_b25);
+					t2a_y  <= mul_pre_q131_q131_to_q241(t2a_y_a18,  t2a_y_b25);
+					t2a_z0 <= mul_pre_q131_q131_to_q241(t2a_z0_a18, t2a_z0_b25);
+					t2a_z1 <= mul_pre_q131_q131_to_q241(t2a_z1_a18, t2a_z1_b25);
+					T1_out0 <= {32'b0, t1c_y_e, t1c_x_e};
 				end else begin
 					T1_out0 <= {32'b0, 32'b0, ONE_Q1};
 				end
