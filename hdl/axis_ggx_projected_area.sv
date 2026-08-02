@@ -223,7 +223,21 @@ module axis_ggx_projected_area #
   // Stage B: phi = 2*pi*u2, compute r*cos(phi), r*sin(phi)
   // --------------------------------------------------------------------------
   logic s1_valid, s1_last;
-  logic [31:0] s1_r_uq032, s1_u2_uq032;
+  logic [31:0] s1_r_uq032;
+  // s1_u2_uq032 is the register between meta0's read and the trig ROM's address
+  // port. KEEP is what makes that true in the netlist. Without it, "registered
+  // read pointer + registered read result" is a block RAM in Vivado's eyes, so
+  // it absorbed this flop as meta0_u2_reg's own ADDRB register (routed cell:
+  // RAMB18E1 SDP, DOA_REG=0 DOB_REG=0, zero s1_u2_uq032 flops in fabric). The
+  // cycle boundary then landed BEFORE the read instead of after it, and the
+  // RAMB18's 2.454 ns clock-to-out, the reset AND-gate and the trig ROM's own
+  // address setup all shared one cycle -- 2.454 ns of a 5 ns budget gone before
+  // any logic ran. That path was the design's WNS holder at -0.435 (9fceeb1).
+  // Held in fabric, the BRAM read gets the cycle the RTL always gave it.
+  // Cycle count, Q-formats and arithmetic unchanged. This is the same lever as
+  // the `keep` on reproject's a0_t*_r18/r25 (issue #24) and the same defect as
+  // oct32's ring inferring as BRAM (issue #33) -- see docs/handoff.md.
+  (* keep = "true" *) logic [31:0] s1_u2_uq032;
   logic signed [31:0] s1_vhz_q131;
 
   wire trig_in_ready;

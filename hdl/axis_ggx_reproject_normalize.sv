@@ -212,9 +212,31 @@ module axis_ggx_reproject_normalize #
   // Stage A1: Register unsigned t1^2 and t2^2
   // Stage A2: Register sqrt argument t3 = max(0, 1 - t1^2 - t2^2)
   // --------------------------------------------------------------------------
+  // Stage A0I: capture the slave port, and NOTHING else (issue #35).
+  //
+  // s00_axis_tdata arrives from u_skid_proj, an axis_fifo_2deep whose storage
+  // Vivado infers as distributed RAM -- m_axis_tdata is a RAMD32 read addressed
+  // by the FIFO's registered rd_ptr, so a consumer's cycle does not start at
+  // zero. Measured on the routed netlist at 9fceeb1: rd_ptr's clock-to-out, its
+  // 1.160 ns route to 68 RAM address pins, the RAMD32 read and the 0.969 ns
+  // route off it spend 2.737 ns before the consumer's first LUT. A0 then ran
+  // the round-half-up narrowing (2 LUT6, 1 LUT4 and SEVEN CARRY4) in what was
+  // left, for a 5.344 ns path at -0.366 -- the same "RAM read sharing a cycle
+  // with arithmetic" shape as issues #24 and #33, and two more carry chains
+  // than the five that made #25 the design's worst path.
+  //
+  // A0I is that read's own cycle: a flop with no logic in front of it. The
+  // rounding below now starts from a0i_data, a flip-flop output, and gets the
+  // whole cycle it needs. Costs one cycle of Per-sample LATENCY; II=1 is
+  // unaffected (this is an ordinary elastic stage) and no exact-match sideband
+  // spans it -- meta0 and meta1 are elastic, keyed on fire signals, and both
+  // sit downstream of the sqrt. Arithmetic and Q-formats are unchanged.
+  logic a0i_valid, a0i_last;
+  logic [C_S00_AXIS_TDATA_WIDTH-1:0] a0i_data;
+
   logic a0_valid, a0_last;
   logic [C_S00_AXIS_TDATA_WIDTH-1:0] a0_data;
-  // t1/t2 pre-narrowed+rounded as A0 captures the input, so the A1A square is a
+  // t1/t2 pre-narrowed+rounded as A0 captures a0i_data, so the A1A square is a
   // clean reg -> DSP multiply (round-half-up carry rides the A0 capture path).
   // KEEP is what makes that true in the netlist: without it synthesis absorbs
   // all four into the DSP48E1's pre-adder register (routed cell: ADREG=1
@@ -244,6 +266,8 @@ module axis_ggx_reproject_normalize #
   logic [31:0] a2_t3_arg_uq032;
 
   wire a0_to_a1;
+  wire a0i_to_a0;
+  wire a0i_ready;
   wire a0_ready;
   wire a0_to_a1a;
   wire a1a_ready;
@@ -286,6 +310,8 @@ module axis_ggx_reproject_normalize #
   wire         fifo_sqrt_last;
   wire [383:0] fifo_sqrt_data;
 
+  assign a0i_to_a0 = a0i_valid && a0_ready;
+  assign a0i_ready = !a0i_valid || a0i_to_a0;
   assign a0_to_a1a = a0_valid && a1a_ready;
   assign a0_ready = !a0_valid || a0_to_a1a;
   assign a1a_to_a1 = a1a_valid && a1_ready;
@@ -296,7 +322,7 @@ module axis_ggx_reproject_normalize #
   assign a1b_ready = !a1b_valid || a1b_to_a2;
   assign a2_to_sqrt = a2_valid && a2_fifo_ready;
   assign a2_ready = !a2_valid || a2_to_sqrt;
-  assign s00_axis_tready = a0_ready;
+  assign s00_axis_tready = a0i_ready;
   assign sqrt_in_fire = fifo_sqrt_valid && sqrt_in_ready;
 
   axis_fifo_2deep #(
@@ -337,6 +363,23 @@ module axis_ggx_reproject_normalize #
 
   wire sqrt_out_fire;
 
+  // A0I: the skid FIFO's RAM read, and nothing else, in its own cycle.
+  always_ff @(posedge s00_axis_aclk) begin
+    if (s00_axis_aresetn==0) begin
+      a0i_valid <= 1'b0;
+      a0i_last <= 1'b0;
+      a0i_data <= '0;
+    end else begin
+      if (s00_axis_fire) begin
+        a0i_valid <= 1'b1;
+        a0i_last <= s00_axis_tlast;
+        a0i_data <= s00_axis_tdata;
+      end else if (a0i_to_a0) begin
+        a0i_valid <= 1'b0;
+      end
+    end
+  end
+
   always_ff @(posedge s00_axis_aclk) begin
     if (s00_axis_aresetn==0) begin
       a0_valid <= 1'b0;
@@ -345,14 +388,14 @@ module axis_ggx_reproject_normalize #
       a0_t1_r18 <= '0; a0_t2_r18 <= '0;
       a0_t1_r25 <= '0; a0_t2_r25 <= '0;
     end else begin
-      if (s00_axis_fire) begin
+      if (a0i_to_a0) begin
         a0_valid <= 1'b1;
-        a0_last <= s00_axis_tlast;
-        a0_data <= s00_axis_tdata;
-        a0_t1_r18 <= rnd_s18($signed(s00_axis_tdata[31:0]));
-        a0_t1_r25 <= rnd_s25($signed(s00_axis_tdata[31:0]));
-        a0_t2_r18 <= rnd_s18($signed(s00_axis_tdata[63:32]));
-        a0_t2_r25 <= rnd_s25($signed(s00_axis_tdata[63:32]));
+        a0_last <= a0i_last;
+        a0_data <= a0i_data;
+        a0_t1_r18 <= rnd_s18($signed(a0i_data[31:0]));
+        a0_t1_r25 <= rnd_s25($signed(a0i_data[31:0]));
+        a0_t2_r18 <= rnd_s18($signed(a0i_data[63:32]));
+        a0_t2_r25 <= rnd_s25($signed(a0i_data[63:32]));
       end else if (a0_to_a1a) begin
         a0_valid <= 1'b0;
       end
