@@ -10,3 +10,4 @@ b1b0f6a,False,2026-08-01T18:59:43Z,-1.434,-292.764,1116,79,9207,4.5,1310,"rigid 
 28489e4,False,2026-08-01T19:13:28Z,-1.045,-184.179,875,79,9207,4.5,1310,sideband inside the rigid divider (#33)
 504f007,False,2026-08-01T19:48:23Z,-0.764,-157.352,580,79,9211,4.5,1324,keep a0 rounding regs out of the DSP's ADREG (#24)
 e27421f,False,2026-08-01T20:26:56Z,-0.301,-5.789,94,79,9126,4.5,1324,norm3 shift/saturate split (#25)
+fa7ce38,False,2026-08-01T22:12:27Z,-0.474,-25.979,178,79,9439,4.5,1338,"DSP operand/product registers, u_basis per-burst half (#34)"
