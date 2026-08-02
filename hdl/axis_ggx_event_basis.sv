@@ -119,6 +119,18 @@ module axis_ggx_event_basis #
 	endfunction
 
 	// Operands ALREADY narrowed+rounded upstream (registered), clean reg -> DSP.
+	//
+	// #36, MEASURED AND REJECTED: a negating variant of this function
+	// (`-48'(a_18 * b_25)` before the <<<22, so the negate is only 42 bits) does
+	// NOT put the negate on the DSP48E1 post-adder. Vivado builds it in fabric
+	// instead, and the cost is not the 11 CARRY4 -- it is that a combinational
+	// negate between the multiply array and t1a_x takes t1a_x's PREG absorption
+	// away. The DSP then reports Prop_dsp48e1_CLK_P = 4.009 ns (AREG/BREG -> the
+	// whole 18x25 array -> P, unregistered) and the negate lands on top of it:
+	//   u_basis/mul_pre_neg_.../CLK -> u_basis/t1a_x_reg[63]/D
+	//   -1.663 (WNS), 6.688 ns, 90.3% logic, 350 failing endpoints design-wide
+	// against -0.341 / 12 before it. Do not re-derive; see stage 4AN below for
+	// the split that was taken instead.
 	function automatic logic signed [63:0] mul_pre_q131_q725_to_q856(
 		input logic signed [17:0] a_18,
 		input logic signed [24:0] b_25
@@ -130,17 +142,6 @@ module axis_ggx_event_basis #
 		end
 	endfunction
 
-	// #36, MEASURED AND REJECTED: writing the t1a_x multiply above negated
-	// (`-48'(a_18 * b_25)` before the <<<22, so the negate is only 42 bits) does
-	// NOT put the negate on the DSP48E1 post-adder. Vivado builds it in fabric
-	// instead, and the cost is not the 11 CARRY4 -- it is that a combinational
-	// negate between the multiply array and t1a_x takes t1a_x's PREG absorption
-	// away. The DSP then reports Prop_dsp48e1_CLK_P = 4.009 ns (AREG/BREG -> the
-	// whole 18x25 array -> P, unregistered) and the negate lands on top of it:
-	//   u_basis/mul_pre_neg_.../CLK -> u_basis/t1a_x_reg[63]/D
-	//   -1.663 (WNS), 6.688 ns, 90.3% logic, 350 failing endpoints design-wide
-	// against -0.341 / 12 before it. Do not re-derive; see stage 4AN below for
-	// the split that was taken instead.
 	function automatic logic signed [63:0] mul_q131_q725_to_q856(
 		input logic signed [31:0] q131,
 		input logic 			 [31:0] q725
@@ -577,7 +578,7 @@ module axis_ggx_event_basis #
 
 	/// STAGE 4: FORM T1
 	logic s4a_valid, s4an_valid, s4b_valid, s4c_valid;
-	logic use_inv_sqrt_40, use_inv_sqrt_40n, use_inv_sqrt_41, use_inv_sqrt_42;
+	logic use_inv_sqrt_40, use_inv_sqrt_4an, use_inv_sqrt_41, use_inv_sqrt_42;
 	logic signed [63:0] t1a_x, t1a_y;
 	// STAGE 4AN (issue #36): the negate gets its own cycle.
 	//
@@ -605,7 +606,7 @@ module axis_ggx_event_basis #
 	// that away and leave the port with nothing -- worse than baseline.
 	logic signed [24:0] t1c_x_r25, t1c_y_r25;
 	logic signed [17:0] vh42_z_r18, vh42_x_r18, vh42_y_r18;
-	logic [95:0] Vh_40, Vh_40n, Vh_41, Vh_42;
+	logic [95:0] Vh_40, Vh_4an, Vh_41, Vh_42;
 	// STAGE 4D (issue #17): splits satq131 from rnd_s25. Both used to run in 4c
 	// on the same cycle -- a 64-bit saturating compare feeding a 25-bit rounding
 	// increment, then straight into the DSP A port (Vivado absorbs t1c_*_r25 as
@@ -640,17 +641,16 @@ module axis_ggx_event_basis #
 			s4b_valid <= 1'b0;
 			s4c_valid <= 1'b0;
 			use_inv_sqrt_40 <= 1'b0;
-			use_inv_sqrt_40n <= 1'b0;
+			use_inv_sqrt_4an <= 1'b0;
 			use_inv_sqrt_41 <= 1'b0;
 			use_inv_sqrt_42 <= 1'b0;
 			t1a_x <= '0; t1a_y <= '0;
 			t1an_x <= '0; t1an_y <= '0;
-			Vh_40n <= '0;
 			t1b_x_shift <= '0; t1b_y_shift <= '0;
 			t1c_x <= '0; t1c_y <= '0;
 			t1c_x_r25 <= '0; t1c_y_r25 <= '0;
 			vh42_z_r18 <= '0; vh42_x_r18 <= '0; vh42_y_r18 <= '0;
-			Vh_40 <= '0; Vh_41 <= '0; Vh_42 <= '0;
+			Vh_40 <= '0; Vh_4an <= '0; Vh_41 <= '0; Vh_42 <= '0;
 			s4d_valid <= 1'b0;
 			use_inv_sqrt_43 <= 1'b0;
 			Vh_43 <= '0;
@@ -673,8 +673,8 @@ module axis_ggx_event_basis #
 			// lane is carried through unchanged so both lanes stay in step.
 			s4an_valid <= s4a_valid;
 			if (s4a_valid) begin
-				use_inv_sqrt_40n <= use_inv_sqrt_40;
-				Vh_40n <= Vh_40;
+				use_inv_sqrt_4an <= use_inv_sqrt_40;
+				Vh_4an <= Vh_40;
 				if (use_inv_sqrt_40) begin
 					t1an_x <= -t1a_x;
 					t1an_y <=  t1a_y;
@@ -683,9 +683,9 @@ module axis_ggx_event_basis #
 
 			s4b_valid <= s4an_valid;
 			if (s4an_valid) begin
-				use_inv_sqrt_41 <= use_inv_sqrt_40n;
-				Vh_41 <= Vh_40n;
-				if (use_inv_sqrt_40n) begin
+				use_inv_sqrt_41 <= use_inv_sqrt_4an;
+				Vh_41 <= Vh_4an;
+				if (use_inv_sqrt_4an) begin
 					// The rounding add ONLY -- one carry chain, from a register.
 					t1b_x_shift <= round_shift_right_signed(t1an_x,23);
 					t1b_y_shift <= round_shift_right_signed(t1an_y,23);

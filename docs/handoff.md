@@ -43,11 +43,11 @@ bar to hide a regression in.
 - **#22 (T16) — the path-shape survey.** `docs/surveys/t16-path-shapes.md`. It re-derived the campaign
   order, and three tickets were rewritten because their premises were wrong.
 
-Current measurement, `7c63be7`: **WNS −0.341, TNS −1.530, 12 failing endpoints, 79 DSP, 9452 LUT,
-4.0 BRAM, 1324 CARRY4** — #40's four cells, and **note WNS went backwards while TNS and endpoints
-improved**; see the next section. (`b994b8b` was −0.159 / −2.487 / 36; `c51569c` −0.173 / −4.298 / 65;
-`9fceeb1` −0.435 / −7.556 / 64.) `76847ce` is a row in `sim/timing_history.csv` that was **reverted** — see "the
-fifo_2deep attempt" below.
+Current measurement, `735fe89`: **WNS −0.158, TNS −0.790, 17 failing endpoints, 79 DSP, 9471 LUT,
+4.0 BRAM, 1324 CARRY4** — #36's stage 4AN, and **note endpoints went up while WNS and TNS improved**;
+see the next section. (`7c63be7` was −0.341 / −1.530 / 12; `b994b8b` −0.159 / −2.487 / 36; `c51569c`
+−0.173 / −4.298 / 65; `9fceeb1` −0.435 / −7.556 / 64.) `76847ce` is a row in `sim/timing_history.csv`
+that was **reverted** — see "the fifo_2deep attempt" below.
 
 **Read the next section before reading any slack number in this file as a property of the RTL.**
 
@@ -58,11 +58,76 @@ last run — see #40 below.) Six tickets did that — #31 (the ready chain), #33
 a-section capture Vivado had swallowed into a DSP), #25 (norm3's shift/saturate split), #32
 (oct32's fold) and #40 (the four unregistered DSP operand ports).
 
-**The design is now within 0.341 ns of closing at 200 MHz, on 12 endpoints, 10 of which are one
-cone.** That is a different regime from the one
+**The design is now within 0.158 ns of closing at 200 MHz, on 17 endpoints, none of which is a
+carry chain.** That is a different regime from the one
 the campaign was planned in, and the ticket list has been re-derived against it — see "The ticket list
 was re-derived" below. #26 (the checkpoint) has been rewritten too: the premise it was drafted on,
 that structural changes here move WNS the wrong way, is contradicted by the last four fixes.
+
+## #36 is DONE. The last carry chain is split, and the design has no logic-bound path left (2026-08-02, `735fe89`)
+
+| | `7c63be7` | `735fe89` | |
+|---|---|---|---|
+| **WNS** | **−0.341** | **−0.158** | **0.183 ns better** |
+| TNS | −1.530 | **−0.790** | −48% |
+| failing endpoints | 12 | **17** | +5 |
+| DSP / LUT / BRAM / CARRY4 | 79 / 9452 / 4.0 / 1324 | 79 / **9471** / 4.0 / 1324 | +19 LUT |
+| FF | 20412 | **20622** | +210 |
+
+**Stage 4AN gives T1B's 64-bit negate its own cycle.** `t1b_x_shift <=
+round_shift_right_signed(-t1a_x, 23)` became `t1an_x <= -t1a_x` in a new stage and
+`t1b_x_shift <= round_shift_right_signed(t1an_x, 23)` in the old one, with `Vh_4*` and
+`use_inv_sqrt_4*` extended by one to stay aligned. No `ggx_latency_pkg` change: `u_basis` is
+Per-burst and handshake-joined, so it has no latency function and nothing downstream is keyed on its
+depth.
+
+**`t1b_x_shift` holds zero failing endpoints.** All 10 are gone, and the 12-CARRY4 cone that had held
+WNS since `7c63be7` is not in the population at any slack. Confirmed on the routed netlist, not only
+in the row: both t1a DSPs still read **`AREG=1 BREG=1 PREG=1`**, so `t1a_x`/`t1a_y` are still absorbed
+as PREG and the negate sits in fabric behind them — which is the whole point, and is exactly what
+Option B got wrong (below).
+
+**Endpoints went UP by 5 and that is not netted against the WNS gain.** The population moved rather
+than shrank:
+
+| where | eps | worst |
+|---|---|---|
+| `u_projected_area` `meta1_r` RAM write-enables, from `s2p_valid_reg` | 12 | −0.042 |
+| `u_basis` `t2b_z_r`/`t2b_y_r`, from `t1c_x_reg[10]` | 2 | **−0.158** |
+| `u_basis` `z2_q241_reg/A`, from `normalize_warped_view` | 1 | −0.100 |
+| `u_sampler` `hash1/cmul_pp8` | 1 | −0.069 |
+
+The 13 outside `u_basis` are new — they were at zero endpoints at `7c63be7` — and they are placement
+collateral of the same deterministic kind #40 produced in reverse. Nothing in those blocks changed by
+a cell.
+
+### The new WNS holder is route-bound, and it is a different kind of problem
+
+`u_basis/t1c_x_reg[10]/C → u_basis/t2b_z_r_reg/D[0]`: **−0.158, 2 logic levels (LUT5+LUT6),
+3.448 ns data path, 79.6% ROUTE.**
+
+This is #36's own "other 2 endpoints" pair, which the ticket predicted would probably fall out as
+collateral. **It did not** — it went −0.034 → −0.158 and took WNS. But it is 2 levels and four-fifths
+route, so there is no register to add: it is a placement/floorplan question, and it is the first time
+in this campaign that the WNS holder has not been a cone with a carry chain in it. **There is no
+logic-dominated path left in the design.**
+
+### Option B was built and measured first, and it fails
+
+The ticket offered a zero-cost alternative: `-(a*b)` is `(-a)*b`, so let the DSP48E1 post-adder
+produce `−(A×B)` via `ALUMODE`. Written as `-48'(a_18 * b_25)` before the `<<<22` — a 42-bit negate,
+no `-2^17` operand-overflow hazard — **Vivado does not map it to the post-adder.** It builds the
+negate in fabric between the multiply array and `t1a_x`, and the cost is not the 11 CARRY4: it is
+that `t1a_x` loses its PREG absorption. `Prop_dsp48e1_CLK_P` then reads **4.009 ns** (AREG/BREG →
+the whole 18×25 array → P, unregistered) and the negate lands on top of it:
+
+`u_basis/mul_pre_neg_.../CLK → u_basis/t1a_x_reg[63]/D` — **−1.663, 6.688 ns, 90.3% logic, 350
+failing endpoints design-wide.**
+
+It is a row in `sim/timing_history.csv` (`2cc0895`, dirty) and a comment above
+`mul_pre_q131_q725_to_q856`. **Do not re-derive it.** The general rule it teaches is worth more than
+the ticket: *anything combinational placed between a multiply array and the register that follows it
+costs that register its PREG absorption, and the array's full delay lands in the same cycle.*
 
 ## #40's four cells are DONE. TNS and endpoints improved hard; WNS got WORSE (2026-08-02, `7c63be7`)
 
@@ -115,9 +180,11 @@ that trade was worth taking is a judgement about sequencing; the numbers for it 
 **#36 is the only live ticket, and it is the only failing shape in the design.** Rewritten against
 this netlist with the population above.
 
+*(Superseded by the #36 section above: #36 landed at `735fe89`. The board as it read after #40:)*
+
 | ticket | state |
 |---|---|
-| **#36** (T30) | **live** — the T1B cone, 10 of the 12 endpoints, holds WNS, plus the 2 `t2b_*` residuals |
+| **#36** (T30) | ~~live~~ **DONE at `735fe89`** — the T1B cone, 10 of the 12 endpoints, held WNS; the 2 `t2b_*` residuals did NOT fall out and now hold WNS themselves, route-bound |
 | #40 (T34) | complete as re-scoped — its four cells are done; the two shapes split out of it went to #36 (`u_basis`) and closed on their own (`cmul_pp8`) |
 | #39 (T33) | owns **zero** endpoints since #32; its structural argument survives, its timing premise does not |
 | #38 (T32) | a precision defect, not a timing one |
