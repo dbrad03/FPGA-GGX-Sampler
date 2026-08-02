@@ -36,9 +36,85 @@ the campaign was planned in, and the ticket list has been re-derived against it 
 was re-derived" below. #26 (the checkpoint) has been rewritten too: the premise it was drafted on,
 that structural changes here move WNS the wrong way, is contradicted by the last three fixes.
 
-## The design is placement-bound at this slack range (2026-08-02, #34)
+## The variance IS MEASURED and it is ZERO (2026-08-02, `1dc6bd0`)
 
-**The single most important thing on this page.** #34 landed in two P&R runs, and between them they
+**The single most important thing on this page, and it corrects what used to be here.** This file said
+three times that the run-to-run variance had never been measured and that one re-run of an unchanged
+netlist was the cheapest useful 12 minutes the project could spend. **It has now been run.**
+
+`1dc6bd0` is `76847ce` reverted, so its HDL is **byte-identical to `c51569c`** (`git diff c51569c HEAD
+-- hdl/` is empty). It was placed and routed from scratch as its own harness run:
+
+| | `c51569c` | `1dc6bd0` (same HDL, fresh P&R) |
+|---|---|---|
+| WNS / TNS / endpoints | −0.173 / −4.298 / 65 | **−0.173 / −4.298 / 65** |
+| DSP / LUT / BRAM / CARRY4 | 79 / 9422 / 4.0 / 1324 | **79 / 9422 / 4.0 / 1324** |
+
+And not just the summary. The **complete failing-path list from both `routed.dcp` files — all 65 paths,
+each one's startpoint, endpoint and slack — diffs clean.** Not close: identical.
+
+**The flow is deterministic. Run-to-run variance on an unchanged netlist is exactly 0.000 ns.**
+
+(Scope: same Vivado 2025.1, same machine, same `harness.py pnr` script and directives. That is exactly
+the condition under which rows in `sim/timing_history.csv` get compared, so it is the condition that
+matters. If the thread count or Vivado version ever changes, this needs re-checking.)
+
+### What this changes, and it is a lot
+
+**Every row in `sim/timing_history.csv` is a result, not a sample.** Two rows differ if and only if the
+RTL between them differs. There is no noise floor to attribute anything to, no error bar, and no reason
+to hedge a comparison. A/B a change and you get the exact answer.
+
+**The corollary is the uncomfortable half.** The movements #34 measured in blocks it did not touch were
+therefore **100% caused by #34** — deterministic collateral, not noise:
+
+- `u_projected_area/meta0_u2_reg → u_trig/s1_addr_reg_*` (1 logic level, BRAM→BRAM):
+  −0.301 → −0.474 → −0.435, with `u_projected_area` **identical cell for cell** across all three.
+- `u_skid_proj/rd_ptr_reg → a0_t*_r25` (11 levels): −0.215 → −0.443 → −0.366, likewise unchanged.
+- `u_sampler/hash1/cmul_pp7 → cmul_pp8`: not failing, → −0.368, → passing.
+- And since: `u_sampler` went **1 → 15 endpoints** between `9fceeb1` and `c51569c` with nothing in
+  `u_sampler` changed by either commit. That is #35's doing, exactly and reproducibly.
+
+So the old advice — "treat the slack row as a trend, not a result" — was **backwards**. The row is a
+result. What it is a result *about* is the whole design, not the cone you edited. **You cannot
+attribute a delta to the block you touched.** Adding 350 flops in reproject deterministically moves
+`scram0`'s DSP setup arcs, and that movement is part of your change's cost or benefit whether you
+predicted it or not.
+
+Device utilization is ~18% LUT / ~19% FF, so this is not congestion. It is an OOC run with no
+floorplan: the placer is free, and a few hundred flops in one block redraw the whole map — *the same
+way every time*.
+
+**Practical rules, replacing the ones this section used to give:**
+
+1. **Judge a fix on the whole design's row.** Endpoints, TNS and WNS together, against the previous
+   row. That comparison is exact.
+2. **Still verify the mechanism structurally** (`get_property` on the routed cell, as #24, #34 and #35
+   all did). The row tells you whether the design got better; only the netlist tells you whether it got
+   better *for the reason you think*. Both matter — #34 is 1-for-2 on exactly that split.
+3. **Do not blame variance for a block you did not touch moving.** It is causal. If it is large,
+   understand it.
+4. **A Pblock/floorplan is no longer needed for reproducibility** — measurements already reproduce. It
+   may still be wanted for *stability under change*, which is a different and unmeasured question.
+
+### The claim this section used to make
+
+It read: *"at ±0.5 ns this design's per-endpoint slack is set by where the placer put a cone, not by
+what the cone contains"*, and concluded that #35, #36, #37 and #32 were aimed at cones swinging further
+run-to-run than the fix was worth.
+
+**The first half is true and the second half is false.** Placement does dominate per-endpoint slack at
+this range — that part held up. But it is a *deterministic function of the design*, so "swings
+run-to-run" was never the right description, and the conclusion drawn from it (don't trust a single
+row) was wrong. #35 is the counter-example: it was taken despite this warning and moved WNS 0.262 ns.
+
+Historical note, now settled: #24's 875 → 580 and #25's 580 → 94 were **entirely real**. This file
+speculated "some of both was real and some of both was this". None of it was this.
+
+## The design is placement-bound at this slack range (2026-08-02, #34) — SUPERSEDED, see above
+
+**Superseded by the variance measurement above. Kept for the per-cone data, which is still valid; its
+conclusions about how to read a slack row are not.** #34 landed in two P&R runs, and between them they
 showed that at ±0.5 ns this design's per-endpoint slack is set by where the placer put a cone, not by
 what the cone contains.
 
@@ -61,17 +137,21 @@ Only `u_basis` changed in either run. `u_reproject_normalize`, `u_projected_area
 Device utilization is ~20% LUT / ~21% FF, so this is not congestion. It is an OOC run with no
 floorplan: the placer is free, and a few hundred flops in one block redraw the whole map.
 
-**What this costs the campaign.** #35, #36, #37 and #32 are all "add or move a register" tickets aimed
-at cones whose measured slack swings further run-to-run than the fix is worth. A ±0.15 ns swing on an
-unchanged netlist is larger than #32's entire premise (−0.034) and #37's (−0.029). **Do not read a
-single P&R row as evidence for or against those tickets.** Either Pblock the four blocks so
+~~**What this costs the campaign.** #35, #36, #37 and #32 are all "add or move a register" tickets
+aimed at cones whose measured slack swings further run-to-run than the fix is worth. A ±0.15 ns swing
+on an unchanged netlist is larger than #32's entire premise (−0.034) and #37's (−0.029). **Do not read
+a single P&R row as evidence for or against those tickets.** Either Pblock the four blocks so
 measurements reproduce, or judge fixes structurally (`get_property` on the cell, as #34 did) and treat
-the slack row as a trend, not a result.
+the slack row as a trend, not a result.~~
 
-This also reframes the campaign's history. #24 moved 875 → 580 endpoints and #25 moved 580 → 94, both
+~~This also reframes the campaign's history. #24 moved 875 → 580 endpoints and #25 moved 580 → 94, both
 on one-line changes; some of both was real and some of both was this. Nobody measured the variance at
-the time, and it has still never been measured — **one re-run of an unchanged netlist would size it,
-and is the cheapest useful P&R this project can spend 12 minutes on.**
+the time, and it has still never been measured — one re-run of an unchanged netlist would size it, and
+is the cheapest useful P&R this project can spend 12 minutes on.~~
+
+**Struck 2026-08-02.** The re-run it asked for was done (`1dc6bd0`) and the variance is **zero** — see
+the section above. There is no "swing on an unchanged netlist": the movements listed above are
+deterministic consequences of #34's own change. #24's and #25's gains were entirely real.
 
 The three findings that matter:
 
@@ -91,6 +171,45 @@ The three findings that matter:
 **Read TNS and WNS separately from here on.** #31 should move TNS hard and WNS not at all; #24 the
 reverse. That held for #31 and **did not hold for #24**, which moved both. Judging either on the
 wrong metric reads a success as a failure — but do not treat the split as a prediction either.
+
+## The ticket list was re-derived AGAIN at `c51569c` (2026-08-02) — three of four were dead
+
+Same method as the `e27421f` re-derivation below: every failing endpoint enumerated off the run's
+`routed.dcp` and grouped by **what is wrong with it**, not by hierarchy. 65 endpoints, and thanks to
+the variance measurement above these counts are exact rather than indicative.
+
+| family | eps | worst | ticket |
+|---|---|---|---|
+| reproject `meta0_data` **RAM write-enable** (`b1b_valid_reg` → `/WE`, 3 levels) | **28 (43%)** | −0.105 | **#39** (T33) — new |
+| **DSP operand port, no input register, 0–3 levels** — `scram0` (15), reproject-b (7), `projected_area` (4) | **26 (40%)** | −0.172 | **#40** (T34) — new |
+| oct32 field mapping, 6 CARRY4, 60.1% logic | 10 (15%) | **−0.173 (WNS)** | **#32** (T26) |
+| `u_basis` residue | 1 (2%) | −0.094 | none (was #36) |
+
+(28 + 26 + 10 + 1 = 65; the DSP-port family spans three blocks, which is why bucketing by hierarchy
+hides it — the same mistake this file records the `harness.py survey` table making at `e27421f`.)
+
+**Three of the four remaining campaign tickets were written against populations that no longer exist:**
+
+- **#37 closed (won't-do).** It owned **zero** endpoints. `hash0`'s `cmul_sum` has no failing path at
+  all; the entire `u_sampler` population is `scram0`'s DSP A-port, a different defect. The ticket
+  pre-authorised this: *"explicitly a close-as-won't-do candidate if the design closes without it."*
+- **#36 closed.** Down to **1** endpoint at −0.094, and it is `t1c_x_reg → t2b_z_r_reg` at 2 levels —
+  not the 12-CARRY4 T1B cycle the ticket is about. #34 took its population and reported so at the time.
+  **The 12 CARRY4 are still in the RTL**; #34 fixed the timing around them, not the chains. Reopen and
+  re-derive if `u_basis` comes back.
+- **#34 closed.** Per-burst half landed at `9fceeb1`; `u_basis` is down to 1 endpoint. Its Per-sample
+  half is **#40**, filed separately exactly as #34 instructed.
+- **#32 rewritten.** It said 3 endpoints at −0.034 and it is now **10 endpoints holding WNS at −0.173**.
+  Four measurements of one unchanged 6-CARRY4 cone, four different verdicts about its importance —
+  that is what it looks like when a ticket's priority is set by its neighbours rather than by itself.
+
+**Two new tickets cover 54 of the 65.** #39 is the largest family and had no owner; note that **288 of
+`meta0_data`'s 352 bits are per-burst constants** (`basis_*`, captured once per burst and held), so the
+structural lever there is to stop storing them in a per-sample 128-deep RAM at all. #40 is #34's Form 1
+in the three blocks #34 did not enter, and it must be read alongside #34's finding that two of its own
+four stages **worked and were removed anyway** at ~490 flops for 3 endpoints worth −0.017 total.
+
+Also filed: **#38**, `u2` is 32 bits and 10 of them reach anything — see "The fifo_2deep attempt" above.
 
 ## The ticket list was re-derived at `e27421f` (2026-08-01), and most of it was wrong
 
@@ -147,7 +266,9 @@ What that re-derivation did to the board:
   −0.029 and `scram0`/`scram1`/`hash1` have none at all — but 48 of 79 DSPs on constant multiplies is
   still the binding constraint for four Lanes.
 
-Order: **~~#31~~ → ~~#33~~ → ~~#24~~ → ~~#25~~ → #26 (checkpoint) → ~~#34~~ → ~~#35~~ → #36 → #32 → #37.**
+Order (superseded — see the `c51569c` re-derivation above; the live order is now
+**#32 → #39 / #40, with #26 due**):
+**~~#31~~ → ~~#33~~ → ~~#24~~ → ~~#25~~ → #26 (checkpoint) → ~~#34~~ → ~~#35~~ → ~~#36~~ → #32 → ~~#37~~.**
 (#24 was taken before #25; it was never blocked on it.)
 
 **#34 before #35 is a deliberate inversion.** #35 owns WNS and #34 owns bulk, and the usual argument
