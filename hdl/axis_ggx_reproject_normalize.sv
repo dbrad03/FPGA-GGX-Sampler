@@ -627,19 +627,43 @@ module axis_ggx_reproject_normalize #
   // The 9 reprojection products are signed 32x32 multiplies, each mapping to a
   // 2-slice DSP48E1 cascade. To close 200 MHz the cascade must be fully
   // pipelined (AREG/BREG -> MREG -> PREG). b0 stays in fabric (it registers the
-  // combinational BRAM read); B0P then gives every multiply its OWN fanout-1
-  // operand pair so Vivado can pack them as AREG/BREG, and B1A/B1P provide the
-  // two product-register levels (MREG/PREG) the cascade needs.
+  // combinational BRAM read); B0R does the round-half-up narrowing and is held
+  // in fabric so it cannot be absorbed; B0P then gives every multiply its OWN
+  // fanout-1 operand pair so Vivado can pack them as AREG/BREG, and B1A/B1P
+  // provide the two product-register levels (MREG/PREG) the cascade needs.
   // --------------------------------------------------------------------------
   logic b0_valid, b0_last;
   (* keep = "true" *) logic signed [95:0] b0_t1, b0_t2, b0_vh;
   (* keep = "true" *) logic signed [31:0] b0_t1_s, b0_t2_s, b0_t3_s;
 
-  // B0P stores the operands ALREADY narrowed+rounded (18b 'a', 25b 'b'), so the
-  // round-half-up carry chain rides the B0->B0P fan-out register instead of
-  // sitting between B0P and the DSP. That leaves a clean reg -> DSP path and lets
-  // Vivado pack these as the DSP's AREG/BREG (the multiply then feeds MREG=B1A,
-  // PREG=B1P). Was WNS -4.14 with the rounding on the B0P->DSP path.
+  // Stage B0R: the round-half-up narrowing, HELD IN FABRIC.
+  //
+  // B0P used to do the rounding AND be the fan-out operand register, on the
+  // theory that the carry chain then rides the B0->B0P hop. It does -- but that
+  // hop does not end at a flip-flop. Vivado absorbs B0P into the DSP48E1's
+  // PRE-ADDER register (routed: USE_DPORT=1 ADREG=1 AREG=0 BREG=0, zero b0p_*
+  // flops in fabric), and the A pin's setup requirement through the pre-adder is
+  // 1.756 ns -- a third of the period gone before clock-to-Q. Routed at
+  // `6f1e93f` that left 7 of the design's 11 failing endpoints here:
+  //   b0_t2_reg[79]  -> b1p_hz_t2_q241_reg/B[17]  -0.226 (WNS), 7 levels
+  //   b0_t1_s_reg[7] -> b1p_h?_t1_q241_reg/A[0]   -0.160, 3 levels
+  //
+  // This is exactly the a-side's shape and it takes the a-side's fix: `keep` the
+  // rounded values in fabric so the narrowing ends on a 0.109 ns D pin, and give
+  // the DSP a SEPARATE plain-copy stage to absorb (B0P below, unchanged in role,
+  // now carrying no logic at all). See the `keep` on a0_t*_r18/r25 and stage A0P
+  // above -- measured there at WNS -1.045 absorbed vs -0.764 held in fabric.
+  //
+  // The 'b' operands are only three distinct values (t1_s/t2_s/t3_s), replicated
+  // across hx/hy/hz, so they are rounded once here and fanned out by B0P.
+  logic b0r_valid, b0r_last;
+  (* keep = "true" *) logic signed [17:0] b0r_hx_t1_a, b0r_hx_t2_a, b0r_hx_vh_a;
+  (* keep = "true" *) logic signed [17:0] b0r_hy_t1_a, b0r_hy_t2_a, b0r_hy_vh_a;
+  (* keep = "true" *) logic signed [17:0] b0r_hz_t1_a, b0r_hz_t2_a, b0r_hz_vh_a;
+  (* keep = "true" *) logic signed [24:0] b0r_t1_b, b0r_t2_b, b0r_t3_b;
+
+  // B0P: one fanout-1 operand pair per multiply, for the DSP to absorb. Plain
+  // copies -- every bit of arithmetic that used to be here is in B0R now.
   logic b0p_valid, b0p_last;
   logic signed [17:0] b0p_hx_t1_a, b0p_hx_t2_a, b0p_hx_vh_a;
   logic signed [17:0] b0p_hy_t1_a, b0p_hy_t2_a, b0p_hy_vh_a;
@@ -697,8 +721,11 @@ module axis_ggx_reproject_normalize #
   wire b0p_to_b1a = b0p_valid && b1a_ready;
   wire b0p_ready = !b0p_valid || b0p_to_b1a;
 
-  wire b0_to_b0p = b0_valid && b0p_ready;
-  assign b0_ready = !b0_valid || b0_to_b0p;
+  wire b0r_to_b0p = b0r_valid && b0p_ready;
+  wire b0r_ready = !b0r_valid || b0r_to_b0p;
+
+  wire b0_to_b0r = b0_valid && b0r_ready;
+  assign b0_ready = !b0_valid || b0_to_b0r;
   // B0 now consumes the CUT's output, not the sqrt's. `sqrt_out_fire` keeps its
   // meaning -- "a sqrt result is consumed by B0", the event meta0's read pointer
   // advances on -- it is just one cut later. `sqrt_out_ready` is the FIFO's
@@ -749,32 +776,61 @@ module axis_ggx_reproject_normalize #
         b0_t1_s <= $signed(sqrt_aligned_data[31:0]);
         b0_t2_s <= $signed(sqrt_aligned_data[63:32]);
         b0_t3_s <= uq032_to_q131(b0_in_uq032);
-      end else if (b0_to_b0p) begin
+      end else if (b0_to_b0r) begin
         b0_valid <= 1'b0;
       end
     end
   end
 
-  // Stage B0P: fan the b0 operands out into one dedicated register pair per
+  // Stage B0R: round-half-up narrowing, and nothing else. Ends on fabric
+  // flip-flops (`keep`), so the carry chains get a whole cycle against a 0.109 ns
+  // D-pin setup instead of the DSP's 1.756 ns pre-adder A-pin setup.
+  always_ff @(posedge s00_axis_aclk) begin
+    if (s00_axis_aresetn==0) begin
+      b0r_valid <= 1'b0;
+      b0r_last <= 1'b0;
+    end else begin
+      if (b0_to_b0r) begin
+        b0r_valid <= 1'b1;
+        b0r_last <= b0_last;
+        b0r_hx_t1_a <= rnd_s18($signed(b0_t1[31:0]));
+        b0r_hx_t2_a <= rnd_s18($signed(b0_t2[31:0]));
+        b0r_hx_vh_a <= rnd_s18($signed(b0_vh[31:0]));
+        b0r_hy_t1_a <= rnd_s18($signed(b0_t1[63:32]));
+        b0r_hy_t2_a <= rnd_s18($signed(b0_t2[63:32]));
+        b0r_hy_vh_a <= rnd_s18($signed(b0_vh[63:32]));
+        b0r_hz_t1_a <= rnd_s18($signed(b0_t1[95:64]));
+        b0r_hz_t2_a <= rnd_s18($signed(b0_t2[95:64]));
+        b0r_hz_vh_a <= rnd_s18($signed(b0_vh[95:64]));
+        b0r_t1_b <= rnd_s25(b0_t1_s);
+        b0r_t2_b <= rnd_s25(b0_t2_s);
+        b0r_t3_b <= rnd_s25(b0_t3_s);
+      end else if (b0r_to_b0p) begin
+        b0r_valid <= 1'b0;
+      end
+    end
+  end
+
+  // Stage B0P: fan the ROUNDED operands out into one dedicated register pair per
   // multiply. Each _a/_b register drives exactly one DSP, so it packs cleanly
-  // into that DSP's AREG/BREG.
+  // into that DSP's operand register. Plain copies -- no arithmetic here.
   always_ff @(posedge s00_axis_aclk) begin
     if (s00_axis_aresetn==0) begin
       b0p_valid <= 1'b0;
       b0p_last <= 1'b0;
     end else begin
-      if (b0_to_b0p) begin
+      if (b0r_to_b0p) begin
         b0p_valid <= 1'b1;
-        b0p_last <= b0_last;
-        b0p_hx_t1_a <= rnd_s18($signed(b0_t1[31:0]));  b0p_hx_t1_b <= rnd_s25(b0_t1_s);
-        b0p_hx_t2_a <= rnd_s18($signed(b0_t2[31:0]));  b0p_hx_t2_b <= rnd_s25(b0_t2_s);
-        b0p_hx_vh_a <= rnd_s18($signed(b0_vh[31:0]));  b0p_hx_vh_b <= rnd_s25(b0_t3_s);
-        b0p_hy_t1_a <= rnd_s18($signed(b0_t1[63:32])); b0p_hy_t1_b <= rnd_s25(b0_t1_s);
-        b0p_hy_t2_a <= rnd_s18($signed(b0_t2[63:32])); b0p_hy_t2_b <= rnd_s25(b0_t2_s);
-        b0p_hy_vh_a <= rnd_s18($signed(b0_vh[63:32])); b0p_hy_vh_b <= rnd_s25(b0_t3_s);
-        b0p_hz_t1_a <= rnd_s18($signed(b0_t1[95:64])); b0p_hz_t1_b <= rnd_s25(b0_t1_s);
-        b0p_hz_t2_a <= rnd_s18($signed(b0_t2[95:64])); b0p_hz_t2_b <= rnd_s25(b0_t2_s);
-        b0p_hz_vh_a <= rnd_s18($signed(b0_vh[95:64])); b0p_hz_vh_b <= rnd_s25(b0_t3_s);
+        b0p_last <= b0r_last;
+        b0p_hx_t1_a <= b0r_hx_t1_a;  b0p_hx_t1_b <= b0r_t1_b;
+        b0p_hx_t2_a <= b0r_hx_t2_a;  b0p_hx_t2_b <= b0r_t2_b;
+        b0p_hx_vh_a <= b0r_hx_vh_a;  b0p_hx_vh_b <= b0r_t3_b;
+        b0p_hy_t1_a <= b0r_hy_t1_a;  b0p_hy_t1_b <= b0r_t1_b;
+        b0p_hy_t2_a <= b0r_hy_t2_a;  b0p_hy_t2_b <= b0r_t2_b;
+        b0p_hy_vh_a <= b0r_hy_vh_a;  b0p_hy_vh_b <= b0r_t3_b;
+        b0p_hz_t1_a <= b0r_hz_t1_a;  b0p_hz_t1_b <= b0r_t1_b;
+        b0p_hz_t2_a <= b0r_hz_t2_a;  b0p_hz_t2_b <= b0r_t2_b;
+        b0p_hz_vh_a <= b0r_hz_vh_a;  b0p_hz_vh_b <= b0r_t3_b;
       end else if (b0p_to_b1a) begin
         b0p_valid <= 1'b0;
       end
