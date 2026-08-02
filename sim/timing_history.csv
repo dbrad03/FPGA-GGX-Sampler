@@ -27,3 +27,4 @@ b994b8b,False,2026-08-02T04:06:54Z,-0.159,-2.487,36,79,9423,4.0,1324,#32 clean-t
 6f1e93f,True,2026-08-02T08:22:22Z,-0.215,-0.446,5,79,9743,4.0,1345,family A: stage B0R holds the round-half-up narrowing in fabric; B0P becomes plain fanout copies for the DSP to absorb
 4255c2f,True,2026-08-02T08:37:09Z,-0.105,-0.441,8,79,9759,4.0,1359,4E: fanout-1 operand pair per t2a multiply; t1c_*_r25 held in fabric so rnd_s25 is off the reg -> DSP path
 5a2619e,True,2026-08-02T08:49:00Z,-0.243,-1.771,25,79,9762,4.0,1366,SQP: fanout-1 operand pair for the vhz squaring DSP; its B port had no register in front of the array
+4933c24,True,2026-08-02T09:11:37Z,-2.526,-1553.27,3732,55,11285,4.0,1731,EXPERIMENT: use_dsp=no on axis_nested_uniform_scramble -- 24 constant multiplies out of DSPs into shift-add fabric; hash_combine_2d left as control

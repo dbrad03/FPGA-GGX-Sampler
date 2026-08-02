@@ -85,6 +85,26 @@ module axis_nested_uniform_scramble #
   // the derivation. Truncating operands is not valid here either: the Laine-Karras
   // scramble relies on the full multiply to propagate entropy across all bits.
   //   x*C = x_lo*C_lo + ((x_lo*C_hi + x_hi*C_lo) << 16)   (mod 2^32)
+  //
+  // MEASURED AND REVERTED (2026-08-02, at `4933c24`): `(* use_dsp = "no" *)` on
+  // this module -- 24 of the design's 79 DSPs, `c` being a compile-time constant
+  // so fabric gives a shift-add tree rather than a general array. The DSP count
+  // moved as intended (79 -> 55) and the arithmetic stayed bit-identical. Timing
+  // did not survive it:
+  //   WNS  -0.105 -> -2.526    TNS  -0.441 -> -1553.270    eps  8 -> 3732
+  //   LUT  9759 -> 11285 (+1526)   CARRY4  1359 -> 1731 (+372)
+  //   worst: scram1/r3_reg[0] -> scram1/lk_4_reg[31], 7.504 ns, 15 levels, 10 CARRY4
+  //
+  // The reason is NOT that fabric multipliers are slow. It is that a DSP48E1 was
+  // supplying three register stages inside the cell (AREG/MREG/PREG) for free,
+  // and `lk_N <= cmul_pp(...)` is ONE register stage in the RTL. Dropping the DSP
+  // collapses that pipeline: the entire shift-add tree lands in a single cycle.
+  //
+  // So this experiment does NOT settle whether trading DSPs for LUTs helps
+  // timing -- it conflates removing the DSP operand-pin setup tax with removing
+  // three pipeline stages. A fair test has to pipeline cmul_pp into registered
+  // stages and grow SIDEBAND_DEPTH/DATA_PATH_DEPTH to match (the skew guard above
+  // will enforce it). Do not repeat the drop-in version.
   function automatic [63:0] cmul_pp(input [31:0] x, input [31:0] c);
     logic [31:0] p_ll, p_lh, p_hl;
     begin
