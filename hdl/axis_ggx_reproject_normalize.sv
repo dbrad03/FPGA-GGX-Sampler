@@ -35,9 +35,14 @@ module axis_ggx_reproject_normalize #
   // stays an explicit power-of-two choice with headroom above it.
   // See docs/adr/0002-latency-package-is-law.md.
 
-  // META0 spans u_sqrt_t3.
+  // META0 spans u_sqrt_t3 AND the ready-cut FIFO on its output (u_sqrt_out_fifo,
+  // see "Cutting the b-side ready chain" below). The cut sits BEHIND the core
+  // rather than in front of it, but the span arithmetic is the same one
+  // `fifo_2deep_span` exists for: the beats inside the sqrt, plus the beat in
+  // flight through the cut, plus the two parked in it.
   localparam int META0_MIN_DEPTH =
-      ggx_latency_pkg::elastic_min_depth(ggx_latency_pkg::SQRT_LATENCY_INST);   // 27
+      ggx_latency_pkg::elastic_min_depth(
+          ggx_latency_pkg::fifo_2deep_span(ggx_latency_pkg::SQRT_LATENCY_INST)); // 30
   localparam int META0_DEPTH = 128;
   localparam int META0_AW    = $clog2(META0_DEPTH);
 
@@ -63,7 +68,7 @@ module axis_ggx_reproject_normalize #
 
   initial begin
     if (META0_DEPTH < META0_MIN_DEPTH)
-      $fatal(1, "axis_ggx_reproject_normalize: META0_DEPTH=%0d is below the %0d entries needed to span the sqrt latency of %0d",
+      $fatal(1, "axis_ggx_reproject_normalize: META0_DEPTH=%0d is below the %0d entries needed to span the sqrt latency of %0d plus the ready-cut FIFO on its output",
              META0_DEPTH, META0_MIN_DEPTH, ggx_latency_pkg::SQRT_LATENCY_INST);
     if (META1_DEPTH < META1_MIN_DEPTH)
       $fatal(1, "axis_ggx_reproject_normalize: META1_DEPTH=%0d is below the %0d entries needed to span the Oct32 encoder's capacity (its latency is %0d, but its rigid dividers queue behind it)",
@@ -323,6 +328,14 @@ module axis_ggx_reproject_normalize #
   wire [31:0] sqrt_out_uq032;
   logic sqrt_out_ready;
 
+  // Output side of the ready cut (u_sqrt_out_fifo below). `b0_ready` is the head
+  // of the b-side ready chain and is driven further down with the rest of it;
+  // it is declared here because the cut consumes it.
+  wire        sqrt_out_fifo_ready;
+  wire        b0_in_valid;
+  wire [31:0] b0_in_uq032;
+  wire        b0_ready;
+
   // sqrt input skid FIFO: registers the ready path so the upstream A-stage
   // backpressure no longer depends combinationally on the sqrt's ready. The
   // FIFO carries the {metadata, t3_arg} pair, so the metadata written into
@@ -383,6 +396,50 @@ module axis_ggx_reproject_normalize #
     .m00_axis_tlast(),
     .m00_axis_tdata(sqrt_out_uq032), // here
     .m00_axis_tstrb()
+  );
+
+  // --------------------------------------------------------------------------
+  // Cutting the b-side ready chain.
+  //
+  // `sqrt_out_ready` used to be `b0_ready` directly, and `b0_ready` is the far
+  // end of EIGHT combinational ready hops -- b2 -> b1c -> b1b -> b1 -> b1p ->
+  // b1a -> b0p -> b0 (see the assigns below). u_sqrt_t3 then passed it straight
+  // through (`pipe_en = m00_axis_tready || !m00_axis_tvalid`, and
+  // `s00_axis_tready = pipe_en`) onto `sqrt_in_ready` -- a net with FANOUT 879,
+  // which drives every meta0 write-enable and every clock enable in the sqrt.
+  //
+  // Routed at `1b29990` that chain owned 21 of the design's 29 failing
+  // endpoints, all of them ~80% ROUTE at 2-3 logic levels:
+  //   b1b_valid_reg -> b0_t3_s_reg[6]/R                    -0.083
+  //   b1b_valid_reg -> meta0_data_reg_*/RAM?/WE  (x16)     -0.047
+  //   u_norm_fifo ready -> b1_h*_t1_reg[*]/CE    (x4)      -0.018
+  // MAX_FANOUT is NOT the lever here -- #31 and #33 both measured that. The
+  // lever is a registered-ready cut, and axis_fifo_2deep is the one this design
+  // uses for it (ADR-0003; axis_skid_buffer is not a cut, its ready is still
+  // combinational).
+  //
+  // The cut carries the sqrt RESULT only, not the metadata: meta0 is elastic
+  // and keyed on fire signals, so it simply advances one beat later. Its depth
+  // bound grows by the cut's latency + depth, which is what `fifo_2deep_span`
+  // at the top of the file now accounts for.
+  //
+  // Costs one cycle of Per-sample LATENCY; II=1 is unaffected, and no
+  // exact-match sideband spans it (meta0 and meta1 are both elastic, and both
+  // are keyed on fires that move with the cut).
+  // --------------------------------------------------------------------------
+  axis_fifo_2deep #(
+    .DATA_WIDTH(32)
+  ) u_sqrt_out_fifo (
+    .clk(s00_axis_aclk),
+    .resetn(s00_axis_aresetn),
+    .s_axis_tvalid(sqrt_out_valid),
+    .s_axis_tready(sqrt_out_fifo_ready),
+    .s_axis_tdata(sqrt_out_uq032),
+    .s_axis_tlast(1'b0),          // TLAST rides meta0, not the sqrt result
+    .m_axis_tvalid(b0_in_valid),
+    .m_axis_tready(b0_ready),
+    .m_axis_tdata(b0_in_uq032),
+    .m_axis_tlast()
   );
 
   wire sqrt_out_fire;
@@ -641,9 +698,14 @@ module axis_ggx_reproject_normalize #
   wire b0p_ready = !b0p_valid || b0p_to_b1a;
 
   wire b0_to_b0p = b0_valid && b0p_ready;
-  wire b0_ready = !b0_valid || b0_to_b0p;
-  assign sqrt_out_fire = sqrt_out_valid && b0_ready;
-  assign sqrt_out_ready = b0_ready;
+  assign b0_ready = !b0_valid || b0_to_b0p;
+  // B0 now consumes the CUT's output, not the sqrt's. `sqrt_out_fire` keeps its
+  // meaning -- "a sqrt result is consumed by B0", the event meta0's read pointer
+  // advances on -- it is just one cut later. `sqrt_out_ready` is the FIFO's
+  // registered slave-side ready, so the eight-hop b-chain terminates on a
+  // flip-flop here instead of continuing through u_sqrt_t3 onto sqrt_in_ready.
+  assign sqrt_out_fire = b0_in_valid && b0_ready;
+  assign sqrt_out_ready = sqrt_out_fifo_ready;
 
   wire signed [42:0] b1a_hx_t1_q241_w = mul_pre_q131_q131_to_q241(b0p_hx_t1_a, b0p_hx_t1_b);
   wire signed [42:0] b1a_hx_t2_q241_w = mul_pre_q131_q131_to_q241(b0p_hx_t2_a, b0p_hx_t2_b);
@@ -686,7 +748,7 @@ module axis_ggx_reproject_normalize #
         b0_vh <= $signed(sqrt_aligned_data[351:256]);
         b0_t1_s <= $signed(sqrt_aligned_data[31:0]);
         b0_t2_s <= $signed(sqrt_aligned_data[63:32]);
-        b0_t3_s <= uq032_to_q131(sqrt_out_uq032);
+        b0_t3_s <= uq032_to_q131(b0_in_uq032);
       end else if (b0_to_b0p) begin
         b0_valid <= 1'b0;
       end

@@ -23,3 +23,4 @@ b994b8b,False,2026-08-02T04:06:54Z,-0.159,-2.487,36,79,9423,4.0,1324,#32 clean-t
 2cc0895,True,2026-08-02T07:20:56Z,-0.158,-0.79,17,79,9471,4.0,1324,#36 option A: stage 4AN gives the T1B negate its own cycle; the rounding add runs from a register on both lanes
 735fe89,False,2026-08-02T07:28:23Z,-0.158,-0.79,17,79,9471,4.0,1324,#36 clean-tree row: stage 4AN gives T1B's negate its own cycle
 1b29990,False,2026-08-02T07:39:59Z,-0.125,-1.151,29,79,9458,4.0,1324,"#36 review fixes: rename only, expected identical to 735fe89"
+09026c1,True,2026-08-02T08:11:20Z,-0.226,-1.024,11,79,9491,4.0,1324,"ready-chain cut: axis_fifo_2deep on the sqrt output, so the 8-hop b-side chain stops at a flop instead of crossing the sqrt onto the fanout-879 sqrt_in_ready"
