@@ -79,16 +79,16 @@ directly in the PL rather than round-tripping through DDR3, or to run fewer Lane
 ## Zybo Z7-20 bring-up
 
 The tracked `vivado/design_1_wrapper.bit` is the **old pre-refactor design** and is not evidence of
-anything current. No `create_bd.tcl` exists.
+anything current. The block design **is** scripted now: `vivado/build_bd_project.tcl` (added
+`0fd8f6e`) creates the PS7 + AXI DMA + wrapper system on `xc7z020clg400-1` at 200 MHz and has been
+built and implemented.
 
-- Create a Vivado project on `xc7z020clg400-1` with the Zybo Z7-20 board preset (PS DDR3 timings,
-  peripherals).
-- Build the AXI DMA block design connecting PL to the AXI HP ports. Reuse the `create_bd.tcl` and
-  PYNQ Overlay pattern from the `timing-recovery-loop` repo rather than writing one from scratch.
 - Host software: PYNQ Overlay first for fastest iteration; a bare-metal Vitis application using
   `xaxidma.h` if the overhead matters.
-- **In-context timing closure is a separate milestone from OOC closure** and will be worse. Expect to
-  re-open the timing work once the design sits inside a real block design.
+- **In-context timing closure is a separate milestone from OOC closure** and is worse — measured at
+  `4a507af`: WNS −2.083 in context against −0.097 OOC for the same RTL, with 15,643 failing endpoints
+  against 4. Two independent causes, the datapath being spread (see `vivado/FLOORPLAN_GUIDE.md`) and
+  the AXI infrastructure not making 200 MHz on a −1 part.
 
 ## BVH ray tracing engine
 

@@ -137,12 +137,29 @@ WNS — is **deleted**, replaced by one reciprocal of `|x|+|y|+|z|`.
 **This step is not bit-identical.** The bias gate and the stream-integrity gate from A are its only
 correctness evidence.
 
-### D2. Floorplan — fallback
+### D2. Floorplan — the primary in-context lever (promoted 2026-08-02)
 
-Only if D1 leaves the per-sample path short. Zero RTL risk; the project is already built and
-synthesized: `vivado/ggx_floorplan/ggx_floorplan.xpr`, see `vivado/FLOORPLAN_GUIDE.md`. Pin reproject
-and its skid into X1Y1+X1Y2 so the FIFO read stops crossing the die. Note D1 may leave a much smaller
-block that no longer needs pinning.
+Promoted out of "fallback", but **measure before committing to it** — the case weakened between
+`4a507af` and the width/HP fix that followed it.
+
+`4a507af` showed `ggx_0` at −1.109, 92.2% route, **zero logic levels** — nothing to pipeline, pure
+placement. Fixing the AXI plumbing then took the whole design from −2.083 to −0.650 and `ggx_0` to
+−0.596, and the datapath's worst path moved to `u_sampler/hash1/cmul_pp7 → cmul_pp8`: **6 logic
+levels**, 62% route. That is a much weaker case for a Pblock than the path it replaced.
+
+Still worth measuring: route is the majority of that path, `u_reproject_normalize` remains smeared
+across four clock regions (X1Y0=13,236, X1Y1=4,348, X0Y0=2,102, X0Y1=1,178), and it holds most of
+the 241 remaining failing endpoints. But judge a Pblock on the measured row, not on the premise.
+
+Zero RTL risk. Floorplan the **in-context** build
+(`vivado/ggx_bd/ggx_bd.runs/impl_1/design_1_wrapper_routed.dcp`), not the OOC project — in OOC the
+datapath has the die to itself, which is why `phys_opt` moved nothing there. Constraints go in
+`vivado/ggx_bd_pblocks.xdc`. Full workflow, device capacity table and current cell map in
+`vivado/FLOORPLAN_GUIDE.md`.
+
+Note this closes the datapath's share only. The AXI infrastructure missing 200 MHz is a separate
+finding with a separate fix (memory-map widths and HP port assignment in
+`vivado/build_bd_project.tcl`), and D2 does not address it.
 
 ### D3. CORDIC normalize — second fallback
 

@@ -32,6 +32,77 @@ Both figures come from `sim/timing_history.csv`, produced by `python sim/harness
 deterministic (see the variance section below), so these comparisons are exact and there is no error
 bar to hide a regression in.
 
+## In-context: most of the 200 MHz failure was an AXI plumbing bug (2026-08-02)
+
+**WNS −2.083 → −0.650. TNS −6519.876 → −39.053. Failing endpoints 15,643 → 241.** DSP unchanged at
+79; LUT 13,823 → 11,906, FF 26,173 → 23,992. No datapath RTL was touched.
+
+`4a507af` read the in-context number as "the datapath does not survive contact with a real system".
+That was half right. Most of it was a width mismatch we had created ourselves.
+
+**The bug.** `hdl/axis_ggx_control_dma_wrapper.v` declared a **128-bit** output stream and
+instantiated `axis_ggx_control` at `C_M00_AXIS_TDATA_WIDTH(96)` — both left over from the
+pre-ADR-0001 `{hz,hy,hx}` Q1.31 Sample. Oct32 made the payload **32 bits** and the wrapper was never
+narrowed, so **96 of every 128 bits written to DDR were hardwired zero**, a 4× waste of S_AXI_HP
+bandwidth live for the whole Oct32 era. It surfaced as a timing failure because the dead width forced
+the BD's crossbar to 128 bits, which forced a 128→64 `axi_dwidth_converter` down to the 64-bit HP
+port, and *that converter held the worst path in the design*:
+
+```
+axi_mem_intercon/m00_couplers/auto_ds/.../length_counter_1_reg[1]/C
+  -> axi_dma_0/.../I_S2MM_MMAP_SKID_BUF/sig_strb_reg_out_reg[15]/CE     -2.083
+```
+
+**The fix**, both in `vivado/build_bd_project.tcl` plus the wrapper:
+1. S2MM **stream** 128 → 32 (one Oct32 word per beat, no padding). Memory map stays **64** to match
+   the HP port; the DMA packs two stream beats per DDR beat itself. Stream and memory-map width are
+   independent — the DMA only requires memory map ≥ stream. Both converters disappear; the script
+   now hard-errors if any `axi_dwidth_converter` survives.
+2. `PCW_USE_S_AXI_HP1` enabled and S2MM retargeted to it, one master per HP port. `axi_mem_intercon`
+   collapsed from 5,024 cells to **190** — no crossbar, no arbitration.
+3. `c_mm2s_burst_size` restored to 16 (it had drifted to 8 from the working 100 MHz build).
+
+Per cell, against `4a507af`:
+
+| cell | was | now |
+|---|---|---|
+| `ggx_0` | −1.109 | **−0.596** |
+| `axi_dma_0` | −2.083 | **−0.650** |
+| `axi_mem_intercon` | −1.718 | **+0.096** |
+| `processing_system7_0` | −1.368 | **+0.142** |
+| `ps7_0_axi_periph` | −0.088 | **+0.094** |
+
+**Two things this changes that are easy to get wrong.**
+
+*The datapath's worst path changed shape.* It is no longer the zero-logic-level route path that
+`4a507af` used to argue floorplanning is the lever. It is now, at −0.596:
+
+```
+u_sampler/hash1/cmul_pp7_return0/CLK -> u_sampler/hash1/cmul_pp8_return0/A[12]
+6 logic levels   logic 1.851 ns   route 2.962 ns (~62%)
+```
+
+— the hash constant-multiply partial-product chain, the deliberate 16-bit split that must not be
+truncated. Six logic levels is not a pure placement problem. Floorplanning is still worth measuring
+(route is still 62%, and `u_reproject_normalize` is still smeared over four clock regions holding
+most of the 241 endpoints) but the "zero logic levels, therefore placement" argument no longer
+applies to the WNS holder. `vivado/FLOORPLAN_GUIDE.md` carries the current numbers and two ranked
+experiments.
+
+*The DMA is now the WNS holder and it is a config question, not a placement one.* Its −0.650 path is
+in the S2MM realigner's scatter logic, engaged precisely **because** the stream (32b) is narrower
+than the memory map (64b) and it has to pack. Narrowing the memory map to 32 would remove the packing
+but re-introduce a converter unless the HP port is also set to 32 — which leaves 800 MB/s against an
+800 MB/s Sample rate, i.e. zero headroom. Not obviously worth it; unmeasured either way.
+
+**These numbers are not in `sim/timing_history.csv`** and must not be added to it — that file is the
+OOC harness and its rows have to stay comparable. In-context results live here.
+
+**Coverage gap this exposed:** the DMA wrapper has no bench at all — every cocotb test targets
+`axis_ggx_control` or a leaf directly, and the wrapper is referenced only by the BD script. It
+defines the PS-facing Command and Sample beat contract and nothing checks it, which is why a stale
+width survived an entire ADR. Ticket **#41**.
+
 ## Where the campaign stands (2026-08-01)
 
 **Start here.** Two prefactor tickets are done and they changed the plan.
@@ -142,6 +213,14 @@ already absorbed. Three LUT6 and three-quarters route: there is nothing to pipel
 placement/floorplan question, and it is the first time in this campaign that the WNS holder has not
 been a cone with a carry chain in it. No logic-dominated path is left in the design** — the worst
 LOGIC fraction anywhere in the failing population is 27.1%, against 64.6% one ticket ago.
+
+> **2026-08-02.** This paragraph called it a placement/floorplan question and was then overtaken by
+> the "phys_opt moves nothing" finding, which argued the opposite. In context the original reading
+> looked right — at `4a507af`, `ggx_0`'s worst path was 92.2% route with **zero** logic levels. Then
+> the AXI width/HP fix moved `ggx_0` to −0.596 and its worst path became a **6-logic-level** chain in
+> `u_sampler/hash1`. So: route-bound is still the majority shape, but the WNS holder is not, and the
+> floorplan case is now a hypothesis to measure rather than a conclusion. See the in-context section
+> at the top of this file and `vivado/FLOORPLAN_GUIDE.md`.
 
 ### A pure signal rename moved WNS by 0.033 ns and relocated 12 endpoints
 
@@ -423,6 +502,13 @@ way every time*.
    understand it.
 4. **A Pblock/floorplan is no longer needed for reproducibility** — measurements already reproduce. It
    may still be wanted for *stability under change*, which is a different and unmeasured question.
+
+> **2026-08-02, on rule 4.** Still true as written: a floorplan buys nothing for *reproducibility*,
+> here or in context. But it is now wanted for a third reason neither this rule nor the rest of this
+> section considered — **closure**. In context `u_reproject_normalize` is spread across four clock
+> regions and holds most of the remaining failing endpoints. Do not read rule 4 as "floorplanning is
+> not worth doing"; it only ever said floorplanning does not make measurements repeatable. See
+> `vivado/FLOORPLAN_GUIDE.md`.
 
 ### The claim this section used to make
 
