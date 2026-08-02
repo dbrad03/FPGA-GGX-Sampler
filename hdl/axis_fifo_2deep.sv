@@ -22,9 +22,37 @@ module axis_fifo_2deep #
     output logic                  m_axis_tlast
   );
 
-  // 2-deep FIFO storage
-  logic [DATA_WIDTH-1:0] mem [0:1];
-  logic                  mem_last [0:1];
+  // 2-deep FIFO storage.
+  //
+  // ram_style = "registers" is load-bearing, not a hint (issue #35). Left to
+  // itself Vivado infers this two-entry array as distributed RAM, and then
+  // m_axis_tdata below is a RAM read addressed by a registered pointer -- so
+  // EVERY consumer of EVERY cut in the design starts its cycle behind one.
+  // Measured on u_skid_proj at 9fceeb1, on the path into reproject's a-section:
+  //
+  //   rd_ptr_reg clock-to-out                0.456
+  //   route to 68 RAM address pins           1.160
+  //   RAMD32 read                            0.152
+  //   route off m_axis_tdata                 0.969
+  //   ---------------------------------------------
+  //                                          2.737 ns before the consumer's
+  //                                                first LUT, of a 5 ns budget
+  //
+  // Note where that goes: the RAM primitive is 0.152 ns of it and the routing
+  // to and from a fanout-68 pointer is the other 2.585. "Distributed RAM is
+  // cheap" is true of the primitive and false of the hop.
+  //
+  // With registers, the output is a flip-flop through a 2:1 mux the pointer
+  // selects, which is what a two-entry FIFO should have been all along. Storage
+  // is 2*DATA_WIDTH flops instead of DATA_WIDTH LUTRAMs -- a real area trade,
+  // and the reason it is worth it is that it costs NO latency, where the
+  // alternative (a capture stage in front of each consumer, which is what #35
+  // did at reproject) costs a cycle per site on Per-sample blocks.
+  //
+  // Behaviour, handshake and latency are identical either way; this only
+  // decides which primitive holds the two entries. See docs/handoff.md.
+  (* ram_style = "registers" *) logic [DATA_WIDTH-1:0] mem [0:1];
+  (* ram_style = "registers" *) logic                  mem_last [0:1];
   logic [1:0]            count;
   logic                  rd_ptr;
   logic                  wr_ptr;
