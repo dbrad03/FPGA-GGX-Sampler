@@ -91,6 +91,29 @@ set RTL_SOURCES(axis_ggx_control) [list \
   $_rtl_dir/axis_trig_lut.sv \
 ]
 
+set RTL_SOURCES(axis_ggx_control_dma_wrapper) [list \
+  $_rtl_dir/ggx_latency_pkg.sv \
+  $_rtl_dir/axis_ggx_control.sv \
+  $_rtl_dir/axis_skid_buffer.sv \
+  $_rtl_dir/axis_fifo_2deep.sv \
+  $_rtl_dir/axis_ggx_event_basis.sv \
+  $_rtl_dir/axis_pre_ggx_sampler.v \
+  $_rtl_dir/axis_top_lvl_sampler.sv \
+  $_rtl_dir/axis_ggx_projected_area.sv \
+  $_rtl_dir/axis_ggx_reproject_normalize.sv \
+  $_rtl_dir/axis_oct32_encode.sv \
+  $_rtl_dir/axis_fixed_norm3.sv \
+  $_rtl_dir/axis_fixed_sqrt.sv \
+  $_rtl_dir/axis_fixed_div.sv \
+  $_rtl_dir/axis_fixed_inv_sqrt_nodsp.sv \
+  $_rtl_dir/axis_fixed_inv_sqrt_folded.sv \
+  $_rtl_dir/axis_sobol2d_stateless.sv \
+  $_rtl_dir/axis_nested_uniform_scramble.sv \
+  $_rtl_dir/axis_hash_combine_2d.sv \
+  $_rtl_dir/axis_trig_lut.sv \
+  $_rtl_dir/axis_ggx_control_dma_wrapper.v \
+]
+
 set RTL_SOURCES(axis_ggx_event_basis) [list \
   $_rtl_dir/ggx_latency_pkg.sv \
   $_rtl_dir/axis_ggx_event_basis.sv \

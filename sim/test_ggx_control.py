@@ -40,11 +40,22 @@ NORM_X_MIN = 2**-15
 OCT32_DUMP_PATH = os.getenv("GGX_OCT32_DUMP")
 
 
+# The byte-qualifier signal is spelled `tstrb` on the internal AXI-Stream ports
+# and `tkeep` on the DMA-facing ones (hdl/axis_ggx_control_dma_wrapper.v). It is
+# a class attribute rather than a hardcoded name so that
+# sim/test_ggx_control_dma_wrapper.py can drive the wrapper's boundary with these
+# same two classes instead of a second copy of them.
+STRB = "axis_tstrb"
+
+
 class AXISMonitor(BusMonitor):
     transactions = 0
+    STRB_SIGNAL = STRB
 
     def __init__(self, dut, name, clk, callback=None):
-        self._signals = ["axis_tvalid", "axis_tready", "axis_tlast", "axis_tdata", "axis_tstrb"]
+        self._signals = [
+            "axis_tvalid", "axis_tready", "axis_tlast", "axis_tdata", self.STRB_SIGNAL,
+        ]
         BusMonitor.__init__(self, dut, name, clk, callback=callback)
         self.clock = clk
         self.transactions = 0
@@ -65,14 +76,19 @@ class AXISMonitor(BusMonitor):
 
 
 class AXISDriver(BusDriver):
+    STRB_SIGNAL = STRB
+
     def __init__(self, dut, name, clk, role="M"):
-        self._signals = ["axis_tvalid", "axis_tready", "axis_tlast", "axis_tdata", "axis_tstrb"]
+        self._signals = [
+            "axis_tvalid", "axis_tready", "axis_tlast", "axis_tdata", self.STRB_SIGNAL,
+        ]
         BusDriver.__init__(self, dut, name, clk)
         self.clock = clk
         self.role = role
+        self.strb = getattr(self.bus, self.STRB_SIGNAL)
         if role == "M":
             self.bus.axis_tdata.value = 0
-            self.bus.axis_tstrb.value = 0
+            self.strb.value = 0
             self.bus.axis_tlast.value = 0
             self.bus.axis_tvalid.value = 0
         elif role == "S":
@@ -99,7 +115,7 @@ class AXISDriver(BusDriver):
             elif value.get("type") == "write_beat":
                 await falling_edge
                 self.bus.axis_tdata.value = int(value.get("data", 0))
-                self.bus.axis_tstrb.value = (1 << len(self.bus.axis_tstrb)) - 1
+                self.strb.value = (1 << len(self.strb)) - 1
                 self.bus.axis_tlast.value = int(value.get("last", 0))
                 self.bus.axis_tvalid.value = 1
                 while True:

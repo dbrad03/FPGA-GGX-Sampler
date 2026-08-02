@@ -143,6 +143,20 @@ SOURCES = {
     ),
 }
 
+# The DMA wrapper is axis_ggx_control plus one file. Written as a derivation
+# rather than a copied list because the two can never legitimately diverge --
+# the wrapper instantiates the control, so anything the control needs it needs.
+# This is not an exception to the per-toplevel rule above: the wrapper still has
+# its own entry, and deriving it adds a file rather than widening a source set.
+#
+# vivado/build_bd_project.tcl used to append the wrapper to the control's list
+# by hand. That hand-append is exactly the failure mode this module exists to
+# stop, and the wrapper is also the only file in the tree with no bench (issue
+# #41), so it is the last one that should be reachable by one path only.
+SOURCES["axis_ggx_control_dma_wrapper"] = SOURCES["axis_ggx_control"] + [
+    HDL_DIR / "axis_ggx_control_dma_wrapper.v",
+]
+
 
 def sources_for(hdl_toplevel):
     """RTL sources needed to elaborate `hdl_toplevel`.

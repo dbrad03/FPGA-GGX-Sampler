@@ -38,11 +38,13 @@ set proj   $origin/vivado/ggx_bd
 create_project ggx_bd $proj -part xc7z020clg400-1 -force
 
 # --- RTL sources -------------------------------------------------------------
-# Same source set the harness uses, plus the DMA-facing wrapper that is the BD's
-# view of the design. rtl_sources.tcl is generated from sim/sources.py.
+# Same source set the harness uses. The DMA-facing wrapper that is the BD's view
+# of the design used to be appended here by hand, on top of the control's list;
+# it is a toplevel in sim/sources.py now (issue #41) so this script and
+# sim/test_ggx_control_dma_wrapper.py compile the same file set.
+# rtl_sources.tcl is generated from sim/sources.py.
 source $origin/sim/rtl_sources.tcl
-add_files -norecurse [concat $RTL_SOURCES(axis_ggx_control) \
-                             [list $origin/hdl/axis_ggx_control_dma_wrapper.v] \
+add_files -norecurse [concat $RTL_SOURCES(axis_ggx_control_dma_wrapper) \
                              [list $origin/sim/ggx_trig_rom.mem]]
 
 # axis_pre_ggx_sampler keeps its .v extension but imports ggx_latency_pkg, which
