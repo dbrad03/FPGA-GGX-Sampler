@@ -43,3 +43,8 @@ bench/benchmark
 CLAUDE.md
 AGENTS.md
 docs/agents/
+
+# In-context BD project (regenerate with vivado/build_bd_project.tcl)
+vivado/ggx_bd/
+vivado/ggx_bd_timing_summary.rpt
+vivado/ggx_bd_util.rpt

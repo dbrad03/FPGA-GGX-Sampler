@@ -1,5 +1,12 @@
 # GGX single-lane floorplanning guide (Vivado GUI)
 
+> **STALE (2026-08-02).** The baseline and critical paths below are from the `fold` era (WNS −1.454,
+> TNS −569). The design is now at **WNS −0.097, TNS −0.199, 4 failing endpoints** and NONE of the
+> paths this guide names still exist — `u_basis` holds zero failing endpoints. Floorplanning was also
+> measured to be the wrong lever for what remains: `phys_opt` moved nothing at −0.105 because the
+> worst paths carry zero logic levels. Re-derive against `sim/timing_history.csv` before using any
+> number here. Kept for the GUI workflow in "Open + floorplan loop", which is still accurate.
+
 Project: `vivado/ggx_floorplan/ggx_floorplan.xpr` — out-of-context, 5 ns clock (200 MHz),
 `axis_ggx_control` as top. **Includes the folded per-burst inv_sqrt** (bit-identical, already
 cut `u_basis` ~41% and un-smeared it). Baseline to beat: **WNS −1.454, TNS −569** (fold, no floorplan).
