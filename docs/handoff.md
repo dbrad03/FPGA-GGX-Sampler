@@ -32,6 +32,92 @@ Both figures come from `sim/timing_history.csv`, produced by `python sim/harness
 deterministic (see the variance section below), so these comparisons are exact and there is no error
 bar to hide a regression in.
 
+## `pb_sampler`: the floorplan lever works on the datapath and still loses WNS (2026-08-02)
+
+**Design WNS −0.650 → −0.671. This is a regression and is recorded as one.** TNS −39.053 → −20.164
+and failing endpoints 241 → 185 both improved; per the standing requirement above, those do not
+offset it and the trade is stated rather than netted out.
+
+Issue #42, experiment 1 of `vivado/FLOORPLAN_GUIDE.md`: one Pblock, `u_sampler` → `CLOCKREGION_X0Y0`,
+in `vivado/ggx_bd_pblocks.xdc`. Nothing else changed — no RTL, no BD config.
+
+| | `208ea8e` (no Pblocks) | `pb_sampler` |
+|---|---|---|
+| WNS | **−0.650** | **−0.671** ❌ |
+| TNS | −39.053 | −20.164 |
+| failing endpoints | 241 | 185 |
+| LUT / FF | 11,906 / 23,992 | 11,899 / 24,073 |
+| DSP | 79 | 79 |
+
+Per cell:
+
+| cell | `208ea8e` | `pb_sampler` |
+|---|---|---|
+| `ggx_0` | −0.596 | **−0.478** ✅ |
+| `axi_dma_0` | −0.650 | **−0.671** ❌ (holds design WNS) |
+| `axi_mem_intercon` | +0.096 | +0.182 |
+| `processing_system7_0` | +0.142 | +0.572 |
+| `ps7_0_axi_periph` | +0.094 | +0.044 |
+
+**Does the floorplan lever work on this design? On the datapath, yes — and less than the ticket's own
+prior expected.** `ggx_0` gained **0.118 ns** from a single Pblock on a 3,586-cell block, against a
+prior that explicitly said this might move ~0.0 because the path has six logic levels rather than the
+zero that justified the guide. So distance was a real component of that route, and a Pblock is still
+a live instrument here. But it is a small instrument: 0.118 ns on a path that needs 0.596.
+
+**It does not move design WNS, because `axi_dma_0` holds it and the Pblock made the DMA 0.021 ns
+worse.** That is the result to carry forward. The Pblock does not touch the DMA; it evicted cells
+from X0Y0 and the placer spent the freedom elsewhere. This is the general case, not a surprise —
+P&R is deterministic here, so −0.021 is a real number, but it is a number **about the whole design**,
+not about the block whose Pblock was drawn.
+
+The GGX worst path is still the same hash chain, and its shape did not improve the way a distance
+argument predicts:
+
+```
+208ea8e   u_sampler/hash1/cmul_pp7_return0/CLK -> .../cmul_pp8_return0/A[12]
+          −0.596   6 levels   logic 1.851   datapath 4.813   (route 2.962, ~62%)
+pb_sampler  u_sampler/hash1/cmul_pp7_return0/CLK -> .../cmul_pp8_return0__0/A[13]
+          −0.478   5 levels   logic 1.650   datapath 4.824   (route 3.174, ~66%)
+```
+
+The datapath delay is 0.011 ns *longer*, not shorter. The 0.118 ns came from a different endpoint
+becoming the block's worst, not from the original wire getting short. Read that as: the Pblock
+re-ranked `u_sampler`'s paths, it did not collapse the route on the one being targeted. **The hash
+partial-product chain still looks like a pipelining problem, not a placement one** — which is what
+the ticket's own "be honest about the prior" section predicted, and it should be the next thing tried
+rather than a bigger rectangle.
+
+**Fit, measured before implementing** (on `design_1_wrapper_routed.dcp`, per the guide's step 4 —
+read the Statistics tab *before* spending 12 minutes, not after):
+
+| resource | `pb_sampler` | X0Y0 available | fill |
+|---|---|---|---|
+| LUT | 992 | 10,000 | 9.9% |
+| FF | 1,979 | 20,000 | 9.9% |
+| DSP | **48** | **60** | **80.0%** |
+
+The ticket's "roughly a third fill with no packing pressure at all" counted LUT and FF only.
+`u_sampler` holds 48 of X0Y0's 60 DSP sites, so the Pblock is at **80% on DSP** — above the ~70%
+the guide warns about — and it also evicts the 15 unconstrained DSPs that were sharing the region.
+DSP columns are fixed sites, so that is the one resource where this Pblock left the placer almost no
+freedom. Any future Pblock proposal on this design should report DSP fill, not just LUT/FF.
+
+**Not escalated.** Per the ticket, the negative result stays and no bigger rectangle was tried in the
+same change. The Pblock is kept in `vivado/ggx_bd_pblocks.xdc` with its measured numbers as a
+comment, because the point of that file is that a measurement survives; whether to keep it in the
+build is a separate decision, and the honest input to it is "+0.118 on `ggx_0`, −0.021 on design WNS".
+
+**Reproduced from scratch.** The whole thing was run twice: once on the existing project, then again
+after `vivado/build_bd_project.tcl` regenerated the project from nothing. Every figure above came
+back **byte-identical** — same WNS, same TNS, same 185 endpoints, same per-cell split, same worst
+path in both `axi_dma_0` and `ggx_0`. So the in-context flow is as deterministic as the OOC one, and
+the −0.021 is a result rather than run-to-run noise. That also exercised the `build_bd_project.tcl`
+change from #41 (the wrapper now comes from `sim/sources.py` instead of a hand-appended path).
+
+**These numbers are not in `sim/timing_history.csv`** — that is the OOC harness. Reproduce with
+`vivado -mode batch -source vivado/run_bd_impl.tcl` (~12 min).
+
 ## In-context: most of the 200 MHz failure was an AXI plumbing bug (2026-08-02)
 
 **WNS −2.083 → −0.650. TNS −6519.876 → −39.053. Failing endpoints 15,643 → 241.** DSP unchanged at
