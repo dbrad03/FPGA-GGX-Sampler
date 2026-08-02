@@ -43,11 +43,11 @@ bar to hide a regression in.
 - **#22 (T16) — the path-shape survey.** `docs/surveys/t16-path-shapes.md`. It re-derived the campaign
   order, and three tickets were rewritten because their premises were wrong.
 
-Current measurement, `735fe89`: **WNS −0.158, TNS −0.790, 17 failing endpoints, 79 DSP, 9471 LUT,
-4.0 BRAM, 1324 CARRY4** — #36's stage 4AN, and **note endpoints went up while WNS and TNS improved**;
-see the next section. (`7c63be7` was −0.341 / −1.530 / 12; `b994b8b` −0.159 / −2.487 / 36; `c51569c`
-−0.173 / −4.298 / 65; `9fceeb1` −0.435 / −7.556 / 64.) `76847ce` is a row in `sim/timing_history.csv`
-that was **reverted** — see "the fifo_2deep attempt" below.
+Current measurement, `1b29990`: **WNS −0.125, TNS −1.151, 29 failing endpoints, 79 DSP, 9458 LUT,
+4.0 BRAM, 1324 CARRY4** — #36's stage 4AN, and **note endpoints more than doubled while WNS
+improved**; see the next section. (`7c63be7` was −0.341 / −1.530 / 12; `b994b8b` −0.159 / −2.487 / 36;
+`c51569c` −0.173 / −4.298 / 65; `9fceeb1` −0.435 / −7.556 / 64.) `76847ce` is a row in
+`sim/timing_history.csv` that was **reverted** — see "the fifo_2deep attempt" below.
 
 **Read the next section before reading any slack number in this file as a property of the RTL.**
 
@@ -58,21 +58,21 @@ last run — see #40 below.) Six tickets did that — #31 (the ready chain), #33
 a-section capture Vivado had swallowed into a DSP), #25 (norm3's shift/saturate split), #32
 (oct32's fold) and #40 (the four unregistered DSP operand ports).
 
-**The design is now within 0.158 ns of closing at 200 MHz, on 17 endpoints, none of which is a
-carry chain.** That is a different regime from the one
+**The design is now within 0.125 ns of closing at 200 MHz, and not one failing path is a carry
+chain.** That is a different regime from the one
 the campaign was planned in, and the ticket list has been re-derived against it — see "The ticket list
 was re-derived" below. #26 (the checkpoint) has been rewritten too: the premise it was drafted on,
 that structural changes here move WNS the wrong way, is contradicted by the last four fixes.
 
-## #36 is DONE. The last carry chain is split, and the design has no logic-bound path left (2026-08-02, `735fe89`)
+## #36 is DONE. The last carry chain is split, and the design has no logic-bound path left (2026-08-02, `1b29990`)
 
-| | `7c63be7` | `735fe89` | |
+| | `7c63be7` | `1b29990` | |
 |---|---|---|---|
-| **WNS** | **−0.341** | **−0.158** | **0.183 ns better** |
-| TNS | −1.530 | **−0.790** | −48% |
-| failing endpoints | 12 | **17** | +5 |
-| DSP / LUT / BRAM / CARRY4 | 79 / 9452 / 4.0 / 1324 | 79 / **9471** / 4.0 / 1324 | +19 LUT |
-| FF | 20412 | **20622** | +210 |
+| **WNS** | **−0.341** | **−0.125** | **0.216 ns better** |
+| TNS | −1.530 | −1.151 | −25% |
+| failing endpoints | 12 | **29** | +17 |
+| DSP / LUT / BRAM / CARRY4 | 79 / 9452 / 4.0 / 1324 | 79 / **9458** / 4.0 / 1324 | +6 LUT |
+| FF | 20412 | **20605** | +193 |
 
 **Stage 4AN gives T1B's 64-bit negate its own cycle.** `t1b_x_shift <=
 round_shift_right_signed(-t1a_x, 23)` became `t1an_x <= -t1a_x` in a new stage and
@@ -82,35 +82,58 @@ Per-burst and handshake-joined, so it has no latency function and nothing downst
 depth.
 
 **`t1b_x_shift` holds zero failing endpoints.** All 10 are gone, and the 12-CARRY4 cone that had held
-WNS since `7c63be7` is not in the population at any slack. Confirmed on the routed netlist, not only
+WNS since `7c63be7` is not in the population at any slack — in either of the two builds below.
+Confirmed on the routed netlist, not only
 in the row: both t1a DSPs still read **`AREG=1 BREG=1 PREG=1`**, so `t1a_x`/`t1a_y` are still absorbed
 as PREG and the negate sits in fabric behind them — which is the whole point, and is exactly what
 Option B got wrong (below).
 
-**Endpoints went UP by 5 and that is not netted against the WNS gain.** The population moved rather
-than shrank:
+**Endpoints went from 12 to 29 and that is not netted against the WNS gain.** The population did not
+shrink, it emigrated — out of `u_basis` almost entirely, into a block that had zero endpoints before:
 
 | where | eps | worst |
 |---|---|---|
-| `u_projected_area` `meta1_r` RAM write-enables, from `s2p_valid_reg` | 12 | −0.042 |
-| `u_basis` `t2b_z_r`/`t2b_y_r`, from `t1c_x_reg[10]` | 2 | **−0.158** |
-| `u_basis` `z2_q241_reg/A`, from `normalize_warped_view` | 1 | −0.100 |
-| `u_sampler` `hash1/cmul_pp8` | 1 | −0.069 |
+| `u_reproject_normalize` — `b1p_*_q241` DSP A ports, `meta0_data` RAM write-enables, `b1_h*_t1` CEs | 28 | **−0.125** |
+| `u_basis` — `t1b_y_shift_reg[33]` → `t2a_x_reg_i_22_psdsp/D` | **1** | −0.024 |
 
-The 13 outside `u_basis` are new — they were at zero endpoints at `7c63be7` — and they are placement
-collateral of the same deterministic kind #40 produced in reverse. Nothing in those blocks changed by
-a cell.
+`u_basis` goes **12 → 1**, and the one survivor is the *y* lane at −0.024. The 28 in
+`u_reproject_normalize` are all new; nothing in that block changed by a cell. This is the same
+deterministic placement collateral #40 produced in the other direction, and the same caution applies:
+it is a property of the whole design's placement, not of the block whose RTL moved.
+
+The ticket's two `t2b_*` residuals (−0.014 and −0.034) **closed**, along with `z2_q241`.
 
 ### The new WNS holder is route-bound, and it is a different kind of problem
 
-`u_basis/t1c_x_reg[10]/C → u_basis/t2b_z_r_reg/D[0]`: **−0.158, 2 logic levels (LUT5+LUT6),
-3.448 ns data path, 79.6% ROUTE.**
+`u_reproject_normalize/b0_t1_s_reg[7]/C → u_reproject_normalize/b1p_hx_t1_q241_reg/A[0]`:
+**−0.125, 3 logic levels (LUT6×3), 3.285 ns data path, 72.9% ROUTE.**
 
-This is #36's own "other 2 endpoints" pair, which the ticket predicted would probably fall out as
-collateral. **It did not** — it went −0.034 → −0.158 and took WNS. But it is 2 levels and four-fifths
-route, so there is no register to add: it is a placement/floorplan question, and it is the first time
-in this campaign that the WNS holder has not been a cone with a carry chain in it. **There is no
-logic-dominated path left in the design.**
+That is #40's own `B1P` operand stage on the receiving end — the register is already there and
+already absorbed. Three LUT6 and three-quarters route: there is nothing to pipeline. **It is a
+placement/floorplan question, and it is the first time in this campaign that the WNS holder has not
+been a cone with a carry chain in it. No logic-dominated path is left in the design** — the worst
+LOGIC fraction anywhere in the failing population is 27.1%, against 64.6% one ticket ago.
+
+### A pure signal rename moved WNS by 0.033 ns and relocated 12 endpoints
+
+Worth recording, because it bounds how much any single row means. `735fe89` and `1b29990` are the
+same logic: the second only renames `use_inv_sqrt_40n`/`Vh_40n` to `_4an` and moves one reset line.
+They do not place the same:
+
+| | `735fe89` | `1b29990` |
+|---|---|---|
+| WNS | −0.158 | **−0.125** |
+| TNS | **−0.790** | −1.151 |
+| endpoints | **17** | 29 |
+| LUT / FF | 9471 / 20622 | **9458** / 20605 |
+| where the endpoints live | 13 `u_projected_area`, 3 `u_basis`, 1 `u_sampler` | 28 `u_reproject_normalize`, 1 `u_basis` |
+
+The variance measurement at `1dc6bd0` says P&R is deterministic and repeated runs of **byte-identical**
+HDL are identical to the digit. A rename is not byte-identical — it changes synthesis naming and with
+it the placement — so this is not a contradiction, but it is the practical limit: **at this margin,
+±0.03 ns of WNS and a doubling of the endpoint count are reachable without changing a single gate.**
+Rank fixes by what the netlist does, not by a 0.03 ns row delta. `1b29990` is the landed build
+because WNS is the bar (see the top of this file), and both rows are in `sim/timing_history.csv`.
 
 ### Option B was built and measured first, and it fails
 
@@ -184,7 +207,7 @@ this netlist with the population above.
 
 | ticket | state |
 |---|---|
-| **#36** (T30) | ~~live~~ **DONE at `735fe89`** — the T1B cone, 10 of the 12 endpoints, held WNS; the 2 `t2b_*` residuals did NOT fall out and now hold WNS themselves, route-bound |
+| **#36** (T30) | ~~live~~ **DONE at `1b29990`** — the T1B cone, 10 of the 12 endpoints, held WNS; the 2 `t2b_*` residuals closed with it |
 | #40 (T34) | complete as re-scoped — its four cells are done; the two shapes split out of it went to #36 (`u_basis`) and closed on their own (`cmul_pp8`) |
 | #39 (T33) | owns **zero** endpoints since #32; its structural argument survives, its timing premise does not |
 | #38 (T32) | a precision defect, not a timing one |
