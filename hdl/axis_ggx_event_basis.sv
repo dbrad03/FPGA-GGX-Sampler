@@ -171,11 +171,29 @@ module axis_ggx_event_basis #
 		end
 	endfunction
 
+	// Q1.31 saturation by OVERFLOW DECODE, not by comparison.
+	//
+	// This was two 64-bit magnitude compares (`> 0x7FFF_FFFF`, `< 0xFFFF_FFFF_
+	// 8000_0000`) -- two full-width carry chains, on both lanes, in stage 4c.
+	// A signed 64-bit value fits in signed 32 bits exactly when val[63:31] are
+	// all copies of the sign bit, so the compares are really a 33-bit all-equal
+	// reduction: ~2 LUT6 levels and no carry chain at all. Same idiom as
+	// sat_shift31 below, which decides overflow with `r[32] != r[31]`.
+	//
+	// Bit-identical, and the four boundaries that prove it:
+	//   0x0000_0000_7FFF_FFFF -> top all 0 -> in range  -> 0x7FFF_FFFF
+	//   0x0000_0000_8000_0000 -> top = 0..01           -> ONE_Q1
+	//   0xFFFF_FFFF_8000_0000 -> top all 1 -> in range  -> 0x8000_0000 (= NEG_ONE_Q1)
+	//   0xFFFF_FFFF_7FFF_FFFF -> top = 1..10           -> NEG_ONE_Q1
+	//
+	// Cheapening this cone is what makes the z2 operand register (stage SQP)
+	// affordable: SQP closed its own 16 endpoints but pushed THIS cone to -0.243.
 	function automatic logic signed [31:0] satq131(input logic signed [63:0] val);
+    logic [32:0] top;
     begin
-      if (val > $signed(64'sh0000_0000_7FFF_FFFF)) satq131 = ONE_Q1;
-      else if (val < $signed(64'shFFFF_FFFF_8000_0000)) satq131 = NEG_ONE_Q1;
-      else satq131 = val[31:0];
+      top = val[63:31];
+      if (&top || ~|top) satq131 = val[31:0];               // sign-extended: fits
+      else               satq131 = val[63] ? NEG_ONE_Q1 : ONE_Q1;
     end
   endfunction
 
@@ -335,17 +353,19 @@ module axis_ggx_event_basis #
 	// Do NOT reintroduce that bypass term to save a cycle. With one basis in
 	// flight it never saved one; it was pure risk.
 	// ---------------------------------------------------------------------
-	logic hs_zop_valid, hs_sq_valid, hs_sub_valid, hs_clamp_valid;
+	logic hs_zop_valid, hs_sqp_valid, hs_sq_valid, hs_sub_valid, hs_clamp_valid;
 
 	wire hs_clamp_ready = !hs_clamp_valid || inv_in_ready;
 	wire hs_sub_ready   = !hs_sub_valid   || hs_clamp_ready;
 	wire hs_sq_ready    = !hs_sq_valid    || hs_sub_ready;
-	wire hs_zop_ready   = !hs_zop_valid   || hs_sq_ready;
+	wire hs_sqp_ready   = !hs_sqp_valid   || hs_sq_ready;
+	wire hs_zop_ready   = !hs_zop_valid   || hs_sqp_ready;
 
 	// A load is also exactly the condition under which the PRECEDING stage's
 	// payload leaves, so each stage clears on its successor's load.
 	wire hs_zop_load   = norm_out_valid && hs_zop_ready;
-	wire hs_sq_load    = hs_zop_valid   && hs_sq_ready;
+	wire hs_sqp_load   = hs_zop_valid   && hs_sqp_ready;
+	wire hs_sq_load    = hs_sqp_valid   && hs_sq_ready;
 	wire hs_sub_load   = hs_sq_valid    && hs_sub_ready;
 	wire hs_clamp_load = hs_sub_valid   && hs_clamp_ready;
 
@@ -373,26 +393,28 @@ module axis_ggx_event_basis #
 	/// square so the square is a clean reg -> DSP -> reg multiply instead of
 	/// norm3_out -> rnd_s25 (5x CARRY4) -> DSP. Costs one cycle. Its handshake
 	/// is the hs_* chain above, the same one every stage here uses.
-	// MEASURED AND REVERTED (at `5a2619e`): this DSP really does have #40's
-	// defect -- routed it reads `AREG=0 BREG=0 MREG=0 PREG=1 USE_DPORT=1
-	// ADREG=1`, i.e. the 25-bit operand absorbed into the pre-adder register and
-	// the 18-bit B port with NO register between the pin and the multiply array.
-	// It held WNS at -0.105 over 16 endpoints, all at ZERO logic levels.
+	// ZOP does the rounding and is HELD IN FABRIC; SQP below is the fanout-1 pair
+	// the squaring DSP absorbs.
 	//
-	// An "SQP" stage (these two `keep`-marked, plus a fanout-1 plain-copy pair for
-	// the DSP to absorb) FIXES IT STRUCTURALLY -- the cell goes to `AREG=1 BREG=1
-	// USE_DPORT=0`, vhz_p* is absorbed, and all 16 endpoints close. It still made
-	// the design worse on every number:
-	//   WNS  -0.105 -> -0.243     TNS  -0.441 -> -1.771     eps  8 -> 25
-	// because the placement moved `satq131 -> t1c_x_reg[*]` -- a path that was not
-	// within 0.3 ns of failing -- into a 15-endpoint family at -0.243.
+	// Without SQP this DSP carries #40's defect: routed it read `AREG=0 BREG=0
+	// MREG=0 PREG=1 USE_DPORT=1 ADREG=1` -- the 25-bit operand absorbed into the
+	// pre-adder register, the 18-bit B port with NO register between the pin and
+	// the multiply array, so 3.711 ns of the 5 ns period went to the B pin's setup
+	// arc alone. It held WNS at -0.105 over 16 endpoints, every one at ZERO logic
+	// levels, and phys_opt could not touch them (nothing on the path to move).
 	//
-	// Do not re-derive it as an unfixed defect; it is a known one, left in place
-	// because the fix costs more than it buys. Revisit only alongside whatever
-	// addresses the t1c_x saturate cone.
-	logic signed [17:0] vhz_r18;
-	logic signed [24:0] vhz_r25;
+	// SQP was built at `5a2619e` and reverted once: it fixed the cell
+	// (`AREG=1 BREG=1 USE_DPORT=0`, all 16 endpoints closed) but the placer then
+	// pushed `satq131 -> t1c_x_reg[*]` to -0.243. It is reinstated here on top of
+	// the satq131 overflow decode above, which took that cone off its carry chains.
+	(* keep = "true" *) logic signed [17:0] vhz_r18;
+	(* keep = "true" *) logic signed [24:0] vhz_r25;
 	logic [95:0] Vh_2r;
+
+	/// STAGE SQP payload: the operand pair the squaring DSP absorbs as AREG/BREG.
+	logic signed [17:0] vhz_p18;
+	logic signed [24:0] vhz_p25;
+	logic [95:0] Vh_2p;
 
 	/// STAGE 2: COMPUTE LENGTH SQAURED (vhx^2 + vhy^2)
 	logic signed [42:0] z2_q241;   // vhz^2, Q2.41 (was Q2.62 with 21 dead low bits)
@@ -426,8 +448,27 @@ module axis_ggx_event_basis #
 				vhz_r18 <= rnd_s18(vh_z);
 				vhz_r25 <= rnd_s25(vh_z);
 				Vh_2r   <= norm_out[95:0];
-			end else if (hs_sq_load) begin
+			end else if (hs_sqp_load) begin
 				hs_zop_valid <= 1'b0;
+			end
+		end
+	end
+
+	// STAGE SQP -- the operand pair the squaring DSP absorbs as AREG/BREG. Plain
+	// copies; every bit of arithmetic is in ZOP above, which `keep` pins in fabric.
+	always_ff @(posedge s00_axis_aclk) begin
+		if (s00_axis_aresetn==0) begin
+			hs_sqp_valid <= 1'b0;
+			vhz_p18 <= '0; vhz_p25 <= '0;
+			Vh_2p <= '0;
+		end else begin
+			if (hs_sqp_load) begin
+				hs_sqp_valid <= 1'b1;
+				vhz_p18 <= vhz_r18;
+				vhz_p25 <= vhz_r25;
+				Vh_2p   <= Vh_2r;
+			end else if (hs_sq_load) begin
+				hs_sqp_valid <= 1'b0;
 			end
 		end
 	end
@@ -441,8 +482,8 @@ module axis_ggx_event_basis #
 		end else begin
 			if (hs_sq_load) begin
 				hs_sq_valid <= 1'b1;
-				z2_q241 <= mul_pre_q131_q131_to_q241(vhz_r18, vhz_r25);
-				Vh_20		<= Vh_2r;
+				z2_q241 <= mul_pre_q131_q131_to_q241(vhz_p18, vhz_p25);
+				Vh_20		<= Vh_2p;
 			end else if (hs_sub_load) begin
 				hs_sq_valid <= 1'b0;
 			end
