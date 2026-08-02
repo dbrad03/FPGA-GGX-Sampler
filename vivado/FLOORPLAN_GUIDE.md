@@ -209,7 +209,9 @@ Pblocks changed at once tells you nothing about which one moved the number.
 6. **File → Constraints → Save.** They land in `vivado/ggx_bd_pblocks.xdc`, which is tracked and is
    already wired into the project by `build_bd_project.tcl`. Do **not** save into `vivado/ggx_clk.xdc`
    — that belongs to the OOC project and its `create_clock` would fight the PS7's generated clock.
-7. **Run Implementation**, then `report_timing_summary`.
+7. **Run Implementation**, then `report_timing_summary`. Or from the shell, which also prints the
+   per-cell split and the worst path's route/logic shape:
+   `vivado -mode batch -source vivado/run_bd_impl.tcl`
 
 ## Reading the result
 
