@@ -20,18 +20,20 @@ set paths [get_timing_paths -setup -max_paths 200000 -slack_lesser_than 0.0 \
 puts "V32 total_failing [llength $paths]"
 
 set oct_n 0
-set oct_worst 0.0
+# Deliberately not a number. A block with no failing path has no worst slack,
+# and printing 0.000 for that would read as a measurement.
+set oct_worst none
 foreach p $paths {
   set ep [get_property NAME [get_property ENDPOINT_PIN $p]]
   if {[string match "$OCT*" $ep]} {
     incr oct_n
     set s [get_property SLACK $p]
-    if {$s < $oct_worst} { set oct_worst $s }
+    if {$oct_worst eq "none" || $s < $oct_worst} { set oct_worst $s }
     puts [format "V32 oct32_endpoint slack=%.3f start=%s end=%s" $s \
           [get_property NAME [get_property STARTPOINT_PIN $p]] $ep]
   }
 }
-puts [format "V32 oct32_failing %d worst=%.3f" $oct_n $oct_worst]
+puts "V32 oct32_failing $oct_n worst=$oct_worst"
 
 if {[llength $paths] > 0} {
   set w [lindex $paths 0]
@@ -81,9 +83,17 @@ proc shape {label pins} {
     if {[string match CARRY4* $ref]} { incr n_carry }
     if {[string match LUT? $ref]}    { incr n_lut }
   }
+  # survey_body.tcl makes the same point: the logic/route split is only in the
+  # report TEXT, and there is no DATAPATH_ROUTE_DELAY property to ask for. Fail
+  # loudly if the line changes shape rather than dying on an unset variable
+  # further down -- section 3 below is the strongest claim this script makes and
+  # must still run.
   set txt [report_timing -of_objects $p -input_pins -return_string]
-  regexp {Data Path Delay:\s+([\d.]+)ns\s+\(logic\s+([\d.]+)ns\s+\(([\d.]+)%\)\s+route\s+([\d.]+)ns\s+\(([\d.]+)%\)\)} \
-        $txt -> tot ld lpct rd rpct
+  if {![regexp {Data Path Delay:\s+([\d.]+)ns\s+\(logic\s+([\d.]+)ns\s+\(([\d.]+)%\)\s+route\s+([\d.]+)ns\s+\(([\d.]+)%\)\)} \
+        $txt -> tot ld lpct rd rpct]} {
+    puts "V32 UNPARSED $label -- report_timing's 'Data Path Delay' line changed shape"
+    set lpct "?"
+  }
   puts [format "V32 cone=%s slack=%.3f levels=%d carry4=%d lut=%d logic_pct=%s%% start=%s end=%s" \
         $label [get_property SLACK $p] [get_property LOGIC_LEVELS $p] \
         $n_carry $n_lut $lpct \

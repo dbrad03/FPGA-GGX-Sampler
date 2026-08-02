@@ -313,7 +313,10 @@ module axis_oct32_encode #
   end
 
   // -------------------------------------------------------------------------
-  // Stage F: the fold. Its own cycle -- see the split note below.
+  // Stage 3: the hemisphere fold. Its own cycle -- see the split note below.
+  // (Not a Fold in CONTEXT.md's sense: nothing is being made sequential here.
+  // This is the octahedral fold across the |u| + |w| = 1 diamond, the term this
+  // file and ADR-0001 have used since #14.)
   // -------------------------------------------------------------------------
   // |u| and |w| are the quotients themselves. Under the fold the roles swap:
   // |u'| = 1 - |w| and |w'| = 1 - |u|. Since |x| + |y| <= L1, both stay in
@@ -333,9 +336,11 @@ module axis_oct32_encode #
   // The fold is now its own stage, and the sign and the bias -- which were a
   // conditional negate feeding an add -- are one add/subtract against the
   // constant, since su + 1.0 is just 1.0 -/+ |u|. That leaves ONE carry chain
-  // per component on each side of the new register. The fields are bit-identical:
+  // per component on each side of the new register. No Q-format moves, and
   // two's-complement negate-then-add and subtract are the same value at this
-  // width, and no Q-format moves.
+  // width -- but that is an argument, not evidence. The evidence is
+  // `python sim/harness.py baseline check`, clean over 480 Samples against
+  // sim/baselines/ggx_control_oct32.txt at bc779a6.
   //
   // The whole tail runs on pipe_en, the same enable that gates the dividers'
   // output ready, so a stall freezes this stage, the output register and the
@@ -361,7 +366,7 @@ module axis_oct32_encode #
   end
 
   // -------------------------------------------------------------------------
-  // Stage M: map to fields
+  // Stage 4: map to fields
   // -------------------------------------------------------------------------
   // Field mapping: q = clamp((F + 1.0) >> (OCT_FRAC + 1 - FIELD_BITS)).
   // Pure add and shift -- no multiplier, hence no DSP.

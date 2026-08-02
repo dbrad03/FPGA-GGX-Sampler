@@ -210,5 +210,7 @@ package ggx_latency_pkg;
   localparam int SQRT_LATENCY_INST    = sqrt_latency(SQRT_SIG_BITS);                    // 26
   localparam int OCT32_ENCODE_LATENCY_INST =
       oct32_encode_latency(OCT32_DIV_WIDTH, OCT32_DIV_FRAC);                            // 85
+  // (This comment read 82 before #32 took the figure 84 -> 85. It was stale by
+  // two, which is what an unchecked comment next to a derived constant does.)
 
 endpackage

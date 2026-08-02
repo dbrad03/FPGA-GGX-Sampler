@@ -21,20 +21,101 @@ DSP-reduction / timing-closure decisions on this branch — the part that doesn'
 - **#22 (T16) — the path-shape survey.** `docs/surveys/t16-path-shapes.md`. It re-derived the campaign
   order, and three tickets were rewritten because their premises were wrong.
 
-Current measurement, `c51569c`: **WNS −0.173, TNS −4.298, 65 failing endpoints, 79 DSP, 9422 LUT,
-4.0 BRAM, 1324 CARRY4.** (`9fceeb1` was −0.435 / −7.556 / 64.) `76847ce` is one row further on in
-`sim/timing_history.csv` and was **reverted** — see "the fifo_2deep attempt" below.
+Current measurement, `b994b8b`: **WNS −0.159, TNS −2.487, 36 failing endpoints, 79 DSP, 9423 LUT,
+4.0 BRAM, 1324 CARRY4** — #32, see below. (`c51569c` was −0.173 / −4.298 / 65; `9fceeb1` −0.435 /
+−7.556 / 64.) `76847ce` is a row in `sim/timing_history.csv` that was **reverted** — see "the
+fifo_2deep attempt" below.
 
 **Read the next section before reading any slack number in this file as a property of the RTL.**
 
-Campaign so far, from `394ea9f` (−1.330 / −406.686 / 1852): **TNS −99%, endpoints −95%, WNS 1.029
-better.** Four tickets did that — #31 (the ready chain), #33 (oct32's clock enable), #24 (the
-a-section capture Vivado had swallowed into a DSP) and #25 (norm3's shift/saturate split).
+Campaign so far, from `394ea9f` (−1.330 / −406.686 / 1852): **TNS −99.4%, endpoints −98.1%, WNS 1.171
+better.** (This line used to say "1.029 better" against −0.173, which does not follow from −1.330
+either; the arithmetic is now from the rows.) Five tickets did that — #31 (the ready chain), #33 (oct32's clock enable), #24 (the
+a-section capture Vivado had swallowed into a DSP), #25 (norm3's shift/saturate split) and #32
+(oct32's fold).
 
-**The design is now within 0.173 ns of closing at 200 MHz.** That is a different regime from the one
+**The design is now within 0.159 ns of closing at 200 MHz.** That is a different regime from the one
 the campaign was planned in, and the ticket list has been re-derived against it — see "The ticket list
 was re-derived" below. #26 (the checkpoint) has been rewritten too: the premise it was drafted on,
-that structural changes here move WNS the wrong way, is contradicted by the last three fixes.
+that structural changes here move WNS the wrong way, is contradicted by the last four fixes.
+
+## #32 is DONE, and it took the RAM write-enable family with it (2026-08-02, `b994b8b`)
+
+**Three rows, one HDL, identical to the digit.** The change is `bc779a6`; `b994b8b` adds only CSV
+rows. It was placed and routed once before the commit and twice after, and all three runs returned
+−0.159 / −2.487 / 36 / 79 / 9423 / 4.0 / 1324. The first two are flagged `dirty` —
+`harness.py`'s `git_state()` samples the tree *before* appending, so a row is clean only if the
+previous one was committed first. `b994b8b` is the clean one; quote that.
+
+`u_oct32`'s fold, sign and bias shared the output register's cycle: three chained 19/20-bit adds,
+9 logic levels and 6 CARRY4 out of one bit of `u_div_y`'s output register, 60.1% logic, holding WNS
+at −0.173 over 10 endpoints. The fold now has its own stage, and the sign and bias — a conditional
+negate feeding an add against the constant — collapse into one add/subtract, since `su + 1.0` is
+`1.0 -/+ |u|`. Bit-identical output; `oct32_encode_latency()` 84 → 85, `META1_MIN_DEPTH` 213 → 214,
+`META1_DEPTH` unchanged at 256.
+
+| | `c51569c` | `b994b8b` |
+|---|---|---|
+| WNS | −0.173 | **−0.159** |
+| TNS | −4.298 | **−2.487** (−42%) |
+| endpoints | 65 | **36** (−45%) |
+| DSP / LUT / BRAM / CARRY4 | 79 / 9422 / 4.0 / 1324 | 79 / **9423** / 4.0 / 1324 |
+
+**The mechanism is confirmed structurally**, not inferred from the row — `sim/verify_32.tcl`, run
+first against `1dc6bd0`'s checkpoint where it reproduces the ticket's cone exactly (9 levels,
+6 CARRY4, 60.120% logic, −0.173), then against this run's:
+
+- `u_oct32` holds **zero** failing endpoints.
+- The one cone is now two, one per side of the new register, **7 levels and 5 CARRY4 each** — one
+  carry chain per component per cycle, where there were three chained. They pass at **+0.870**
+  (fold) and **+0.726** (field map).
+- 38 `f_abs_*` flops exist in fabric, so the stage landed rather than being re-absorbed (#24's lesson).
+- The block's total CARRY4 is **unchanged at 457**, and the design's at 1324. The split cost one LUT
+  and ~41 flops, design-wide.
+
+**The 29 endpoints that left are mostly not oct32's.** Only 10 of them were. **#39's entire
+population — the 28-endpoint `meta0_data` RAM write-enable family at −0.105 — is gone**, without
+`u_reproject_normalize`'s RAM being touched. That is the deterministic collateral the variance
+section describes, in the direction that helps for once. **Re-derive #39 before scheduling it; as of
+this run it owns nothing.**
+
+**The new WNS holder is `u_basis`.** `u_basis/t2a_x_reg[*]/C → u_basis/t2a_z0_reg/A[0]`, −0.159,
+**2 logic levels (LUT5+LUT6), 78.8% route**. A register split buys almost nothing on that shape —
+it is a placement/route path, and it is the first time since `394ea9f` that WNS is not logic-bound.
+
+The 36 that remain, by endpoint:
+
+| family | eps | worst |
+|---|---|---|
+| `u_reproject_normalize/mul_pre` DSP operand ports | 16 | −0.101 |
+| `u_basis` (5 separate registers, incl. the new WNS holder) | 5 | **−0.159** |
+| `u_projected_area/c0_t1_sq_q240` | 6 | −0.088 |
+| `u_sampler/hash1/cmul_pp8` | 5 | −0.136 |
+| `u_projected_area` other (s2_t1, mul_q131, sqrt FIFO) | 4 | −0.153 |
+
+Most of that is still **#40**'s shape — a DSP operand port with no input register — now the clear
+majority of what is left.
+
+### The functional gates, at `bc779a6`
+
+Written down because a P&R row is not a correctness result, and #32 changed arithmetic as well as
+adding a register — the sign and the bias collapsed into one add/subtract, which is value-identical
+by argument and had to be checked as a fact:
+
+- `python sim/harness.py baseline check` — **clean, 480 Samples**, against
+  `sim/baselines/ggx_control_oct32.txt`. This is the criterion that matters; the encoder's output is
+  unchanged to the bit despite the tail being rewritten.
+- **Bias gate** (pre-encoder tap, `test_ggx_control`): n=480,
+  `mean_abs=(1.684e-06, 1.964e-06, 1.738e-06)`, all under the 8e-6 bound.
+- **Stream-integrity gate**: `samples=480/480 max_dev=0.001882 tol=1.2e-02 mismatches=0`.
+- **Full cascade**: 22 cocotb files, `TESTS` all PASS, 0 FAIL, plus `test_harness.py` **28/28**.
+  (The invariant list in #32 says 20 files; there are 22 in `sim/` today.)
+- **II=1**: preserved by construction — the new fold register, the output register and the dividers'
+  output `tready` all run off the same `pipe_en`, so a stall freezes the tail as one unit and a
+  non-stalled cycle advances all of it. `test_oct32_encode`'s gapped+backpressure case is the
+  behavioural check: **40 in, 40 out, 0 wrong**.
+- **Elaboration depth checks**: pass — `axis_oct32_encode`'s `FRONT_STAGES + DIV_LAT + OUT_STAGES`
+  against `oct32_encode_latency()`, and reproject's `META1_DEPTH >= META1_MIN_DEPTH`.
 
 ## The variance IS MEASURED and it is ZERO (2026-08-02, `1dc6bd0`)
 
@@ -182,8 +263,12 @@ the variance measurement above these counts are exact rather than indicative.
 |---|---|---|---|
 | reproject `meta0_data` **RAM write-enable** (`b1b_valid_reg` → `/WE`, 3 levels) | **28 (43%)** | −0.105 | **#39** (T33) — new |
 | **DSP operand port, no input register, 0–3 levels** — `scram0` (15), reproject-b (7), `projected_area` (4) | **26 (40%)** | −0.172 | **#40** (T34) — new |
-| oct32 field mapping, 6 CARRY4, 60.1% logic | 10 (15%) | **−0.173 (WNS)** | **#32** (T26) |
+| oct32 field mapping, 6 CARRY4, 60.1% logic | 10 (15%) | **−0.173 (WNS)** | **#32** (T26) — **DONE** |
 | `u_basis` residue | 1 (2%) | −0.094 | none (was #36) |
+
+**This table is one run stale.** #32 landed at `bc779a6` and took 29 of the 65 with it, including
+**all 28 of #39's** — see "#32 is DONE" at the top. Of the four rows above, only the DSP-operand-port
+family (#40) still has most of its population. `u_basis` is back to 5 endpoints and holds WNS.
 
 (28 + 26 + 10 + 1 = 65; the DSP-port family spans three blocks, which is why bucketing by hierarchy
 hides it — the same mistake this file records the `harness.py survey` table making at `e27421f`.)
