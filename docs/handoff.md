@@ -96,6 +96,44 @@ The 36 that remain, by endpoint:
 Most of that is still **#40**'s shape — a DSP operand port with no input register — now the clear
 majority of what is left.
 
+### #40 re-derived at `b994b8b`, and the discriminator is not `AREG`
+
+`sim/dsp_reg_census.tcl` queries every DSP48's register configuration, not just the failing ones,
+because the failing list alone cannot say whether a configuration is predictive. It is not:
+**18 of 79 DSPs have `AREG=0` and 11 of those have no failing path**, while
+`u_sampler/hash1/cmul_pp8_return0__0` has `AREG=2` and holds 5.
+
+What matters is whether **any** register sits between a *driven* operand pin and the multiply array.
+`MREG=0` on 66 of 79 is normal and fine — the array gets a full cycle from `AREG` to `PREG`. The
+array only lands inside a *pin's* setup when that pin reaches it unregistered:
+
+| | |
+|---|---|
+| `USE_DPORT=1` (13 DSPs) | `ADREG` catches the operand — pin setup **1.756 ns** |
+| `USE_DPORT=0`, driven port unregistered | **the whole 18×25 array is in the setup — 3.7–3.9 ns** |
+| port tied to a constant (`cmul_*`) | no timing path on it; why 38 DSPs sit at `AREG=1 BREG=0` clean |
+
+**Exactly four cells are in the middle row, and they hold 23 of the 36 failing endpoints, all at
+zero logic levels:**
+
+| cell | port | eps | data path | setup arc |
+|---|---|---|---|---|
+| `u_reproject_normalize/mul_pre_..._return0__0` | A | 9 | 1.295 ns | **3.722** |
+| `u_reproject_normalize/mul_pre_..._return0` | A | 7 | 1.295 ns | **3.722** |
+| `u_projected_area/c0_t1_sq_q240_reg` | A | 6 | 1.109 ns | **3.895** |
+| `u_projected_area/mul_q131_uq032_to_q131_return0` | B | 1 | 1.361 ns | **3.708** |
+
+**3.722 ns is the arc this file already names twice** — #24's, and "#25's residual … the *identical*
+arc, at the *identical* 3.722 ns, that #24 left behind". These are the last four sites that have it.
+`cmul_pp8`'s A pin, registered, measures **0.545 ns** on this same netlist; using that as the proxy,
+these 23 endpoints close with roughly 3 ns to spare for one extra operand register each. That is a
+different order of trade from #34's trap 1 (~490 flops for 0.017 ns).
+
+Two shapes inside #40's current scope are **not** this defect and were split out on the ticket:
+`u_basis`'s 4 endpoints (`USE_DPORT=1`, already has `ADREG`, 78.8% route, 0.248 ns of LUT — a
+placement problem, and it holds WNS with no ticket), and `cmul_pp8`'s 5 (`AREG=2`, 6 logic levels,
+4.507 ns data path — #37's shape, and #37 was closed as owning zero).
+
 ### The functional gates, at `bc779a6`
 
 Written down because a P&R row is not a correctness result, and #32 changed arithmetic as well as
