@@ -106,6 +106,12 @@ module axis_hash_combine_2d #
 			       DATA_PATH_DEPTH, SIDEBAND_DEPTH);
 	end
 
+	// Deliberately bare. Do NOT add `keep` or `dont_touch` here expecting #24's
+	// result: both were measured in-context and BOTH ARE IGNORED on an unpacked
+	// array. first_mix_pipe[0]/[1] stay absorbed in cmul_pp8's AREG=2 (192 of
+	// 320 flops in fabric) and ggx_0 held at -0.478 with the path byte-identical
+	// to no attribute at all. #24's `keep` worked because those were scalars.
+	// Splitting [0]/[1] into scalar signals is the untried option. See handoff.
 	logic [31:0] first_mix_pipe  [0:4];
 	logic [31:0] second_mix_pipe [0:4];
 	(* keep = "true" *) logic [31:0] final_mix_pipe  [0:5];

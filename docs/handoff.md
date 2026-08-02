@@ -176,10 +176,34 @@ applies to the WNS holder. `vivado/FLOORPLAN_GUIDE.md` carries the current numbe
 experiments.
 
 *The DMA is now the WNS holder and it is a config question, not a placement one.* Its −0.650 path is
-in the S2MM realigner's scatter logic, engaged precisely **because** the stream (32b) is narrower
-than the memory map (64b) and it has to pack. Narrowing the memory map to 32 would remove the packing
-but re-introduce a converter unless the HP port is also set to 32 — which leaves 800 MB/s against an
-800 MB/s Sample rate, i.e. zero headroom. Not obviously worth it; unmeasured either way.
+in the S2MM realigner's scatter logic.
+
+**Corrected — the width explanation this file used to give here was wrong.** It said the realigner
+was engaged "because the stream (32b) is narrower than the memory map (64b)". That was an inference,
+never measured, and the generating condition on disk says otherwise. The realigner is gated by
+`funct_need_realigner` (`axi_datamover_v5_1_vh_rfs.vhd:50351`) on
+
+```
+indet_btt_enabled OR dre_included OR gp_sf_included
+```
+
+— **there is no width term.** Resolving each for this configuration:
+
+| term | resolves through | value |
+|---|---|---|
+| `INCLUDE_S2MM_DRE` | `func_include_dre(0, …)` (`:50071`); width can only gate DRE *down*, never on | 0 |
+| `ENABLE_GP_SF` | `c_include_s2mm_sf` = 1, set explicitly | **1** |
+| `ENABLE_INDET_BTT_SF` | `DM_SUPPORT_INDET_BTT = 1 − (STSCNTRL·APPLENGTH·C_INCLUDE_SG) − C_MICRO_DMA` (`axi_dma_v7_1_vh_rfs.vhd:22213`); `C_INCLUDE_SG=0` ⇒ the product is 0 | **1** |
+
+Two independent causes, both on. There *is* a genuine width term in the IP, but it sits on
+`enable_snf` (`axi_dma_v7_1_vh_rfs.vhd:22252`) — store-and-forward — which is already enabled
+outright by the user, so width is not what turns it on here either.
+
+**Consequences.** Equalising the stream and memory-map widths cannot remove the realigner: indeterminate
+BTT would still force it, and indet-BTT is forced by **Simple DMA mode itself** (`C_INCLUDE_SG=0`).
+Escaping it requires Micro DMA, or full SG *with* the status-control stream *and* app-length — an
+architectural change, not a parameter. Any plan of the form "pack two Samples per 64-bit beat so the
+realigner goes away" is therefore dead on arrival, as is narrowing the memory map to 32.
 
 **These numbers are not in `sim/timing_history.csv`** and must not be added to it — that file is the
 OOC harness and its rows have to stay comparable. In-context results live here.
@@ -188,6 +212,75 @@ OOC harness and its rows have to stay comparable. In-context results live here.
 `axis_ggx_control` or a leaf directly, and the wrapper is referenced only by the BD script. It
 defines the PS-facing Command and Sample beat contract and nothing checks it, which is why a stale
 width survived an entire ADR. Ticket **#41**.
+
+## In-context session, 2026-08-02 — one null result and the DMA priced
+
+### `keep`/`dont_touch` on `first_mix_pipe` does nothing — measured twice
+
+The idea was #24's shape: `first_mix_pipe` (`axis_hash_combine_2d.sv:109`) lacks the
+`(* keep *)` its sibling `final_mix_pipe` (`:111`) carries, and `cmul_pp8_return0__0` sits at
+`AREG=2`, so the two RTL registers at `:153`/`:156` looked absorbed into the DSP with `cmul_sum`'s
+adder left combinational in front of the A pin. #24 bought 0.281 ns for one attribute.
+
+**The pair identification was right; the lever was wrong.** `hash1/cmul_pp7 → cmul_pp8` is indeed the
+**block-mix** pair (`cmul_pp(tdata_reg, MIX0)` → `cmul_pp(first_mix_pipe[1], MIX1)`), not the fmix
+pair — the fmix pair has two registers between its multiplies, one of them `keep`-protected, so it
+cannot present a single combinational DSP→DSP path. But:
+
+| build | design WNS | `ggx_0` | `axi_dma_0` | `first_mix_pipe` flops in fabric | `cmul_pp8` |
+|---|---|---|---|---|---|
+| `e52f200` (bare) | −0.671 | −0.478 | −0.671 | 192 / 320 | `AREG=2` |
+| `(* keep = "true" *)` | −0.671 | **−0.478** | −0.671 | **192 / 320** | **`AREG=2`** |
+| `(* dont_touch = "true" *)` | −0.671 | **−0.478** | −0.671 | **192 / 320** | **`AREG=2`** |
+
+Byte-identical paths in all three — same endpoint `cmul_pp8_return0__0/A[13]`, 5 logic levels,
+logic 1.650 / datapath 4.824. Run-to-run variance is 0.000 ns, so this is a result, not noise.
+Synthesis was confirmed to have re-run against the edit before the netlist was believed.
+
+**Why:** both attributes are ignored on an **unpacked array** declaration when Vivado's DSP
+inference wants the elements. #24's `keep` worked because `a0_t1_r18`/`a0_t2_r18` are **scalars**.
+`final_mix_pipe`'s `keep` proves nothing either way — its elements are not absorption candidates.
+
+The attribute was **reverted**; the RTL carries a comment so this is not retried. **The untried
+option is splitting `first_mix_pipe[0]`/`[1]` into scalar signals**, which is a real edit with the
+`DATA_PATH_DEPTH` hand-enumeration to keep in step, not a one-liner. Note it cannot move design WNS
+while `axi_dma_0` holds it at −0.671.
+
+### `c_sg_length_width` — narrowing the BTT counter makes it WORSE
+
+#43's option 1 argues the failing endpoint *is* the BTT comparator, so shrinking `c_sg_length_width`
+"shortens exactly this path". **Measured, that is false.**
+
+| `c_sg_length_width` | design WNS | `axi_dma_0` | `ggx_0` | worst-path source → dest | levels | datapath |
+|---|---|---|---|---|---|---|
+| 14 (default, current) | **−0.671** | −0.671 | −0.478 | `sig_btt_cntr_dup_reg[0]` → `sig_btt_eq_0_reg/D` | 9 | 5.640 |
+| 12 | **−0.999** | −0.999 | −0.390 | `sig_max_first_increment_reg[0]` → `sig_btt_eq_0_reg/D` | 9 | 5.890 |
+| 18 | *not measured* | | | | | |
+
+Narrowing cost **0.328 ns of design WNS**. The endpoint stayed `sig_btt_eq_0_reg/D` at 9 logic
+levels, but the critical source moved and the datapath got *longer*. Fewer counter bits did not mean
+a shorter path — the comparator's fan-in cone is not simply proportional to the counter width.
+
+`ggx_0` reads −0.390 in the 12 build and its worst path leaves the hash entirely (it becomes
+`u_reproject_normalize/b0r_hy_t2_a_reg[17]`). That is the whole-design placement effect, **not** a
+hash improvement, and it does not offset the WNS regression — WNS is the bar.
+
+**Consequences.** #43's cheapest option is refuted. And the narrowing direction is not available to
+trade against #44, which removes the argument that #44 must be paid for out of #43's budget — but
+**18 was not measured**, so #44's actual cost is still unknown. `c_sg_length_width` is left **unset
+(14)**; `vivado/build_bd_project.tcl` is unchanged.
+
+Sizing, for whoever measures 18 (`axi_dma_v7_1_vh_rfs.vhd:22238`, `:402`, `:22160`;
+`MCDMA = 1 − C_ENABLE_MULTI_CHANNEL = 1`):
+
+```
+DM_BTT_LENGTH_WIDTH = max2( max(clog2(64/8·16)+1, W),    -- MM2S: floor 8
+                            max(clog2(32/8·16)+1, W) )   -- S2MM: floor 7
+```
+
+so `c_sg_length_width` binds for any W ≥ 8, and **`c_s2mm_burst_size` cannot touch this counter at
+all** (16 → 8 moves the S2MM floor 7 → 6, still far under W). #43's option 4 is dead on paper; it
+does not need a run.
 
 ## Where the campaign stands (2026-08-01)
 

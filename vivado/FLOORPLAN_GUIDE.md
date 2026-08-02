@@ -59,8 +59,14 @@ and expect a Pblock to help the route-bound population (still the majority of th
 this particular endpoint.
 
 Do not try to floorplan your way out of an `axi_dma_0` path. The DMA now holds WNS at −0.650, in the
-S2MM realigner's scatter logic — engaged because the stream (32b) is narrower than the memory map
-(64b), so the DMA packs two beats per DDR beat. That is a config question, not a placement one.
+S2MM realigner's scatter logic. That is a config question, not a placement one.
+
+Note the realigner is **not** engaged by the 32b-stream/64b-memory-map width difference — this guide
+used to say it was, and that was an unmeasured inference. `funct_need_realigner`
+(`axi_datamover_v5_1_vh_rfs.vhd:50351`) gates on `indet_btt OR dre OR gp_sf` with no width term; here
+DRE is 0 while store-and-forward and indeterminate-BTT are both 1, and indet-BTT is forced by Simple
+DMA mode (`C_INCLUDE_SG=0`). Widening the stream cannot remove it. See `docs/handoff.md` for the full
+derivation.
 
 ## What a Pblock is, and what you are actually trying to do
 
