@@ -373,6 +373,23 @@ module axis_ggx_event_basis #
 	/// square so the square is a clean reg -> DSP -> reg multiply instead of
 	/// norm3_out -> rnd_s25 (5x CARRY4) -> DSP. Costs one cycle. Its handshake
 	/// is the hs_* chain above, the same one every stage here uses.
+	// MEASURED AND REVERTED (at `5a2619e`): this DSP really does have #40's
+	// defect -- routed it reads `AREG=0 BREG=0 MREG=0 PREG=1 USE_DPORT=1
+	// ADREG=1`, i.e. the 25-bit operand absorbed into the pre-adder register and
+	// the 18-bit B port with NO register between the pin and the multiply array.
+	// It held WNS at -0.105 over 16 endpoints, all at ZERO logic levels.
+	//
+	// An "SQP" stage (these two `keep`-marked, plus a fanout-1 plain-copy pair for
+	// the DSP to absorb) FIXES IT STRUCTURALLY -- the cell goes to `AREG=1 BREG=1
+	// USE_DPORT=0`, vhz_p* is absorbed, and all 16 endpoints close. It still made
+	// the design worse on every number:
+	//   WNS  -0.105 -> -0.243     TNS  -0.441 -> -1.771     eps  8 -> 25
+	// because the placement moved `satq131 -> t1c_x_reg[*]` -- a path that was not
+	// within 0.3 ns of failing -- into a 15-endpoint family at -0.243.
+	//
+	// Do not re-derive it as an unfixed defect; it is a known one, left in place
+	// because the fix costs more than it buys. Revisit only alongside whatever
+	// addresses the t1c_x saturate cone.
 	logic signed [17:0] vhz_r18;
 	logic signed [24:0] vhz_r25;
 	logic [95:0] Vh_2r;
