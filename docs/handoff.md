@@ -21,8 +21,8 @@ DSP-reduction / timing-closure decisions on this branch — the part that doesn'
 - **#22 (T16) — the path-shape survey.** `docs/surveys/t16-path-shapes.md`. It re-derived the campaign
   order, and three tickets were rewritten because their premises were wrong.
 
-Current measurement, `9fceeb1`: **WNS −0.435, TNS −7.556, 64 failing endpoints, 79 DSP, 9371 LUT,
-4.5 BRAM, 1324 CARRY4.** (`e27421f` was −0.301 / −5.789 / 94.)
+Current measurement, `c51569c`: **WNS −0.173, TNS −4.298, 65 failing endpoints, 79 DSP, 9422 LUT,
+4.0 BRAM, 1324 CARRY4.** (`9fceeb1` was −0.435 / −7.556 / 64.)
 
 **Read the next section before reading any slack number in this file as a property of the RTL.**
 
@@ -30,7 +30,7 @@ Campaign so far, from `394ea9f` (−1.330 / −406.686 / 1852): **TNS −99%, en
 better.** Four tickets did that — #31 (the ready chain), #33 (oct32's clock enable), #24 (the
 a-section capture Vivado had swallowed into a DSP) and #25 (norm3's shift/saturate split).
 
-**The design is now within 0.301 ns of closing at 200 MHz.** That is a different regime from the one
+**The design is now within 0.173 ns of closing at 200 MHz.** That is a different regime from the one
 the campaign was planned in, and the ticket list has been re-derived against it — see "The ticket list
 was re-derived" below. #26 (the checkpoint) has been rewritten too: the premise it was drafted on,
 that structural changes here move WNS the wrong way, is contradicted by the last three fixes.
@@ -100,7 +100,7 @@ how 56 of 94 endpoints ended up "unbucketed" and how three tickets kept looking 
 | family | eps | worst | ticket |
 |---|---|---|---|
 | ~~**DSP with no pipeline register** — operand port (53) or product (8)~~ | ~~**61 (65%)**~~ | ~~−0.158~~ | ~~**#34**~~ **DONE (Per-burst 40); Per-sample 21 not attempted, see below** |
-| **A RAM read sharing a cycle with arithmetic** | **20 (21%)** | **−0.301 (WNS)** | **#35** (T29) |
+| ~~**A RAM read sharing a cycle with arithmetic**~~ | ~~**20 (21%)**~~ | ~~**−0.301 (WNS)**~~ | ~~**#35**~~ **DONE** |
 | `u_basis` Per-burst: t1b's 12-CARRY4 cycle (5) + an absorbed operand register (3) | 8 (9%) | −0.197 | **#36** (T30) |
 | `oct32` divider → output register, 6 CARRY4 | 3 (3%) | −0.034 | **#32** (T26) |
 | `hash0` `cmul_sum` in front of the next multiply | 2 (2%) | −0.029 | **#37** (T31) |
@@ -146,7 +146,7 @@ What that re-derivation did to the board:
   −0.029 and `scram0`/`scram1`/`hash1` have none at all — but 48 of 79 DSPs on constant multiplies is
   still the binding constraint for four Lanes.
 
-Order: **~~#31~~ → ~~#33~~ → ~~#24~~ → ~~#25~~ → #26 (checkpoint) → ~~#34~~ → #35 → #36 → #32 → #37.**
+Order: **~~#31~~ → ~~#33~~ → ~~#24~~ → ~~#25~~ → #26 (checkpoint) → ~~#34~~ → ~~#35~~ → #36 → #32 → #37.**
 (#24 was taken before #25; it was never blocked on it.)
 
 **#34 before #35 is a deliberate inversion.** #35 owns WNS and #34 owns bulk, and the usual argument
@@ -164,6 +164,7 @@ and is explicitly a close-as-won't-do candidate if the design closes without it.
 All four sampler buckets — `hash0`, `hash1`, `scram0`, `scram1` — are effectively closed; `scram0`,
 `scram1` and `hash1` have **no failing endpoint at all** and the survey reports them as unmatched.
 
+**(Superseded: it got one, #35, and #35 is done — see "#35 is DONE" above.)**
 **The new WNS holder has no ticket.** It is in `projected_area`, and it is a BRAM read into a BRAM
 address — see "#25 is DONE" below. Do not assume the remaining tickets are the remaining work: the
 five bucketed blocks hold 38 of the 94 endpoints between them, and none of them holds WNS.
@@ -256,6 +257,103 @@ the `44cb724` enable bug.
 **The rigid variant generalises.** `axis_fixed_sqrt` has the identical `pipe_en` idiom, and the
 614-fanout enables left inside `projected_area` after #31 are its. Nothing has measured whether that
 is worth doing.
+
+## #35 is DONE (2026-08-02, `c51569c`) — the slack moved, the endpoint count did not
+
+Both RAM reads now have their own cycle. This is the ticket the campaign was told to judge on WNS,
+and WNS is what it moved.
+
+|  | before (`9fceeb1`) | after (`c51569c`) |
+|---|---|---|
+| WNS | −0.435 | **−0.173** (0.262 BETTER) |
+| TNS | −7.556 | **−4.298** (−43%) |
+| Failing endpoints | 64 | 65 |
+| `u_projected_area` eps / worst | 13 / −0.435 | **4 / −0.053** |
+| `u_reproject_normalize` eps / worst | 43 / −0.366 | 45 / −0.173 |
+| `u_basis` eps / worst | 7 / −0.082 | **1 / −0.094** |
+| `u_sampler` eps / worst | 1 / −0.037 | **15 / −0.172** |
+| DSP / LUT / BRAM / FF / CARRY4 | 79 / 9371 / 4.5 / 19817 / 1324 | 79 / 9422 / **4.0** / 20110 / 1324 |
+
+**Neither site holds a failing path.** Zero endpoints start at `u_skid_proj` or end on `a0_t*_r*`, and
+the `meta0_u2_reg → u_trig/s1_addr_reg` family is gone from the list entirely.
+
+### Site 1: the register was there; a BRAM had eaten it (the #24 lever again)
+
+One attribute. `(* keep = "true" *)` on `s1_u2_uq032`.
+
+The RTL has always put a register between meta0's read and the trig ROM's address port. The netlist
+did not: a registered read pointer plus a registered read result **is** a block RAM, so Vivado built
+one and absorbed that flop as `meta0_u2_reg`'s own `ADDRB` register. Routed cell before: `RAMB18E1`,
+`RAM_MODE=SDP`, `DOA_REG=0 DOB_REG=0`, and **zero** `s1_u2_uq032` flops in fabric. The cycle boundary
+landed *before* the read instead of after it, so the RAMB18's **2.454 ns** clock-to-out, a reset
+AND-gate (the "1 LUT2" — it is `DOBDO & aresetn`, not address arithmetic as the ticket guessed) and
+the ROM's own address setup all shared one cycle.
+
+After: **10 `s1_u2_uq032` flops in fabric** — exactly the ten bits that reach the address; the other 22
+have no load and were trimmed, which is what you want. Vivado resolved the read by moving `meta0_u2`
+out of block RAM into **distributed RAM** (`RAM64M`/`RAMD64E`), leaving `meta0_vhz` in a RAMB18E1 and
+`meta0_rd_ptr` in its 8 fabric flops. **That is the BRAM count moving 4.5 → 4.0 and the LUT count
++51** — it is this change, not noise. Note it is the same resolution #33 reached by hand with
+`(* ram_style = "distributed" *)`; here `keep` on the consumer got there on its own.
+
+### Site 2: A0I, a cycle that does nothing but the read
+
+The ticket offered a register or a carry split and said to prefer the register. The register is right,
+and the measurement says why. Before, on the −0.366 path:
+
+```
+u_skid_proj/rd_ptr_reg/C
+  FDRE clock-to-out                       0.456
+  route to 68 RAM address pins            1.160   <-- the actual cost
+  RAMD32 read                             0.152
+  route off m_axis_tdata                  0.969
+  ---------------------------------------------
+                                          2.737 ns before the consumer's first LUT
+  then 2 LUT6 + 1 LUT4 + 7 CARRY4         2.607
+```
+
+**The RAMD32 primitive is 0.152 ns of that; the other 2.585 ns is the pointer's route to a fanout-68
+address and the read's route back out.** "Distributed RAM is cheap" is true of the primitive and false
+of the hop. A carry split inside `rnd_s25` would have divided the 2.607 and left the 2.737 alone.
+
+`A0I` is a new elastic stage that captures the slave port and computes nothing; the round-half-up
+narrowing now starts from `a0i_data`, a flip-flop. Post-route: **284 `a0i_data` flops** (68 of the 352
+bits have no downstream load and were trimmed) and `a0_t1_r18`/`a0_t1_r25`/`a0_t2_r18`/`a0_t2_r25`
+still at 18/25/18/25, i.e. #24's `keep` is intact and this is an added stage, not a moved one.
+
+Costs one cycle of Per-sample **latency**. II=1 is unaffected — it is an ordinary elastic stage — and
+**no depth anywhere moved**: `ggx_latency_pkg` does not describe reproject's a-section, and `META0`
+and `META1` are elastic minimums keyed on fire signals that both sit downstream of the sqrt. The
+ticket priced this as a sideband realignment; it is not one.
+
+### The new WNS holder is #32's, and the sampler came back
+
+**New WNS holder, −0.173:** `u_oct32/u_div_y/g_rigid.m00_axis_tdata_reg[0] → u_oct32/m00_axis_tdata_reg[6]`,
+**9 logic levels** — oct32's output field mapping. That is **#32**'s family, which this file last
+recorded at 3 endpoints and −0.034. #32 is the most logic-dominated path left and was already ranked
+as the one shape where a split converts almost directly into slack; it is now also the holder.
+
+**`u_sampler` went 1 → 15 endpoints, worst −0.172**, all `scram0` `fabric FF → DSP48E1 A port` at
+**0 logic levels** — #34's Form 1, in a block this file declared "effectively closed" with no failing
+endpoint at all. **Nothing in `u_sampler` changed.** Read the placement section at the top of this
+file before treating that as a regression or as work: a 0.15 ns swing on an unchanged cone is exactly
+the variance that section says has never been measured. It is also the shape that #34's Per-sample
+half would address, and #34 declined it on evidence — see "The Per-sample half was not attempted".
+
+Third is `b1b_valid_reg → meta0_data_reg_*/WE` at −0.105, 3 levels, a distributed-RAM write enable in
+reproject. No ticket owns it.
+
+### The lever this ticket identified and did not pull
+
+**`axis_fifo_2deep`'s storage should not be a RAM.** It is a *2-entry* FIFO whose `mem[0:1]` Vivado
+infers as distributed RAM, so `m_axis_tdata` is a RAM read addressed by a registered pointer and
+**every consumer of every Cut in the design starts its cycle 2.7 ns late**. There are **seven**
+instances (`u_join0`, `u_join1`, `u_skid_proj`, `u_in_fifo`, `u_sqrt_t_fifo`, `u_sqrt_fifo`,
+`u_norm_fifo` — 832 bits between them). `(* ram_style = "registers" *)` on `mem`/`mem_last` would make
+the output a flop-fed 2:1 mux at **zero latency cost**, which is strictly better than paying a cycle
+per site as #35 did — but it is one uniform change across every backpressure cut in the design, and it
+was deliberately kept out of #35 so this measurement stayed clean. That is the same call #24 made
+about #34. **It has no ticket.** Raise it before spending another Per-sample cycle on this family.
 
 ## #34 is DONE (2026-08-02, `9fceeb1`) — the endpoints closed, the slack did not follow
 
@@ -435,6 +533,10 @@ one LUT. 2.454 ns of the 5 ns budget is gone before any logic runs, so the lever
 between the two RAMs, not the LUT.
 
 It is in `projected_area` and **no ticket owns it** — it was inside the unbucketed 317 at `504f007`.
+**Superseded (2026-08-02): it became #35's site 1 and is fixed.** The diagnosis above is right about
+the lever ("a register between the two RAMs, not the LUT") and wrong about one detail — the register
+was already in the RTL, absorbed as the meta0 BRAM's address register, and the LUT2 is a reset gate
+rather than address arithmetic. See "#35 is DONE".
 
 ## Pipeline (top = `axis_ggx_control`)
 `u_basis` (event_basis, **PER-BURST** — computed once, then N samples stream) → then the **PER-SAMPLE**
@@ -613,6 +715,9 @@ which is what ADR-adjacent issue #3 predicted. It is still a regression and is r
 | #33 sideband inside the core (`28489e4`) | **−1.045** | **−184** | **875** |
 | #24 a0 rounding regs kept in fabric (`504f007`) | **−0.764** | **−157** | **580** |
 | #25 norm3 shift/saturate split (`e27421f`) | **−0.301** | **−5.8** | **94** |
+| #34 DSP operand registers, per-burst half (`fa7ce38`) | −0.474 | −26.0 | 178 |
+| #34 trimmed, 4A2 + 4E dropped (`9fceeb1`) | −0.435 | −7.6 | **64** |
+| #35 both RAM reads given their own cycle (`c51569c`) | **−0.173** | **−4.3** | 65 |
 
 **ADR-0001's timing premise is NOT borne out, though the final picture is mixed
 rather than simply bad.** The ADR argued the per-sample normalize was "the
