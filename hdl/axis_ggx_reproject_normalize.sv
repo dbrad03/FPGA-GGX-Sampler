@@ -49,14 +49,15 @@ module axis_ggx_reproject_normalize #
   //
   // The bound is the encoder's CAPACITY, not its latency (issue #33). Its
   // dividers went rigid, so beats now queue in their output rings under
-  // backpressure instead of stalling in place: 84 cycles of pipeline, but up to
-  // 212 beats resident. Sizing this against the latency would have left it
+  // backpressure instead of stalling in place: 85 cycles of pipeline, but up to
+  // 213 beats resident. Sizing this against the latency would have left it
   // bounded against a fiction -- exactly what ADR-0002 exists to prevent, and
   // it would have held right up until something downstream backpressured hard.
+  // (84/212/213 before issue #32 added the encoder's fold stage.)
   localparam int META1_MIN_DEPTH =
       ggx_latency_pkg::elastic_min_depth(
           ggx_latency_pkg::oct32_encode_capacity(ggx_latency_pkg::OCT32_DIV_WIDTH,
-                                                 ggx_latency_pkg::OCT32_DIV_FRAC)); // 213
+                                                 ggx_latency_pkg::OCT32_DIV_FRAC)); // 214
   localparam int META1_DEPTH = 256;
   localparam int META1_AW    = $clog2(META1_DEPTH);
 

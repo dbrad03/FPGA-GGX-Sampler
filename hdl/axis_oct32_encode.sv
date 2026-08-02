@@ -296,9 +296,9 @@ module axis_oct32_encode #
   wire d_last = div_sb_out[3];
 
   // Registers a beat passes through outside the divider: s0, s0b, s1, s2 in
-  // front, and the output register behind.
+  // front, and the fold register plus the output register behind.
   localparam int FRONT_STAGES = 4;
-  localparam int OUT_STAGES   = 1;
+  localparam int OUT_STAGES   = 2;
 
   // This check CAN fire, unlike a comparison of DIV_LAT against its own
   // definition. reproject sizes its META1 TLAST FIFO from the package's figure
@@ -313,24 +313,64 @@ module axis_oct32_encode #
   end
 
   // -------------------------------------------------------------------------
-  // Stage 2: fold, then map to fields
+  // Stage F: the fold. Its own cycle -- see the split note below.
   // -------------------------------------------------------------------------
   // |u| and |w| are the quotients themselves. Under the fold the roles swap:
   // |u'| = 1 - |w| and |w'| = 1 - |u|. Since |x| + |y| <= L1, both stay in
   // [0, 1] and no saturation is needed.
-  wire [OCT_FRAC:0] abs_u = d_nz ? (OCT_ONE[OCT_FRAC:0] - qy_raw[OCT_FRAC:0])
-                                 : qx_raw[OCT_FRAC:0];
-  wire [OCT_FRAC:0] abs_w = d_nz ? (OCT_ONE[OCT_FRAC:0] - qx_raw[OCT_FRAC:0])
-                                 : qy_raw[OCT_FRAC:0];
+  wire [OCT_FRAC:0] abs_u_c = d_nz ? (OCT_ONE[OCT_FRAC:0] - qy_raw[OCT_FRAC:0])
+                                   : qx_raw[OCT_FRAC:0];
+  wire [OCT_FRAC:0] abs_w_c = d_nz ? (OCT_ONE[OCT_FRAC:0] - qx_raw[OCT_FRAC:0])
+                                   : qy_raw[OCT_FRAC:0];
 
-  wire signed [OCT_FRAC+1:0] su = d_sx ? -$signed({1'b0, abs_u}) : $signed({1'b0, abs_u});
-  wire signed [OCT_FRAC+1:0] sw = d_sy ? -$signed({1'b0, abs_w}) : $signed({1'b0, abs_w});
+  // Issue #32. The fold, the sign and the bias used to share the output
+  // register's cycle: three chained 19/20-bit adds per component, which
+  // post-route was 9 logic levels and SIX CARRY4 out of one bit of u_div_y's
+  // output register, at 60.1% logic and holding the design's WNS (-0.173 at
+  // c51569c). That is the same "two-plus carry chains in one cycle" shape as
+  // stage 0a/0b above and as #25's norm3 output scale, and the same fix.
+  //
+  // The fold is now its own stage, and the sign and the bias -- which were a
+  // conditional negate feeding an add -- are one add/subtract against the
+  // constant, since su + 1.0 is just 1.0 -/+ |u|. That leaves ONE carry chain
+  // per component on each side of the new register. The fields are bit-identical:
+  // two's-complement negate-then-add and subtract are the same value at this
+  // width, and no Q-format moves.
+  //
+  // The whole tail runs on pipe_en, the same enable that gates the dividers'
+  // output ready, so a stall freezes this stage, the output register and the
+  // dividers' outputs together and nothing is dropped.
+  logic             f_valid;
+  logic [OCT_FRAC:0] f_abs_u, f_abs_w;
+  logic             f_sx, f_sy, f_last;
 
+  always_ff @(posedge s00_axis_aclk) begin
+    if (!s00_axis_aresetn) begin
+      f_valid <= 1'b0; f_abs_u <= '0; f_abs_w <= '0;
+      f_sx <= 1'b0; f_sy <= 1'b0; f_last <= 1'b0;
+    end else if (pipe_en) begin
+      f_valid <= div_x_out_valid && div_y_out_valid;
+      if (div_x_out_valid && div_y_out_valid) begin
+        f_abs_u <= abs_u_c;
+        f_abs_w <= abs_w_c;
+        f_sx    <= d_sx;
+        f_sy    <= d_sy;
+        f_last  <= d_last;
+      end
+    end
+  end
+
+  // -------------------------------------------------------------------------
+  // Stage M: map to fields
+  // -------------------------------------------------------------------------
   // Field mapping: q = clamp((F + 1.0) >> (OCT_FRAC + 1 - FIELD_BITS)).
   // Pure add and shift -- no multiplier, hence no DSP.
   localparam int MAP_SHIFT = OCT_FRAC + 1 - FIELD_BITS;   // 3
-  wire [OCT_FRAC+1:0] biased_u = su + $signed({2'b0, OCT_ONE[OCT_FRAC:0]});
-  wire [OCT_FRAC+1:0] biased_w = sw + $signed({2'b0, OCT_ONE[OCT_FRAC:0]});
+  localparam logic [OCT_FRAC+1:0] BIAS = {2'b0, OCT_ONE[OCT_FRAC:0]};
+  wire [OCT_FRAC+1:0] biased_u =
+      f_sx ? (BIAS - {2'b0, f_abs_u}) : (BIAS + {2'b0, f_abs_u});
+  wire [OCT_FRAC+1:0] biased_w =
+      f_sy ? (BIAS - {2'b0, f_abs_w}) : (BIAS + {2'b0, f_abs_w});
   wire [OCT_FRAC+1:0] mapped_u = biased_u >> MAP_SHIFT;
   wire [OCT_FRAC+1:0] mapped_w = biased_w >> MAP_SHIFT;
   wire [FIELD_BITS-1:0] field_u =
@@ -344,10 +384,10 @@ module axis_oct32_encode #
       m00_axis_tdata  <= '0;
       m00_axis_tlast  <= 1'b0;
     end else if (pipe_en) begin
-      m00_axis_tvalid <= div_x_out_valid && div_y_out_valid;
-      if (div_x_out_valid && div_y_out_valid) begin
+      m00_axis_tvalid <= f_valid;
+      if (f_valid) begin
         m00_axis_tdata <= {field_w, field_u};
-        m00_axis_tlast <= d_last;
+        m00_axis_tlast <= f_last;
       end
     end
   end

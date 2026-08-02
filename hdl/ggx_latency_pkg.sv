@@ -138,11 +138,14 @@ package ggx_latency_pkg;
   // An unread constant here is the exact thing this package exists to delete.
 
   // axis_oct32_encode: 4 stages in (magnitudes, L1 sum, shift amount, shift),
-  // the divide, and 1 output register. Replaces norm3 on the per-sample path.
+  // the divide, and 2 behind it. Replaces norm3 on the per-sample path.
   // Its two dividers are RIGID (issue #33), so the middle term is the rigid
   // figure -- one cycle deeper than the stallable one.
+  // 1 -> 2 for issue #32: the fold, the sign and the bias were three chained
+  // adds sharing the output register's cycle, which post-route was 6 CARRY4 in
+  // 9 logic levels and held the design's WNS. The fold now has its own stage.
   function automatic int oct32_encode_latency(input int div_width, input int div_frac_bits);
-    return 4 + div_latency_rigid(div_width, div_frac_bits) + 1;
+    return 4 + div_latency_rigid(div_width, div_frac_bits) + 2;
   endfunction
 
   // How many beats an oct32 encoder can hold AT ONCE, which is not its latency.
@@ -206,6 +209,6 @@ package ggx_latency_pkg;
   // an unread constant in this package is the exact thing it exists to delete.
   localparam int SQRT_LATENCY_INST    = sqrt_latency(SQRT_SIG_BITS);                    // 26
   localparam int OCT32_ENCODE_LATENCY_INST =
-      oct32_encode_latency(OCT32_DIV_WIDTH, OCT32_DIV_FRAC);                            // 82
+      oct32_encode_latency(OCT32_DIV_WIDTH, OCT32_DIV_FRAC);                            // 85
 
 endpackage
