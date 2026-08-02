@@ -10,6 +10,28 @@ DSP-reduction / timing-closure decisions on this branch — the part that doesn'
 2. **Then scale to 5 lanes** (1 Gsps) as a 3-way bin-pack over DSP(220)/LUT(53k)/BRAM(140) — possibly
    *heterogeneous* lanes (some DSP, some DSP-free fabric) to balance across the FPGA's columns.
 
+## Standing requirements — Dylan, 2026-08-02
+
+**Every change from here is judged against these two. They are not guidance; they are the bar.**
+
+1. **DSP count must not increase.** The baseline is **79** at `7c63be7`. Five lanes over 220 DSPs
+   means ~44 per lane, so the single-lane figure is already the binding constraint on goal 2 — a
+   change that buys slack with a DSP has spent the thing the bin-pack is short of. Trading DSPs
+   *away* for LUTs is welcome; the reverse is not.
+2. **WNS must move toward `>= +0.00`.** That is the close condition at 200 MHz and it is the metric
+   that decides whether goal 1 is met.
+
+**The corollary, learned the hard way on #40:** improving TNS and endpoint count does **not**
+substitute for WNS. #40 closed 24 endpoints and took TNS down 38% while moving WNS 0.182 ns the wrong
+way. That trade was accepted deliberately, once, because it left one block holding everything and no
+second family to sequence against. **Do not land the same trade quietly.** If a change improves TNS
+or endpoints while WNS goes backwards, say so in the row's note, in the ticket, and here — and make
+the case for it explicitly rather than reporting the favourable half.
+
+Both figures come from `sim/timing_history.csv`, produced by `python sim/harness.py pnr`. The flow is
+deterministic (see the variance section below), so these comparisons are exact and there is no error
+bar to hide a regression in.
+
 ## Where the campaign stands (2026-08-01)
 
 **Start here.** Two prefactor tickets are done and they changed the plan.
