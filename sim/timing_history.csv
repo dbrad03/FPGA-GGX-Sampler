@@ -19,3 +19,5 @@ c51569c,False,2026-08-02T02:31:13Z,-0.173,-4.298,65,79,9422,4.0,1324,give both R
 bc779a6,True,2026-08-02T04:01:33Z,-0.159,-2.487,36,79,9423,4.0,1324,#32: oct32 fold gets its own cycle; sign+bias collapse to one add/sub
 b994b8b,False,2026-08-02T04:06:54Z,-0.159,-2.487,36,79,9423,4.0,1324,#32 clean-tree row: oct32 fold gets its own cycle. Third run of this HDL; all three identical.
 7c63be7,False,2026-08-02T04:58:01Z,-0.341,-1.53,12,79,9452,4.0,1324,"#40: operand registers for the four DSP ports with no register in front of the array (A0P, B1P, C0P)"
+2cc0895,True,2026-08-02T07:09:24Z,-1.663,-88.357,350,79,9467,4.0,1324,#36 option B: t1a_x negate moved into the DSP post-adder; T1B is a rounding add only on both lanes
+2cc0895,True,2026-08-02T07:20:56Z,-0.158,-0.79,17,79,9471,4.0,1324,#36 option A: stage 4AN gives the T1B negate its own cycle; the rounding add runs from a register on both lanes

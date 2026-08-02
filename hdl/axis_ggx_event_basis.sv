@@ -130,6 +130,17 @@ module axis_ggx_event_basis #
 		end
 	endfunction
 
+	// #36, MEASURED AND REJECTED: writing the t1a_x multiply above negated
+	// (`-48'(a_18 * b_25)` before the <<<22, so the negate is only 42 bits) does
+	// NOT put the negate on the DSP48E1 post-adder. Vivado builds it in fabric
+	// instead, and the cost is not the 11 CARRY4 -- it is that a combinational
+	// negate between the multiply array and t1a_x takes t1a_x's PREG absorption
+	// away. The DSP then reports Prop_dsp48e1_CLK_P = 4.009 ns (AREG/BREG -> the
+	// whole 18x25 array -> P, unregistered) and the negate lands on top of it:
+	//   u_basis/mul_pre_neg_.../CLK -> u_basis/t1a_x_reg[63]/D
+	//   -1.663 (WNS), 6.688 ns, 90.3% logic, 350 failing endpoints design-wide
+	// against -0.341 / 12 before it. Do not re-derive; see stage 4AN below for
+	// the split that was taken instead.
 	function automatic logic signed [63:0] mul_q131_q725_to_q856(
 		input logic signed [31:0] q131,
 		input logic 			 [31:0] q725
@@ -565,9 +576,25 @@ module axis_ggx_event_basis #
 	end
 
 	/// STAGE 4: FORM T1
-	logic s4a_valid, s4b_valid, s4c_valid;
-	logic use_inv_sqrt_40, use_inv_sqrt_41, use_inv_sqrt_42;
+	logic s4a_valid, s4an_valid, s4b_valid, s4c_valid;
+	logic use_inv_sqrt_40, use_inv_sqrt_40n, use_inv_sqrt_41, use_inv_sqrt_42;
 	logic signed [63:0] t1a_x, t1a_y;
+	// STAGE 4AN (issue #36): the negate gets its own cycle.
+	//
+	// T1B used to be `round_shift_right_signed(-t1a_x, 23)` -- a 64-bit negate
+	// chained into a 64-bit rounding increment, two carry chains out of the DSP's
+	// PREG in one cycle. Routed at `7c63be7` that was 12 CARRY4 / 13 logic levels
+	// at 64.6% logic, the design's WNS holder at -0.341, and 10 of the 12 failing
+	// endpoints in the whole design were `t1b_x_shift_reg[*]`. The y lane runs the
+	// same function without the negate and had ZERO failing endpoints, which is
+	// as direct as this evidence gets.
+	//
+	// 4AN negates; 4B rounds from a register. Same trade as stage 4D (#17) one
+	// stage later. u_basis is per-burst and joined to its neighbours by AXI-Stream
+	// handshake, so the extra cycle costs no per-sample throughput and there is no
+	// latency function in ggx_latency_pkg to update -- but Vh_4* and
+	// use_inv_sqrt_4* are carried stage by stage, so both extend by one here.
+	logic signed [63:0] t1an_x, t1an_y;
 	logic signed [63:0] t1b_x_shift, t1b_y_shift;
 	logic signed [31:0] t1c_x, t1c_y;
 	// Pre-rounded, pre-narrowed operands for the stage-5a DSP multiplies, computed
@@ -578,7 +605,7 @@ module axis_ggx_event_basis #
 	// that away and leave the port with nothing -- worse than baseline.
 	logic signed [24:0] t1c_x_r25, t1c_y_r25;
 	logic signed [17:0] vh42_z_r18, vh42_x_r18, vh42_y_r18;
-	logic [95:0] Vh_40, Vh_41, Vh_42;
+	logic [95:0] Vh_40, Vh_40n, Vh_41, Vh_42;
 	// STAGE 4D (issue #17): splits satq131 from rnd_s25. Both used to run in 4c
 	// on the same cycle -- a 64-bit saturating compare feeding a 25-bit rounding
 	// increment, then straight into the DSP A port (Vivado absorbs t1c_*_r25 as
@@ -609,12 +636,16 @@ module axis_ggx_event_basis #
 	always_ff @(posedge s00_axis_aclk) begin
 		if (s00_axis_aresetn==0) begin
 			s4a_valid <= 1'b0;
+			s4an_valid <= 1'b0;
 			s4b_valid <= 1'b0;
 			s4c_valid <= 1'b0;
 			use_inv_sqrt_40 <= 1'b0;
+			use_inv_sqrt_40n <= 1'b0;
 			use_inv_sqrt_41 <= 1'b0;
 			use_inv_sqrt_42 <= 1'b0;
 			t1a_x <= '0; t1a_y <= '0;
+			t1an_x <= '0; t1an_y <= '0;
+			Vh_40n <= '0;
 			t1b_x_shift <= '0; t1b_y_shift <= '0;
 			t1c_x <= '0; t1c_y <= '0;
 			t1c_x_r25 <= '0; t1c_y_r25 <= '0;
@@ -631,18 +662,33 @@ module axis_ggx_event_basis #
 				use_inv_sqrt_40 <= use_inv_sqrt_3p;
 				Vh_40 <= Vh_3p;
 				if (use_inv_sqrt_3p) begin
+					// Plain product: t1a_x/t1a_y ARE the DSPs' PREG. Nothing may sit
+					// between the multiply array and these registers (#36).
 					t1a_x <= mul_pre_q131_q725_to_q856(vhy_p18, invlen_p25);
 					t1a_y <= mul_pre_q131_q725_to_q856(vhx_p18, invlen_p25);
 				end
 			end
 
-			s4b_valid <= s4a_valid;
+			// STAGE 4AN: the negate, alone, straight off the DSPs' PREG. The y
+			// lane is carried through unchanged so both lanes stay in step.
+			s4an_valid <= s4a_valid;
 			if (s4a_valid) begin
-				use_inv_sqrt_41 <= use_inv_sqrt_40;
-				Vh_41 <= Vh_40;
+				use_inv_sqrt_40n <= use_inv_sqrt_40;
+				Vh_40n <= Vh_40;
 				if (use_inv_sqrt_40) begin
-					t1b_x_shift <= round_shift_right_signed(-t1a_x,23);
-					t1b_y_shift <= round_shift_right_signed(t1a_y,23);
+					t1an_x <= -t1a_x;
+					t1an_y <=  t1a_y;
+				end
+			end
+
+			s4b_valid <= s4an_valid;
+			if (s4an_valid) begin
+				use_inv_sqrt_41 <= use_inv_sqrt_40n;
+				Vh_41 <= Vh_40n;
+				if (use_inv_sqrt_40n) begin
+					// The rounding add ONLY -- one carry chain, from a register.
+					t1b_x_shift <= round_shift_right_signed(t1an_x,23);
+					t1b_y_shift <= round_shift_right_signed(t1an_y,23);
 				end
 			end
 
