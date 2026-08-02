@@ -21,8 +21,10 @@ DSP-reduction / timing-closure decisions on this branch — the part that doesn'
 - **#22 (T16) — the path-shape survey.** `docs/surveys/t16-path-shapes.md`. It re-derived the campaign
   order, and three tickets were rewritten because their premises were wrong.
 
-Current measurement, `e27421f`: **WNS −0.301, TNS −5.789, 94 failing endpoints, 79 DSP, 9126 LUT,
-4.5 BRAM, 1324 CARRY4.**
+Current measurement, `9fceeb1`: **WNS −0.435, TNS −7.556, 64 failing endpoints, 79 DSP, 9371 LUT,
+4.5 BRAM, 1324 CARRY4.** (`e27421f` was −0.301 / −5.789 / 94.)
+
+**Read the next section before reading any slack number in this file as a property of the RTL.**
 
 Campaign so far, from `394ea9f` (−1.330 / −406.686 / 1852): **TNS −99%, endpoints −95%, WNS 1.029
 better.** Four tickets did that — #31 (the ready chain), #33 (oct32's clock enable), #24 (the
@@ -32,6 +34,43 @@ a-section capture Vivado had swallowed into a DSP) and #25 (norm3's shift/satura
 the campaign was planned in, and the ticket list has been re-derived against it — see "The ticket list
 was re-derived" below. #26 (the checkpoint) has been rewritten too: the premise it was drafted on,
 that structural changes here move WNS the wrong way, is contradicted by the last three fixes.
+
+## The design is placement-bound at this slack range (2026-08-02, #34)
+
+**The single most important thing on this page.** #34 landed in two P&R runs, and between them they
+showed that at ±0.5 ns this design's per-endpoint slack is set by where the placer put a cone, not by
+what the cone contains.
+
+| | `e27421f` | `fa7ce38` (#34 full) | `9fceeb1` (#34 trimmed) |
+|---|---|---|---|
+| WNS | −0.301 | −0.474 | −0.435 |
+| TNS | −5.789 | −25.979 | −7.556 |
+| endpoints | 94 | 178 | **64** |
+
+Only `u_basis` changed in either run. `u_reproject_normalize`, `u_projected_area` and `u_sampler` were
+**identical cell for cell** across all three (13346/2026/2362 FF, 5422/1005/1301 LUT, verified with
+`get_cells -hier`). They still moved:
+
+- `u_projected_area/meta0_u2_reg/CLKARDCLK → u_trig/s1_addr_reg_*/ADDRARDADDR` (the WNS holder, 1 logic
+  level, BRAM→BRAM): **−0.301 → −0.474 → −0.435**.
+- `u_skid_proj/rd_ptr_reg → u_reproject_normalize/a0_t*_r25` (#36's cone, 11 levels):
+  **−0.215 → −0.443 → −0.366**.
+- `u_sampler/hash1/cmul_pp7 → cmul_pp8` (not failing at all at `e27421f`): **→ −0.368 → passing**.
+
+Device utilization is ~20% LUT / ~21% FF, so this is not congestion. It is an OOC run with no
+floorplan: the placer is free, and a few hundred flops in one block redraw the whole map.
+
+**What this costs the campaign.** #35, #36, #37 and #32 are all "add or move a register" tickets aimed
+at cones whose measured slack swings further run-to-run than the fix is worth. A ±0.15 ns swing on an
+unchanged netlist is larger than #32's entire premise (−0.034) and #37's (−0.029). **Do not read a
+single P&R row as evidence for or against those tickets.** Either Pblock the four blocks so
+measurements reproduce, or judge fixes structurally (`get_property` on the cell, as #34 did) and treat
+the slack row as a trend, not a result.
+
+This also reframes the campaign's history. #24 moved 875 → 580 endpoints and #25 moved 580 → 94, both
+on one-line changes; some of both was real and some of both was this. Nobody measured the variance at
+the time, and it has still never been measured — **one re-run of an unchanged netlist would size it,
+and is the cheapest useful P&R this project can spend 12 minutes on.**
 
 The three findings that matter:
 
@@ -60,7 +99,7 @@ how 56 of 94 endpoints ended up "unbucketed" and how three tickets kept looking 
 
 | family | eps | worst | ticket |
 |---|---|---|---|
-| **DSP with no pipeline register** — operand port (53) or product (8) | **61 (65%)** | −0.158 | **#34** (T28) |
+| ~~**DSP with no pipeline register** — operand port (53) or product (8)~~ | ~~**61 (65%)**~~ | ~~−0.158~~ | ~~**#34**~~ **DONE (Per-burst 40); Per-sample 21 not attempted, see below** |
 | **A RAM read sharing a cycle with arithmetic** | **20 (21%)** | **−0.301 (WNS)** | **#35** (T29) |
 | `u_basis` Per-burst: t1b's 12-CARRY4 cycle (5) + an absorbed operand register (3) | 8 (9%) | −0.197 | **#36** (T30) |
 | `oct32` divider → output register, 6 CARRY4 | 3 (3%) | −0.034 | **#32** (T26) |
@@ -107,7 +146,7 @@ What that re-derivation did to the board:
   −0.029 and `scram0`/`scram1`/`hash1` have none at all — but 48 of 79 DSPs on constant multiplies is
   still the binding constraint for four Lanes.
 
-Order: **~~#31~~ → ~~#33~~ → ~~#24~~ → ~~#25~~ → #26 (checkpoint) → #34 → #35 → #36 → #32 → #37.**
+Order: **~~#31~~ → ~~#33~~ → ~~#24~~ → ~~#25~~ → #26 (checkpoint) → ~~#34~~ → #35 → #36 → #32 → #37.**
 (#24 was taken before #25; it was never blocked on it.)
 
 **#34 before #35 is a deliberate inversion.** #35 owns WNS and #34 owns bulk, and the usual argument
@@ -217,6 +256,51 @@ the `44cb724` enable bug.
 **The rigid variant generalises.** `axis_fixed_sqrt` has the identical `pipe_en` idiom, and the
 614-fanout enables left inside `projected_area` after #31 are its. Nothing has measured whether that
 is worth doing.
+
+## #34 is DONE (2026-08-02, `9fceeb1`) — the endpoints closed, the slack did not follow
+
+Four register stages, each an **extra** operand register for a DSP48E1 to absorb, never a relocated
+one: `00p` and `s3p` in norm3, `0P` and `3P` in event_basis. The existing captures hold their flops
+under `(* keep = "true" *)`.
+
+**It did structurally exactly what the ticket predicted.** Every targeted DSP went `AREG=0 BREG=0` →
+**`AREG=1 BREG=1`** post-route, with the fabric capture intact (18/25 flops each — this is not #24's
+relocation). `u_basis` went **48 → 7** failing endpoints; all 40 of #34's are gone, and so is the
+−0.197 CARRY4 chain that #36 owns.
+
+**Design-wide it is 1 for 2 on the ticket's own metrics**: endpoints 94 → **64** (−32%), but TNS
+−5.789 → −7.556 and WNS −0.301 → −0.435. The ticket said to read endpoint count and TNS and expected
+WNS to move little. See the placement section at the top of this file for why the other two moved:
+**the blocks that lost the slack did not change by a single cell.**
+
+### Two stages were built, measured, and deliberately removed
+
+`4A2` (a second product register, for Form 2's missing `MREG` on
+`mul_pre_q131_q725_to_q8560_return0`) and `4E` (an operand register for the t2a `A` ports) both
+**worked** — 4A2 bought the DSP a `PREG`, 4E took t2a to `AREG=1`. They cost **~490 flops to close 3
+endpoints worth −0.004, −0.004 and −0.009.** With them in (`fa7ce38`), `u_basis` grew +388 FF / +320
+LUT and the design measured **−0.474 / −25.979 / 178**. Removing them recovered the per-sample blocks
+from 175 endpoints to 57.
+
+So Form 2 is **not** closed, and that is the ticket's "reported with a reason" branch: its 2 endpoints
+are −0.004, and the register that fixes them is not worth 225 flops in this block. #27's 4.009 ns
+"unsplittable DSP propagation" *is* splittable with `MREG`, as #34 argued — it is just not worth
+splitting at this price. The other Form 2 DSP (`u_projected_area`, 6 eps at −0.080) is Per-sample and
+was never in this half.
+
+**The trap that nearly went in with them.** Removing 4E meant also removing the `(* keep *)` from
+`t1c_*_r25` / `vh43_*`. With no 4E stage to absorb, *those* registers are what the t2a DSPs take as
+`BREG` — pinning them in fabric would have left the port with nothing at all, i.e. worse than
+baseline. A `keep` is only correct next to the extra stage it protects.
+
+### The Per-sample half was not attempted, and the measurement argues against it
+
+`u_reproject_normalize` (13 eps) and `u_projected_area` (8) are Per-sample: II=1 must hold, and
+`ggx_latency_pkg` plus every dependent sideband depth moves with the added cycle. The ticket said to
+land Per-burst first and let the measurement decide. It decided: the Per-burst half bought −30
+endpoints and gave back 0.134 ns of WNS, in a design where an unchanged cone moves ±0.15 ns anyway.
+Paying Skew risk for the same trade is not supportable on this evidence. **Split it into its own
+ticket if it is ever wanted; do not reopen it inside #34.**
 
 ## #24 is DONE (2026-08-01, `504f007`) — the register was there; synthesis had eaten it
 
