@@ -13,3 +13,4 @@ e27421f,False,2026-08-01T20:26:56Z,-0.301,-5.789,94,79,9126,4.5,1324,norm3 shift
 fa7ce38,False,2026-08-01T22:12:27Z,-0.474,-25.979,178,79,9439,4.5,1338,"DSP operand/product registers, u_basis per-burst half (#34)"
 9fceeb1,False,2026-08-02T01:55:14Z,-0.435,-7.556,64,79,9371,4.5,1324,"#34 trimmed: 0P/3P/00p/s3p only, 4A2+4E dropped"
 c51569c,False,2026-08-02T02:31:13Z,-0.173,-4.298,65,79,9422,4.0,1324,give both RAM reads their own cycle: s1_u2_uq032 keep + reproject A0I (#35)
+76847ce,False,2026-08-02T02:48:29Z,-0.235,-3.348,37,71,9101,4.0,1304,"axis_fifo_2deep storage in registers, not distributed RAM (#35 follow-up). UNVERIFIED: DSP 79->71, scram1 lost 8 DSPs and half its cells. Do not quote WNS/TNS from this row until the netlist is checked -- see docs/handoff.md"

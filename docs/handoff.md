@@ -21,8 +21,11 @@ DSP-reduction / timing-closure decisions on this branch — the part that doesn'
 - **#22 (T16) — the path-shape survey.** `docs/surveys/t16-path-shapes.md`. It re-derived the campaign
   order, and three tickets were rewritten because their premises were wrong.
 
-Current measurement, `c51569c`: **WNS −0.173, TNS −4.298, 65 failing endpoints, 79 DSP, 9422 LUT,
-4.0 BRAM, 1324 CARRY4.** (`9fceeb1` was −0.435 / −7.556 / 64.)
+Current TRUSTED measurement, `c51569c`: **WNS −0.173, TNS −4.298, 65 failing endpoints, 79 DSP,
+9422 LUT, 4.0 BRAM, 1324 CARRY4.** (`9fceeb1` was −0.435 / −7.556 / 64.)
+
+**HEAD is `76847ce`, which is one commit further on and is NOT trusted — the harness refused its DSP
+count. See "STOP" below before quoting anything newer than `c51569c`.**
 
 **Read the next section before reading any slack number in this file as a property of the RTL.**
 
@@ -258,6 +261,63 @@ the `44cb724` enable bug.
 614-fanout enables left inside `projected_area` after #31 are its. Nothing has measured whether that
 is worth doing.
 
+## STOP — `76847ce` (axis_fifo_2deep in registers) is LANDED AND UNVERIFIED (2026-08-02)
+
+**Read this before quoting any number newer than `c51569c`, and before building on `76847ce`.**
+
+`76847ce` sets `(* ram_style = "registers" *)` on `axis_fifo_2deep`'s two-entry storage — the #35
+follow-up described at the end of the next section. It measured **WNS −0.235, TNS −3.348, 37 failing
+endpoints, DSP 71, LUT 9101, BRAM 4.0, CARRY4 1304**, and **the T14 harness refused it**:
+
+```
+[harness] *** DSP count moved 79 -> 71 (-8) since c51569c. An unintended move here usually means
+          the build lost a source file or a $readmem ROM -- in which case its WNS is meaningless,
+          not good news.
+```
+
+**That guard is right to fire and the row must not be quoted as a result.** What is established:
+
+- **It is not the classic degenerate build.** `ggx_trig_rom.mem` is present and `[Synth 8-3876]`
+  confirms it was read; 0 critical warnings; BRAM unchanged at 4.0 (a missing ROM takes BRAM and DSP
+  down together, and it did not).
+- **The loss is localised and asymmetric.** All 8 DSPs are `u_sampler/scram1/cmul_pp{3,4,5,6}_return0__{0,1}`.
+  `scram1` went **907 → 417 cells, DSP 12 → 4, CARRY4 24 → 4, LUT3 59 → 0**. `scram0` is
+  essentially unchanged (1034 → 1018), and `hash0`, `hash1`, `sobol0`, `sobol1` are unchanged. The
+  two dimensions are structurally identical in RTL and `axis_nested_uniform_scramble` synthesizes
+  once, so this happens in `opt_design`, not synthesis.
+- **There is a mechanism, and it is half-proved.** `u2` — which is `scram1_out[31:0]` — reaches
+  exactly one consumer in the whole design: the trig ROM's **10-bit** address. Measured on the
+  *known-good* `c51569c` netlist, `s1_u2_uq032` holds **10 flops, bits [31:22] only**, with
+  `(* keep *)` applied — so `u2[21:0]` has no load anywhere and **that was already true before this
+  change**. `u1` is `scram0_out[31:0]` and feeds `sqrt_r`, which uses all 32 bits. That accounts for
+  why only `scram1` folded, and it makes the removal legitimate dead-logic elimination.
+- **What is NOT established:** why the FIFO's `ram_style` was the *trigger*. The dead bits are
+  downstream of `scram1`, the FIFO is upstream of it, and nothing in the mechanism above explains why
+  `opt_design` could only see the deadness once `u_join1` stopped being an opaque LUTRAM. Until that
+  gap is closed, "8 DSPs of dead logic finally got deleted" is a plausible story, not a finding.
+
+**RTL simulation cannot settle this and did not.** `harness.py baseline check` is bit-identical over
+480 Samples and the full cascade is green — but every one of those gates runs the RTL, not the
+netlist, so they are blind to exactly this class of divergence. This is the same trap as the
+`test_ggx_control` oracle: a green gate is not evidence about the netlist.
+
+**Next step is a decision, not more reading.** Either
+(a) **revert `76847ce`** and re-file it as its own ticket whose acceptance requires a post-synthesis
+    functional simulation (the only gate that can see this), or
+(b) keep it and close the gap first — check whether `scram1`'s surviving cones still cover
+    `u2[31:22]`, and whether a `c51569c` netlist shows the same folding when `opt_design` is given a
+    transparent `u_join1` by any other means.
+
+If it survives (b), it is a real win and not only a timing one: **8 DSPs is 10% of the design's 79**,
+and #19/#30's bin-pack is DSP-bound. `docs/handoff.md`'s DSP arithmetic and ADR-0001's "6 DSPs that
+#30's bin-pack needs" both change if 8 of them were dead all along.
+
+A separate finding falls out of this either way, and it is worth its own look: **the design computes a
+full 32-bit nested uniform scramble for dimension 1 and consumes 10 bits of it.** `TRIG_ADDR_BITS=10`
+makes that correct by construction — phi is quantized to 1024 entries — but nobody wrote down that it
+makes two thirds of `scram1` dead, and the handoff has been calling all four sampler buckets "closed"
+on timing while one of them was largely not there.
+
 ## #35 is DONE (2026-08-02, `c51569c`) — the slack moved, the endpoint count did not
 
 Both RAM reads now have their own cycle. This is the ticket the campaign was told to judge on WNS,
@@ -354,6 +414,10 @@ the output a flop-fed 2:1 mux at **zero latency cost**, which is strictly better
 per site as #35 did — but it is one uniform change across every backpressure cut in the design, and it
 was deliberately kept out of #35 so this measurement stayed clean. That is the same call #24 made
 about #34. **It has no ticket.** Raise it before spending another Per-sample cycle on this family.
+
+**Update (same day): it was pulled anyway, as `76847ce`, and the harness refused the result. Read the
+"STOP" section at the top of this file before touching it.** The lever itself still looks right; what
+is unresolved is an 8-DSP drop in `u_sampler/scram1` that came with it.
 
 ## #34 is DONE (2026-08-02, `9fceeb1`) — the endpoints closed, the slack did not follow
 
@@ -718,6 +782,7 @@ which is what ADR-adjacent issue #3 predicted. It is still a regression and is r
 | #34 DSP operand registers, per-burst half (`fa7ce38`) | −0.474 | −26.0 | 178 |
 | #34 trimmed, 4A2 + 4E dropped (`9fceeb1`) | −0.435 | −7.6 | **64** |
 | #35 both RAM reads given their own cycle (`c51569c`) | **−0.173** | **−4.3** | 65 |
+| fifo_2deep in registers (`76847ce`) — **UNVERIFIED, DSP 79→71** | *−0.235* | *−3.3* | *37* |
 
 **ADR-0001's timing premise is NOT borne out, though the final picture is mixed
 rather than simply bad.** The ADR argued the per-sample normalize was "the
