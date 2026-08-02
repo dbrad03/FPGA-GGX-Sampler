@@ -21,11 +21,9 @@ DSP-reduction / timing-closure decisions on this branch — the part that doesn'
 - **#22 (T16) — the path-shape survey.** `docs/surveys/t16-path-shapes.md`. It re-derived the campaign
   order, and three tickets were rewritten because their premises were wrong.
 
-Current TRUSTED measurement, `c51569c`: **WNS −0.173, TNS −4.298, 65 failing endpoints, 79 DSP,
-9422 LUT, 4.0 BRAM, 1324 CARRY4.** (`9fceeb1` was −0.435 / −7.556 / 64.)
-
-**HEAD is `76847ce`, which is one commit further on and is NOT trusted — the harness refused its DSP
-count. See "STOP" below before quoting anything newer than `c51569c`.**
+Current measurement, `c51569c`: **WNS −0.173, TNS −4.298, 65 failing endpoints, 79 DSP, 9422 LUT,
+4.0 BRAM, 1324 CARRY4.** (`9fceeb1` was −0.435 / −7.556 / 64.) `76847ce` is one row further on in
+`sim/timing_history.csv` and was **reverted** — see "the fifo_2deep attempt" below.
 
 **Read the next section before reading any slack number in this file as a property of the RTL.**
 
@@ -261,11 +259,12 @@ the `44cb724` enable bug.
 614-fanout enables left inside `projected_area` after #31 are its. Nothing has measured whether that
 is worth doing.
 
-## STOP — `76847ce` (axis_fifo_2deep in registers) is LANDED AND UNVERIFIED (2026-08-02)
+## The fifo_2deep attempt: built, refused by the harness, REVERTED (2026-08-02, `76847ce`)
 
-**Read this before quoting any number newer than `c51569c`, and before building on `76847ce`.**
+**It is reverted. `axis_fifo_2deep` is unchanged on this branch.** The row stays in
+`sim/timing_history.csv` marked UNVERIFIED; do not quote its WNS. What it exposed became **#38**.
 
-`76847ce` sets `(* ram_style = "registers" *)` on `axis_fifo_2deep`'s two-entry storage — the #35
+`76847ce` set `(* ram_style = "registers" *)` on `axis_fifo_2deep`'s two-entry storage — the #35
 follow-up described at the end of the next section. It measured **WNS −0.235, TNS −3.348, 37 failing
 endpoints, DSP 71, LUT 9101, BRAM 4.0, CARRY4 1304**, and **the T14 harness refused it**:
 
@@ -301,22 +300,40 @@ endpoints, DSP 71, LUT 9101, BRAM 4.0, CARRY4 1304**, and **the T14 harness refu
 netlist, so they are blind to exactly this class of divergence. This is the same trap as the
 `test_ggx_control` oracle: a green gate is not evidence about the netlist.
 
-**Next step is a decision, not more reading.** Either
-(a) **revert `76847ce`** and re-file it as its own ticket whose acceptance requires a post-synthesis
-    functional simulation (the only gate that can see this), or
-(b) keep it and close the gap first — check whether `scram1`'s surviving cones still cover
-    `u2[31:22]`, and whether a `c51569c` netlist shows the same folding when `opt_design` is given a
-    transparent `u_join1` by any other means.
+**Decision taken (Dylan's, 2026-08-02): reverted.** An unexplained 8-DSP drop is not something to
+land underneath #32's measurement, and no gate this project owns can arbitrate it — every accuracy
+gate runs the RTL. If the lever is wanted back, its acceptance has to include a **post-synthesis
+functional simulation**, which is the only thing that can see this class of divergence. The lever
+itself still looks right and still costs no latency; it is the 8 DSPs that were unexplained.
 
-If it survives (b), it is a real win and not only a timing one: **8 DSPs is 10% of the design's 79**,
-and #19/#30's bin-pack is DSP-bound. `docs/handoff.md`'s DSP arithmetic and ADR-0001's "6 DSPs that
-#30's bin-pack needs" both change if 8 of them were dead all along.
+### What it exposed is real, pre-dates it, and is now #38
 
-A separate finding falls out of this either way, and it is worth its own look: **the design computes a
-full 32-bit nested uniform scramble for dimension 1 and consumes 10 bits of it.** `TRIG_ADDR_BITS=10`
-makes that correct by construction — phi is quantized to 1024 entries — but nobody wrote down that it
-makes two thirds of `scram1` dead, and the handoff has been calling all four sampler buckets "closed"
-on timing while one of them was largely not there.
+**`u2` is 32 bits and 10 of them reach anything.** The sampler's second dimension is consumed by
+exactly one thing — the trig LUT's **10-bit** address (`addr_comb = u2[31:22]`, `TRIG_ADDR_BITS=10`).
+Measured, not inferred: on the routed `c51569c` netlist `s1_u2_uq032` carries `(* keep *)` from #35
+and Vivado still built only **10 flops, `[22]`..`[31]`**. `keep` blocks absorption; it does not
+preserve bits with no load. `u1` is unaffected — it feeds `sqrt_r`, which uses all 32.
+
+So `scram1` computes a 32-bit nested uniform scramble and 22 bits are discarded, which is why only
+`scram1` folded and `scram0` did not. **The dead bits are present at `c51569c` and earlier; the FIFO
+change only made them visible to `opt_design`.**
+
+Three things follow, and the third is the one that matters:
+
+- **Area.** ~8 DSPs, **10% of the design's 79**. #19/#30's bin-pack is DSP-bound, and ADR-0001's
+  "6 DSPs that #30's bin-pack needs" is arithmetic that changes if 8 were dead all along.
+- **Bias.** `addr_comb` is a bit-slice, i.e. truncation, so mean phi error is **−π/1024 ≈ −3.07 mrad**
+  — a systematic rotation of the whole sample set, not a zero-mean error. This is the exact defect the
+  `rnd_s18`/`rnd_s25` helpers exist to fix everywhere else in this design, left un-rounded here.
+- **No gate can see either.** `test_ggx_control`'s `projected_ref` reproduces the same `>> 22`
+  truncation, so the Bias gate's `mean_signed ~1e-6` and Stream-integrity's `0 mismatches` say nothing
+  about whether 1024 azimuths is enough. **The reference models this quantization rather than checking
+  it** — the same shape as issue #5, where `control_ref_sequence` built its expectations from a DUT
+  tap. Add it to the list of things a green gate does not prove.
+
+Filed as **#38**, with the levers (narrow the contract; more address bits; or a small-angle correction
+`sin(a+d) ≈ sin(a) + d·cos(a)` that buys ~12 more bits of phi for about one DSP and no BRAM) and the
+note that it should be settled **before #30**.
 
 ## #35 is DONE (2026-08-02, `c51569c`) — the slack moved, the endpoint count did not
 
@@ -415,9 +432,9 @@ per site as #35 did — but it is one uniform change across every backpressure c
 was deliberately kept out of #35 so this measurement stayed clean. That is the same call #24 made
 about #34. **It has no ticket.** Raise it before spending another Per-sample cycle on this family.
 
-**Update (same day): it was pulled anyway, as `76847ce`, and the harness refused the result. Read the
-"STOP" section at the top of this file before touching it.** The lever itself still looks right; what
-is unresolved is an 8-DSP drop in `u_sampler/scram1` that came with it.
+**Update (same day): it was pulled as `76847ce`, the harness refused the result, and it was reverted.
+See "The fifo_2deep attempt" near the top of this file.** The lever itself still looks right; what is
+unresolved is an 8-DSP drop in `u_sampler/scram1` that came with it, now filed as #38.
 
 ## #34 is DONE (2026-08-02, `9fceeb1`) — the endpoints closed, the slack did not follow
 
