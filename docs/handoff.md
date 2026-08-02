@@ -64,6 +64,35 @@ the campaign was planned in, and the ticket list has been re-derived against it 
 was re-derived" below. #26 (the checkpoint) has been rewritten too: the premise it was drafted on,
 that structural changes here move WNS the wrong way, is contradicted by the last four fixes.
 
+## phys_opt is measured, at −0.105, and it does NOTHING (2026-08-02, `4255c2f`)
+
+This file said phys_opt is *"ineffective above −0.5 ns here"*. That premise was from a
+different regime, so it was re-tested at −0.105 on the routed checkpoint:
+`phys_opt_design -directive AggressiveExplore`, then `route_design -preserve`.
+
+| | before | after phys_opt | after re-route |
+|---|---|---|---|
+| WNS | −0.105 | −0.105 | **−0.105** |
+| TNS | −0.441 | | **−0.440** |
+| endpoints | 8 | | **8** |
+
+**Not a single path moved.** The same eight endpoints, in the same order. And the reason is
+worth more than the result:
+
+```
+u_basis/lensq_condition_reg_i_1_psdsp_14/C -> u_basis/z2_q241_reg/B[3]
+  -0.105,  LOGIC LEVELS: 0,  data path 1.310 ns (clock-to-Q 0.419 + route 0.891)
+  required time 2.178 ns  ->  Setup_dsp48e1_CLK_B[3] eats 3.711 ns
+```
+
+**74% of the 5 ns period is consumed inside the DSP**, on a path with no logic on it at all —
+a flop, a wire, and a setup arc. phys_opt's levers are replication, retiming, rewiring and
+LUT restructuring; a zero-logic-level path offers none of them, and the DSP site is a fixed
+column so the flop cannot get closer. There is nothing for it to do.
+
+Do not re-run phys_opt as a closure strategy. It is not that the violations are too big — it
+is that they are not made of anything phys_opt can move.
+
 ## #36 is DONE. The last carry chain is split, and the design has no logic-bound path left (2026-08-02, `1b29990`)
 
 | | `7c63be7` | `1b29990` | |
@@ -1293,7 +1322,8 @@ it is now wall #1.
   per-index sampler scoreboard — catches stream skew that `test_ggx_control` is blind to) →
   **`test_ggx_control`** (the accuracy+bias gate; see the caveat above — it is not end-to-end).
 - **Timing** = OOC full place+route only (`sim/phase0_enum.tcl` or `sim/impl_breakdown.tcl`, ~10 min,
-  **no phys_opt** — it's ineffective above −0.5 ns here). OOC *synth* timing is badly optimistic on
+  **no phys_opt** — measured useless at −0.105 as well as above −0.5 ns; see the phys_opt section
+  near the top for why, it is not a margin question). OOC *synth* timing is badly optimistic on
   this design — always trust post-route. Reports land in `sim/timing_summary_impl.rpt`,
   `viol_breakdown.rpt`, `phase0_logic_vs_route.rpt`. (These + checkpoints are gitignored; regenerate.)
   **Run `python sim/gen_roms.py` first** — see the ROM trap under "Timing re-baseline". All 8 Tcl
