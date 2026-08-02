@@ -88,6 +88,24 @@ with `ADREG` already present — not this defect, and nearly closed anyway.
 block, in one shape, and it is the one shape a register split converts directly into slack.** Whether
 that trade was worth taking is a judgement about sequencing; the numbers for it are all above.
 
+### The campaign board, after #40
+
+**#36 is the only live ticket, and it is the only failing shape in the design.** Rewritten against
+this netlist with the population above.
+
+| ticket | state |
+|---|---|
+| **#36** (T30) | **live** — the T1B cone, 10 of the 12 endpoints, holds WNS, plus the 2 `t2b_*` residuals |
+| #40 (T34) | complete as re-scoped — its four cells are done; the two shapes split out of it went to #36 (`u_basis`) and closed on their own (`cmul_pp8`) |
+| #39 (T33) | owns **zero** endpoints since #32; its structural argument survives, its timing premise does not |
+| #38 (T32) | a precision defect, not a timing one |
+| #26 (T20) | the checkpoint decision |
+
+The direct evidence for #36's split point is that stage 4b runs both lanes through the same rounding
+function and they differ by one thing — `t1b_x_shift` takes `-t1a_x`, `t1b_y_shift` takes `t1a_y`.
+**`t1b_y_shift` has zero failing endpoints and `t1b_x_shift` has ten.** The 64-bit negate in front of
+the 64-bit rounding add is the whole difference.
+
 ## #32 is DONE, and it took the RAM write-enable family with it (2026-08-02, `b994b8b`)
 
 **Three rows, one HDL, identical to the digit.** The change is `bc779a6`; `b994b8b` adds only CSV
