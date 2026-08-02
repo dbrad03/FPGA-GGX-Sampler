@@ -18,3 +18,4 @@ c51569c,False,2026-08-02T02:31:13Z,-0.173,-4.298,65,79,9422,4.0,1324,give both R
 7a657e4,True,2026-08-02T03:53:25Z,-0.159,-2.487,36,79,9423,4.0,1324,#32: oct32 fold/field-map register split
 bc779a6,True,2026-08-02T04:01:33Z,-0.159,-2.487,36,79,9423,4.0,1324,#32: oct32 fold gets its own cycle; sign+bias collapse to one add/sub
 b994b8b,False,2026-08-02T04:06:54Z,-0.159,-2.487,36,79,9423,4.0,1324,#32 clean-tree row: oct32 fold gets its own cycle. Third run of this HDL; all three identical.
+7c63be7,False,2026-08-02T04:58:01Z,-0.341,-1.53,12,79,9452,4.0,1324,"#40: operand registers for the four DSP ports with no register in front of the array (A0P, B1P, C0P)"

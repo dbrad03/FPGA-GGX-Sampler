@@ -1,13 +1,17 @@
 # DSP register census: which operand ports reach the multiply array unregistered.
 #
-# Written to re-derive #40; kept because the question recurs. Point it at any
-# routed checkpoint by editing the open_checkpoint line.
+# Written to re-derive #40; kept because the question recurs.
 #
-# Two questions, not one:
+#   vivado -mode batch -source sim/dsp_reg_census.tcl -tclargs <routed.dcp>
+#
+# Three questions, not one:
 #   1. Which failing endpoints are a DSP operand port, and which port?
 #   2. Is AREG=0 (or BREG=0) actually PREDICTIVE of failure? A census of the
 #      whole DSP population answers that; the failing list alone cannot.
-open_checkpoint /home/darchb/Projects/FPGA-GGX-Sampler/sim/harness_runs/20260802T040228Z-b994b8b/routed.dcp
+#   3. What is the SETUP arc into each failing port? That is the number the
+#      whole question turns on -- an unregistered port puts the multiply array
+#      inside its own setup requirement, and no fabric pipelining shortens it.
+open_checkpoint [lindex $argv 0]
 
 proc blockof {name} {
   set parts [split $name /]
@@ -69,8 +73,39 @@ close $fh
 foreach k [lsort [array names dsp_fail]] {
   lassign [split $k ,] cn port
   lassign $cfg($cn) a b cc ad d m pr ud
-  puts [format "R40 site block=%-22s cell=%-44s port=%s eps=%2d AREG=%s BREG=%s ADREG=%s MREG=%s PREG=%s DPORT=%s" \
-        [blockof $cn] $cn $port $dsp_fail($cn,$port) $a $b $ad $m $pr $ud]
+  # The setup increment into that port, read from the report text: it is the
+  # last negative Incr in the required-time block, on the Setup_dsp48e1 line.
+  set setup "?"
+  set pins [get_pins -quiet "$cn/$port\[*\]"]
+  if {[llength $pins] == 0} { set pins [get_pins -quiet "$cn/$port"] }
+  if {[llength $pins] > 0} {
+    set tp [lindex [get_timing_paths -quiet -setup -to $pins -max_paths 1 -nworst 1] 0]
+    if {$tp ne ""} {
+      set txt [report_timing -of_objects $tp -input_pins -return_string]
+      set hits [regexp -all -inline {Setup_dsp48e1_CLK_\S+\)\s*\n?\s*(-[\d.]+)} $txt]
+      if {[llength $hits] > 0} { set setup [lindex $hits end] }
+    }
+  }
+  puts [format "R40 site block=%-22s cell=%-44s port=%s eps=%2d setup=%-7s AREG=%s BREG=%s ADREG=%s MREG=%s PREG=%s DPORT=%s" \
+        [blockof $cn] $cn $port $dsp_fail($cn,$port) $setup $a $b $ad $m $pr $ud]
+}
+
+# ---------------------------------------------------------------------------
+# 3b. The four cells #40 targeted, reported whether or not they still fail.
+# A site that stopped failing drops out of the rollup above, which is exactly
+# when you most want to see its register configuration.
+# ---------------------------------------------------------------------------
+foreach {cell port} {
+  u_reproject_normalize/mul_pre_q131_q131_to_q262_return0        A
+  u_reproject_normalize/mul_pre_q131_q131_to_q262_return0__0     A
+  u_projected_area/c0_t1_sq_q240_reg                             A
+  u_projected_area/mul_q131_uq032_to_q131_return0                B
+} {
+  set c [get_cells -quiet $cell]
+  if {$c eq ""} { puts "R40 target MISSING $cell -- renamed by synthesis?"; continue }
+  puts [format "R40 target %-58s port=%s AREG=%s BREG=%s MREG=%s PREG=%s DPORT=%s" \
+        $cell $port [get_property AREG $c] [get_property BREG $c] \
+        [get_property MREG $c] [get_property PREG $c] [get_property USE_DPORT $c]]
 }
 
 # ---------------------------------------------------------------------------

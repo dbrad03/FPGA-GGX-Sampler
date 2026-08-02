@@ -21,23 +21,72 @@ DSP-reduction / timing-closure decisions on this branch — the part that doesn'
 - **#22 (T16) — the path-shape survey.** `docs/surveys/t16-path-shapes.md`. It re-derived the campaign
   order, and three tickets were rewritten because their premises were wrong.
 
-Current measurement, `b994b8b`: **WNS −0.159, TNS −2.487, 36 failing endpoints, 79 DSP, 9423 LUT,
-4.0 BRAM, 1324 CARRY4** — #32, see below. (`c51569c` was −0.173 / −4.298 / 65; `9fceeb1` −0.435 /
-−7.556 / 64.) `76847ce` is a row in `sim/timing_history.csv` that was **reverted** — see "the
+Current measurement, `7c63be7`: **WNS −0.341, TNS −1.530, 12 failing endpoints, 79 DSP, 9452 LUT,
+4.0 BRAM, 1324 CARRY4** — #40's four cells, and **note WNS went backwards while TNS and endpoints
+improved**; see the next section. (`b994b8b` was −0.159 / −2.487 / 36; `c51569c` −0.173 / −4.298 / 65;
+`9fceeb1` −0.435 / −7.556 / 64.) `76847ce` is a row in `sim/timing_history.csv` that was **reverted** — see "the
 fifo_2deep attempt" below.
 
 **Read the next section before reading any slack number in this file as a property of the RTL.**
 
-Campaign so far, from `394ea9f` (−1.330 / −406.686 / 1852): **TNS −99.4%, endpoints −98.1%, WNS 1.171
+Campaign so far, from `394ea9f` (−1.330 / −406.686 / 1852): **TNS −99.6%, endpoints −99.4%, WNS 0.989
 better.** (This line used to say "1.029 better" against −0.173, which does not follow from −1.330
-either; the arithmetic is now from the rows.) Five tickets did that — #31 (the ready chain), #33 (oct32's clock enable), #24 (the
-a-section capture Vivado had swallowed into a DSP), #25 (norm3's shift/saturate split) and #32
-(oct32's fold).
+either; the arithmetic is now from the rows. Note WNS is the one figure that went *backwards* in the
+last run — see #40 below.) Six tickets did that — #31 (the ready chain), #33 (oct32's clock enable), #24 (the
+a-section capture Vivado had swallowed into a DSP), #25 (norm3's shift/saturate split), #32
+(oct32's fold) and #40 (the four unregistered DSP operand ports).
 
-**The design is now within 0.159 ns of closing at 200 MHz.** That is a different regime from the one
+**The design is now within 0.341 ns of closing at 200 MHz, on 12 endpoints, 10 of which are one
+cone.** That is a different regime from the one
 the campaign was planned in, and the ticket list has been re-derived against it — see "The ticket list
 was re-derived" below. #26 (the checkpoint) has been rewritten too: the premise it was drafted on,
 that structural changes here move WNS the wrong way, is contradicted by the last four fixes.
+
+## #40's four cells are DONE. TNS and endpoints improved hard; WNS got WORSE (2026-08-02, `7c63be7`)
+
+**Read this one as two results, because it is two results.**
+
+| | `b994b8b` | `7c63be7` | |
+|---|---|---|---|
+| failing endpoints | 36 | **12** | −67% |
+| TNS | −2.487 | **−1.530** | −38% |
+| **WNS** | **−0.159** | **−0.341** | **0.182 ns WORSE** |
+| DSP / LUT / BRAM / CARRY4 | 79 / 9423 / 4.0 / 1324 | 79 / **9452** / 4.0 / 1324 | +29 LUT |
+
+**The fix did exactly what it was predicted to do.** Three operand stages — reproject `A0P`,
+projected_area `B1P` and `C0P`, all the same shape as the `B0P` stage already in reproject:
+
+- All four target cells went `AREG=0/BREG=0` → **`AREG=1 BREG=1`** post-route
+  (`sim/dsp_reg_census.tcl`, whose `target` lines report them whether or not they still fail).
+- **All 23 endpoints closed.** `u_reproject_normalize`, `u_projected_area` and `u_sampler` now hold
+  **zero** failing endpoints between them.
+- Cost: **+29 LUT** and three cycles of latency (one in reproject, two in projected_area). No
+  `ggx_latency_pkg` change was needed — every meta depth in both blocks is keyed on the sqrt or trig
+  latency, and all three stages sit outside those spans. Set that against #34's trap 1, ~490 flops
+  for 0.017 ns.
+
+**And the WNS regression is causal, not noise.** All 12 remaining endpoints are in `u_basis`, and 10
+of them are `t1b_x_shift_reg[*]` at 11–13 logic levels. That cone was **already failing at −0.090** at
+`b994b8b`; it is now **−0.341**. Adding stages in two other blocks moved it 0.251 ns, deterministically
+— exactly what the variance section says to expect and not to write off.
+
+### The new WNS holder is #36's cone, and #36 said this would happen
+
+`u_basis/mul_pre_q131_q725_to_q8560_return0/CLK → u_basis/t1b_x_shift_reg[63]/D`:
+
+**−0.341, 13 logic levels, 12 CARRY4, 64.6% logic, 5.319 ns data path.**
+
+That is the T1B stage this file already describes — *"a 64-bit negate chained into a rounding
+right-shift… twelve CARRY4 in one cycle… the most pipelineable path left"* — and #36 was closed with
+the explicit condition: *"The 12 CARRY4 are still in the RTL… **Reopen and re-derive if `u_basis`
+comes back.**"* It has come back, it holds WNS, and it owns 10 of the 12 remaining endpoints.
+
+The other 2 are `u_basis/t2b_y_r_reg/A` (−0.014) and `t2b_z_r_reg/D` (−0.034), both `USE_DPORT=1`
+with `ADREG` already present — not this defect, and nearly closed anyway.
+
+**So the design is 0.341 ns from 200 MHz rather than 0.159, and every failing path is now in one
+block, in one shape, and it is the one shape a register split converts directly into slack.** Whether
+that trade was worth taking is a judgement about sequencing; the numbers for it are all above.
 
 ## #32 is DONE, and it took the RAM write-enable family with it (2026-08-02, `b994b8b`)
 
