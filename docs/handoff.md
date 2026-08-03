@@ -246,6 +246,52 @@ option is splitting `first_mix_pipe[0]`/`[1]` into scalar signals**, which is a 
 `DATA_PATH_DEPTH` hand-enumeration to keep in step, not a one-liner. Note it cannot move design WNS
 while `axi_dma_0` holds it at −0.671.
 
+### THE DMA CLOSES ON A SECOND CLOCK DOMAIN — infra 150 MHz, datapath 200 MHz
+
+**This is the result that moves the campaign.** `axi_dma_0` needs ~5.67 ns and has 5.00. It is
+vendor IP: it cannot be pipelined, its realigner cannot be removed (see above), narrowing its BTT
+counter makes it worse, and `Performance_ExplorePostRoutePhysOpt` makes it worse. Giving the
+infrastructure its own slower clock is the only lever left, and it works:
+
+| build | design WNS | TNS | failing EPs | `axi_dma_0` | `ggx_0` | DSP |
+|---|---|---|---|---|---|---|
+| single domain, all 200 MHz | −0.671 | −20.161 | 185 | **−0.671** | −0.478 | 79 |
+| **infra 150 / datapath 200** | **−0.234** | **−1.185** | **40** | **+0.452** | **−0.234** | 79 |
+
+`ggx_0` still runs at a full 200 MHz — `clk_fpga_1` period 5.000 — so the goal is intact. The DMA
+gets 6.666 ns and closes with 0.452 ns to spare. TNS improves 17×, endpoints 185 → 40, DSP still 79.
+
+**Topology.** PS `FCLK_CLK0` = 150 (DMA, interconnects, AXI-Lite), `FCLK_CLK1` = 200 (`ggx_0`), a
+second `proc_sys_reset` for the 200 MHz domain, and two `axis_data_fifo` instances with
+`CONFIG.IS_ACLK_ASYNC {1}` carrying the streams across (8 bytes for the MM2S command stream, 4 for
+the S2MM Sample stream).
+
+**The CDC was verified, not assumed.** The only `clk_fpga_0` ↔ `clk_fpga_1` paths in the routed
+design are the XPM FIFO's gray-code pointer synchronisers (`gen_cdc_pntr.*_cdc_inst/
+dest_graysync_ff_reg`), and they pass at +3.541 to +5.371 ns. No datapath path crosses the boundary
+and nothing is being falsely relaxed, so the −0.234 is a real number.
+
+**Not shippable yet — bandwidth.** 32 bits × 150 MHz = **600 MB/s** against the sampler's
+**800 MB/s**. The design stays correct (AXIS backpressures; no corruption) but throughput-limited.
+The fix is the 2:1 packer: 64 bits × 150 MHz = 1200 MB/s. That is #43's option 2 RTL, needed for
+bandwidth rather than for the realigner removal #43 claimed it would buy.
+
+**What remains, all inside `ggx_0`:**
+
+| family | eps | worst |
+|---|---|---|
+| `u_basis` | 5 | **−0.234** (WNS) |
+| `u_projected_area` | 26 | −0.041 |
+| `basis_t2_reg_reg[*]` | 9 | −0.021 |
+| `u_reproject_normalize` | 1 | −0.057 |
+
+The WNS path is `u_basis/t1c_x_reg[19]/C → t1c_x_r25_reg[21]/D`, **10 levels
+(CARRY4=6 LUT4=2 LUT5=1 LUT6=1)**, logic 2.515 / route 2.607. It is `rnd_s25`: three LUT levels of
+saturation compare feed the 25-bit carry chain's `S[0]`, so compare and increment are serialised.
+See the `rnd_s25` note in `axis_ggx_event_basis.sv` — restructured to compute `t+1` and the
+condition in parallel and mux. **Bit-identical and bench-green, but its timing effect is NOT yet
+measured.**
+
 ### `c_sg_length_width` — narrowing the BTT counter makes it WORSE
 
 #43's option 1 argues the failing endpoint *is* the BTT comparator, so shrinking `c_sg_length_width`

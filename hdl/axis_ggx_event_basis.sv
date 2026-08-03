@@ -56,11 +56,22 @@ module axis_ggx_event_basis #
     end
   endfunction
 
+  // Written as an UNCONDITIONAL increment plus a mux, not a conditional
+  // increment. Identical boolean function, different depth: as
+  // `(a[6] && t != MAX) ? t + 1 : t` Vivado folds the saturation compare into
+  // the adder's S[0], serialising 3 LUT levels of compare AHEAD of the 25-bit
+  // carry chain -- measured at 10 levels (CARRY4=6 LUT4=2 LUT5=1 LUT6=1),
+  // 2.515 ns of logic, and it held ggx_0's WNS at -0.234. Computing t+1 and the
+  // condition in parallel and selecting between them puts the compare beside
+  // the carry chain instead of in front of it.
   function automatic logic signed [24:0] rnd_s25(input logic signed [31:0] a);
-    logic signed [24:0] t;
+    logic signed [24:0] t, t_plus1;
+    logic cond;
     begin
-      t = $signed(a[31:7]);
-      rnd_s25 = (a[6] && t != 25'sh0FFFFFF) ? t + 25'sh0000001 : t;
+      t       = $signed(a[31:7]);
+      t_plus1 = t + 25'sh0000001;
+      cond    = a[6] && (t != 25'sh0FFFFFF);
+      rnd_s25 = cond ? t_plus1 : t;
     end
   endfunction
 

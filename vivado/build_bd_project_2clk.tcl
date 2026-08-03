@@ -1,0 +1,198 @@
+# TWO CLOCK DOMAINS: infrastructure at 150 MHz, datapath at 200 MHz.
+#
+#   vivado -mode batch -source vivado/build_bd_project_2clk.tcl
+#   vivado -mode batch -source vivado/run_bd_impl.tcl   (retarget proj first)
+#
+# WHY THIS EXISTS
+# ---------------
+# axi_dma_0 needs ~5.67 ns and has 5.00 at 200 MHz. It is vendor IP: it cannot be
+# pipelined, its realigner cannot be removed (it is gated on indeterminate-BTT,
+# which Simple DMA mode forces -- NOT on stream/memory-map width), narrowing its
+# BTT counter measured WORSE (-0.671 -> -0.999 at c_sg_length_width 12), and
+# Performance_ExplorePostRoutePhysOpt measured worse still (-1.013). A slower
+# infrastructure clock is the only remaining lever, and it closes the DMA:
+#
+#   single domain @200 : WNS -0.671  TNS -20.161  185 eps  dma -0.671
+#   infra 150/dp 200   : WNS -0.234  TNS  -1.185   40 eps  dma +0.452
+#
+# ggx_0 still runs at a full 200 MHz (clk_fpga_1, period 5.000).
+#
+# CDC: the only clk_fpga_0 <-> clk_fpga_1 paths are the two axis_data_fifo
+# gray-code pointer synchronisers, passing at +3.541..+5.371 ns. Verified on the
+# routed checkpoint, not assumed.
+#
+# NOT SHIPPABLE AS-IS -- BANDWIDTH. 32b x 150 MHz = 600 MB/s against an 800 MB/s
+# Sample rate. Correct (AXIS backpressures) but throughput-limited. Needs the 2:1
+# packer in axis_ggx_control_dma_wrapper: 64b x 150 MHz = 1200 MB/s.
+#
+# See docs/handoff.md, "THE DMA CLOSES ON A SECOND CLOCK DOMAIN".
+#
+
+set origin [file normalize [file join [file dirname [info script]] ..]]
+set proj   $origin/vivado/ggx_bd_2clk
+
+create_project ggx_bd $proj -part xc7z020clg400-1 -force
+
+# --- RTL sources -------------------------------------------------------------
+# Same source set the harness uses. The DMA-facing wrapper that is the BD's view
+# of the design used to be appended here by hand, on top of the control's list;
+# it is a toplevel in sim/sources.py now (issue #41) so this script and
+# sim/test_ggx_control_dma_wrapper.py compile the same file set.
+# rtl_sources.tcl is generated from sim/sources.py.
+source $origin/sim/rtl_sources.tcl
+add_files -norecurse [concat $RTL_SOURCES(axis_ggx_control_dma_wrapper) \
+                             [list $origin/sim/ggx_trig_rom.mem]]
+
+# axis_pre_ggx_sampler keeps its .v extension but imports ggx_latency_pkg, which
+# is SystemVerilog. Vivado infers Verilog-2001 from the extension and would
+# reject the package scope resolution. (Same workaround as
+# vivado/build_floorplan_project.tcl.)
+set_property file_type SystemVerilog [get_files $origin/hdl/axis_pre_ggx_sampler.v]
+update_compile_order -fileset sources_1
+
+# --- Block design ------------------------------------------------------------
+create_bd_design design_1
+
+# Zynq PS. FCLK_CLK0 is the whole point of this script: 200, not the 100 the
+# previous build used.
+set ps [create_bd_cell -type ip -vlnv xilinx.com:ip:processing_system7 processing_system7_0]
+apply_bd_automation -rule xilinx.com:bd_rule:processing_system7 \
+  -config {make_external "FIXED_IO, DDR" apply_board_preset "1" Master "Disable" Slave "Disable"} \
+  $ps
+# HP1 as well as HP0: MM2S and S2MM get a slave port each. Sharing one port is
+# what made the automation build axi_mem_intercon's crossbar, and that crossbar
+# held 1008 failing endpoints at -1.718.
+set_property -dict [list \
+  CONFIG.PCW_FPGA0_PERIPHERAL_FREQMHZ {150} \
+  CONFIG.PCW_EN_CLK1_PORT {1} \
+  CONFIG.PCW_FPGA1_PERIPHERAL_FREQMHZ {200} \
+  CONFIG.PCW_USE_S_AXI_HP0 {1} \
+  CONFIG.PCW_USE_S_AXI_HP1 {1} \
+] $ps
+
+# AXI DMA in simple mode (NOT scatter-gather: SG adds a descriptor-fetch engine
+# and a second AXI master inside this same failing clock domain -- it answers a
+# software question, not a timing one).
+#
+# STREAM widths match axis_ggx_control_dma_wrapper: MM2S 64-bit (the 3-beat
+# command stream), S2MM 32-bit (one Oct32 word = one Sample, no padding).
+#
+# MEMORY-MAP widths are both 64, because that is what S_AXI_HP0/HP1 are. Stream
+# and memory-map width are independent -- the DMA only requires memory map >=
+# stream -- so it packs two 32-bit Sample beats into one 64-bit DDR beat itself.
+#
+# The earlier build ran a 128-bit S2MM stream AND memory map, carrying a 32-bit
+# payload. The axi4 automation therefore wrapped the crossbar in an upsizer
+# (64->128) and a downsizer (128->64 back out to HP), and the single worst path
+# in the whole design was inside that downsizer:
+#   auto_ds/.../length_counter_1_reg[1]/C -> I_S2MM_MMAP_SKID_BUF/sig_strb_reg_out_reg[15]/CE
+#   -2.083 ns
+# Do not raise these back to 128 to "get bandwidth". 32b x 200 MHz = 800 MB/s is
+# the actual Sample rate; the 64-bit memory map leaves 2x headroom, and HP is a
+# 64b port regardless, so the extra width was never reaching DDR.
+set dma [create_bd_cell -type ip -vlnv xilinx.com:ip:axi_dma axi_dma_0]
+set_property -dict [list \
+  CONFIG.c_include_sg {0} \
+  CONFIG.c_sg_include_stscntrl_strm {0} \
+  CONFIG.c_include_mm2s {1} \
+  CONFIG.c_include_s2mm {1} \
+  CONFIG.c_m_axi_mm2s_data_width {64} \
+  CONFIG.c_m_axis_mm2s_tdata_width {64} \
+  CONFIG.c_m_axi_s2mm_data_width {64} \
+  CONFIG.c_s_axis_s2mm_tdata_width {32} \
+  CONFIG.c_mm2s_burst_size {16} \
+  CONFIG.c_s2mm_burst_size {16} \
+] $dma
+
+# The design under test, as an RTL module. Its port names (aclk, aresetn,
+# s_axis_*, m_axis_*) follow the standard conventions, so IP Integrator infers
+# the AXI-Stream interfaces without an IP-XACT wrapper.
+set ggx [create_bd_cell -type module -reference axis_ggx_control_dma_wrapper ggx_0]
+
+# --- Connectivity ------------------------------------------------------------
+# Two clock domains: infrastructure at 150 (FCLK_CLK0), datapath at 200
+# (FCLK_CLK1). The DMA's realigner BTT path needs ~5.67 ns and cannot make 5.00;
+# 6.67 ns closes it. Streams cross through async AXIS FIFOs.
+set fcdc [create_bd_cell -type ip -vlnv xilinx.com:ip:axis_data_fifo axis_cmd_cdc]
+set_property -dict [list CONFIG.IS_ACLK_ASYNC {1} CONFIG.FIFO_DEPTH {32} \
+  CONFIG.TDATA_NUM_BYTES {8}] $fcdc
+set scdc [create_bd_cell -type ip -vlnv xilinx.com:ip:axis_data_fifo axis_smp_cdc]
+set_property -dict [list CONFIG.IS_ACLK_ASYNC {1} CONFIG.FIFO_DEPTH {32} \
+  CONFIG.TDATA_NUM_BYTES {4}] $scdc
+connect_bd_intf_net [get_bd_intf_pins $dma/M_AXIS_MM2S]  [get_bd_intf_pins $fcdc/S_AXIS]
+connect_bd_intf_net [get_bd_intf_pins $fcdc/M_AXIS]      [get_bd_intf_pins $ggx/S_AXIS]
+connect_bd_intf_net [get_bd_intf_pins $ggx/M_AXIS]       [get_bd_intf_pins $scdc/S_AXIS]
+connect_bd_intf_net [get_bd_intf_pins $scdc/M_AXIS]      [get_bd_intf_pins $dma/S_AXIS_S2MM]
+
+# PS <-> DMA: control (AXI-Lite), then ONE data master per HP port. MM2S -> HP0,
+# S2MM -> HP1. Pointing both at HP0 is what forced a 2x1 crossbar with arbitration;
+# one master per port leaves a plain 1x1 coupler on each path.
+apply_bd_automation -rule xilinx.com:bd_rule:axi4 \
+  -config [list Master "/processing_system7_0/M_AXI_GP0" Clk "Auto"] \
+  [get_bd_intf_pins $dma/S_AXI_LITE]
+apply_bd_automation -rule xilinx.com:bd_rule:axi4 \
+  -config [list Master "/axi_dma_0/M_AXI_MM2S" Slave "/processing_system7_0/S_AXI_HP0" \
+                ddr_seg "Auto" Clk "Auto"] \
+  [get_bd_intf_pins $ps/S_AXI_HP0]
+if {[llength [get_bd_intf_pins -quiet $ps/S_AXI_HP1]] == 0} {
+  error "S_AXI_HP1 not present -- PCW_USE_S_AXI_HP1 did not take"
+}
+apply_bd_automation -rule xilinx.com:bd_rule:axi4 \
+  -config [list Master "/axi_dma_0/M_AXI_S2MM" Slave "/processing_system7_0/S_AXI_HP1" \
+                ddr_seg "Auto" Clk "Auto"] \
+  [get_bd_intf_pins $ps/S_AXI_HP1]
+
+# The datapath's own clock/reset. Automation above created the clock and the
+# proc_sys_reset; hook the module to the same pair.
+# Datapath reset for the 200 MHz domain.
+set rst2 [create_bd_cell -type ip -vlnv xilinx.com:ip:proc_sys_reset rst_dp_200M]
+connect_bd_net [get_bd_pins $rst2/slowest_sync_clk] [get_bd_pins $ps/FCLK_CLK1]
+connect_bd_net [get_bd_pins $rst2/ext_reset_in]     [get_bd_pins $ps/FCLK_RESET0_N]
+connect_bd_net [get_bd_pins $ggx/aclk]    [get_bd_pins $ps/FCLK_CLK1]
+connect_bd_net [get_bd_pins $fcdc/s_axis_aclk] [get_bd_pins $ps/FCLK_CLK0]
+connect_bd_net [get_bd_pins $scdc/m_axis_aclk] [get_bd_pins $ps/FCLK_CLK0]
+connect_bd_net [get_bd_pins $fcdc/m_axis_aclk] [get_bd_pins $ps/FCLK_CLK1]
+connect_bd_net [get_bd_pins $scdc/s_axis_aclk] [get_bd_pins $ps/FCLK_CLK1]
+connect_bd_net [get_bd_pins $scdc/s_axis_aresetn] [get_bd_pins $rst2/peripheral_aresetn]
+set rstn [get_bd_pins -quiet -of_objects [get_bd_cells -quiet -filter {VLNV =~ *proc_sys_reset* && NAME != "rst_dp_200M"}] \
+                      -filter {NAME =~ peripheral_aresetn}]
+if {[llength $rstn] == 0} {
+  error "no proc_sys_reset peripheral_aresetn found -- AXI automation did not create one"
+}
+connect_bd_net [get_bd_pins $ggx/aresetn] [get_bd_pins $rst2/peripheral_aresetn]
+connect_bd_net [get_bd_pins $fcdc/s_axis_aresetn] [lindex $rstn 0]
+
+assign_bd_address
+validate_bd_design
+
+# The width fix is only real if the automation stopped inserting converters. If
+# this fires, a memory-map width still disagrees with the HP port it lands on.
+set dwc [get_bd_cells -quiet -hier -filter {VLNV =~ *axi_dwidth_converter*}]
+if {[llength $dwc] > 0} {
+  error "axi_dwidth_converter still present -- width fix did not take: $dwc"
+}
+puts "BD_DWIDTH_CONVERTERS 0"
+
+# Note: interconnect CONFIG.STRATEGY is deliberately left at its default (0,
+# minimum area, no register slices). Raise it to 2 (maximum performance) only if
+# a measured run still shows an interconnect path worse than ggx_0's -- register
+# slices cost LUT/FF and should not be spent on a guess.
+
+save_bd_design
+
+# --- Top-level wrapper -------------------------------------------------------
+set bd_file [get_files design_1.bd]
+make_wrapper -files $bd_file -top
+add_files -norecurse $proj/ggx_bd.gen/sources_1/bd/design_1/hdl/design_1_wrapper.v
+set_property top design_1_wrapper [current_fileset]
+
+# Floorplan constraints. Starts empty; Pblocks drawn in the GUI save here, which
+# is what makes a floorplan experiment survive a project rebuild. Not ggx_clk.xdc
+# -- that one belongs to the OOC project and would fight the PS7's generated
+# clock. See vivado/FLOORPLAN_GUIDE.md.
+add_files -fileset constrs_1 -norecurse $origin/vivado/ggx_bd_pblocks.xdc
+update_compile_order -fileset sources_1
+
+puts "BD_ACHIEVED_FCLK0_MHZ [get_property CONFIG.PCW_FPGA0_PERIPHERAL_FREQMHZ $ps]"
+puts "BD_ACHIEVED_FCLK1_MHZ [get_property CONFIG.PCW_FPGA1_PERIPHERAL_FREQMHZ $ps]"
+puts "BD_PROJECT_CREATED $proj/ggx_bd.xpr"
