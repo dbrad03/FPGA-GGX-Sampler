@@ -213,6 +213,118 @@ OOC harness and its rows have to stay comparable. In-context results live here.
 defines the PS-facing Command and Sample beat contract and nothing checks it, which is why a stale
 width survived an entire ADR. Ticket **#41**.
 
+## ROUTE B CLOSES TOO — +0.035 on `Performance_NetDelay_high`, and it decides A-vs-B (2026-08-04, #45)
+
+**Both DMA routes now close at 200 MHz. Timing no longer discriminates between them, so the decision
+falls to shippability — and that picks route B.**
+
+Route B had only ever been run on the default strategy. That was the one measurement standing against
+it, and it was produced by a flow that also failed to close route A. Re-run with the strategy that
+closed route A, no edits of any kind:
+
+```
+vivado -mode batch -source vivado/build_bd_project_2clk.tcl
+vivado -mode batch -source vivado/run_bd_impl.tcl -tclargs ggx_bd_2clk Performance_NetDelay_high
+```
+
+| route B build | design WNS | TNS | failing eps | `axi_dma_0` | `ggx_0` | DSP |
+|---|---|---|---|---|---|---|
+| default strategy | −0.234 | −1.185 | 40 | +0.452 | −0.234 | 79 |
+| **`Performance_NetDelay_high`** | **+0.035** | **0.000** | **0** | **+0.582** | **+0.035** | **79** |
+
+**Strategy alone bought 0.269 ns.** No RTL, no BD parameter, no constraint changed between those two
+rows. This is the third time strategy has out-performed RTL surgery on this design (see the two
+failed `ggx_0` attempts above) — sweep it *before* editing RTL, not after.
+
+**The number is real, not a relaxed constraint.** `clk_fpga_0` 6.666 ns / 150.015 MHz, `clk_fpga_1`
+5.000 ns / 200.000 MHz. `check_timing` reports **0 unconstrained internal endpoints**, 0 no_clock,
+0 multiple_clock. The only `clk_fpga_0` ↔ `clk_fpga_1` paths are still the 20 gray-code pointer
+synchroniser endpoints (10 each way), passing at **+3.365** and **+5.330**. Hold is clean too:
+WHS +0.050, THS 0.000, 0 failing. `ggx_0` runs at a full 200 MHz.
+
+**The old WNS holder is gone.** The default-strategy worst path was `u_basis/t1c_x_reg[19]/C →
+t1c_x_r25_reg[21]/D`, 10 logic levels of `rnd_s25` — the one two rounds of RTL surgery failed to fix.
+At +0.035 the worst path is `u_axis_ggx_control/FSM_onehot_state_reg[3]/C →
+u_basis/Vh_52_reg[1]/CE`: **1 logic level, logic 0.606, datapath 4.300** — so 3.694 ns of it is
+route, a clock-enable fanout from the control FSM. Placement-bound, as everything at this slack range
+has been. With zero failing endpoints there is no family table to write.
+
+### Bandwidth budget — one Lane, end to end
+
+This is the part that decides the ticket, and it is why route B needs #46.
+
+**Source:** 1 Lane, 1 Sample/clock @ 200 MHz, 4 B/Sample (Oct32, ADR-0001) = 200 MSample/s =
+**800 MB/s**.
+
+| # | stage | width × clock | capacity | note |
+|---|---|---|---|---|
+| 0 | `ggx_0` M_AXIS | 32 b × 200 MHz | 800 MB/s | matches source; no padding |
+| 1 | `axis_smp_cdc` write side | 32 b × 200 MHz | 800 MB/s | `TDATA_NUM_BYTES 4`, `FIFO_DEPTH 32` |
+| 2 | `axis_smp_cdc` read side | 32 b × 150 MHz | **600 MB/s** | ← **binding constraint** |
+| 3 | DMA S2MM stream port | 32 b × 150 MHz | **600 MB/s** | `c_s_axis_s2mm_tdata_width 32` |
+| 4 | DMA S2MM memory map | 64 b × 150 MHz | 1200 MB/s | `c_m_axi_s2mm_data_width 64`; realigner packs 2:1 here |
+| 5 | `S_AXI_HP1` | 64 b × 150 MHz | 1200 MB/s | S2MM has HP1 to itself; MM2S is on HP0 |
+| 6 | DDR3 | — | ~4.26 GB/s | shared with the BVH engine (`docs/roadmap.md:66`) |
+
+**Stages 2–3 throttle the pipeline to 600 MB/s = 150 MSample/s.** The design stays *correct* — AXIS
+backpressures, nothing is dropped or corrupted — but **route B's 200 MHz datapath delivers 150 MHz of
+useful throughput**. `FIFO_DEPTH 32` buys 128 B of elasticity; it fills at the 200 MB/s deficit in
+~640 ns (~128 Samples), after which backpressure is continuous.
+
+With #46's 2:1 packer, stages 2–3 become 64 b × 150 MHz = **1200 MB/s = 300 MSample/s**, the binding
+constraint moves to the HP1 port at the same 1200 MB/s, and the sampler runs unthrottled with **1.5×
+headroom**. **Route B is not shippable without the packer.**
+
+Three things recorded so they are not re-derived:
+
+- **MM2S command traffic is negligible and does not contend.** 3 beats × 8 B = 24 B per Command
+  (`hdl/axis_ggx_control.sv:29-33`), and it is on HP0, a different slave port from S2MM. At
+  `burst_len` 4095 that is 24 B in against 16,380 B out — 0.15%.
+- **The packer does not relax #44.** `c_sg_length_width` is at its default 14 → 16,383 bytes →
+  **4,095 Samples** per transfer, packed or not. Bytes are bytes.
+- **Per-transfer turnaround is unmeasured.** Simple DMA means software re-arms per transfer, and
+  interrupt latency between transfers is dead time on the stream. Nothing in this repo quantifies it.
+  Treat it as unknown rather than free. **Route A shares this cost**, so it does not discriminate.
+
+### A vs B, decided
+
+| | route A (realigner-free, 1 × 200) | route B (stock DMA, 150 + 200) |
+|---|---|---|
+| design WNS measured | +0.063 (`Performance_NetDelay_high`) | **+0.035** (`Performance_NetDelay_high`) |
+| failing endpoints | 0 | **0** |
+| DSP | 79 | 79 |
+| DMA | `axi_datamover` direct + command FSM, or micro-DMA's one-burst cap | **stock `axi_dma`, untouched** |
+| driver | rewrite | **stock `dmaengine`** |
+| new RTL | command-generator FSM | **none** |
+| clocking | one domain | two + 2 async FIFOs (CDC verified) |
+| sink @ 32 b | 800 MB/s — break-even, zero headroom | 600 MB/s — throttles the sampler |
+| sink @ 64 b + packer (#46) | 1600 MB/s (2×) | 1200 MB/s (**1.5×**) |
+
+**Recommendation: route B, conditional on #46 landing.**
+
+The reasoning, written down because it keeps being re-derived:
+
+1. **Timing stopped being the discriminator.** 0.028 ns apart, both positive, both zero failing
+   endpoints, both 79 DSP. A 0.028 ns gap is not an argument for anything — it is smaller than the
+   0.033 ns a *pure signal rename* moved this design by (see the #36 section). Route A's timing lead
+   is noise at this range.
+2. **Route A's +0.063 does not transfer to a shippable route A.** It was measured on `c_micro_dma 1`,
+   which caps a transfer at a single burst. That build's own header says it is not shippable. The
+   real route A instantiates `axi_datamover` directly behind a hand-written command-generator FSM —
+   **RTL that does not exist and has never been timed.** Comparing route B's shippable +0.035 against
+   route A's unshippable +0.063 flatters route A.
+3. **Route B ships with a stock driver.** No `dmaengine` rewrite, no new RTL, no descriptors. That is
+   the entire case and it is decisive now that timing is level.
+4. **The price is 1200 vs 1600 MB/s post-packer.** Against an 800 MB/s source that is 1.5× headroom
+   versus 2×. Both clear the source; 1.5× is enough for one Lane. **This is the one number that could
+   overturn the decision** — if the 5-Lane goal ever puts more than one Lane behind this DMA, or the
+   BVH engine's DDR contention eats the margin, re-open it. At one Lane it does not bind.
+
+**What is still missing, explicitly:** per-transfer software turnaround is unmeasured on both routes,
+and #46's packer is unbuilt, so route B's 1200 MB/s is a calculation rather than a measurement. The
+recommendation is a recommendation — route A's build script stays in tree and nothing has been
+deleted.
+
 ## In-context session, 2026-08-02 — one null result and the DMA priced
 
 ### `keep`/`dont_touch` on `first_mix_pipe` does nothing — measured twice
@@ -253,9 +365,13 @@ while `axi_dma_0` holds it at −0.671.
 | build | WNS | TNS | eps | `axi_dma_0` | `ggx_0` |
 |---|---|---|---|---|---|
 | stock config, one domain | −0.671 | −20.161 | 185 | −0.671 | −0.478 |
-| infra 150 / datapath 200 | −0.234 | −1.185 | 40 | +0.452 | −0.234 |
+| infra 150 / datapath 200, default strategy | −0.234 | −1.185 | 40 | +0.452 | −0.234 |
 | realigner-free, default strategy | −0.051 | −0.051 | 1 | +0.084 | −0.051 |
 | **realigner-free, `Performance_NetDelay_high`** | **+0.063** | **0.000** | **0** | **+0.414** | **+0.063** |
+| **infra 150 / datapath 200, `Performance_NetDelay_high`** | **+0.035** | **0.000** | **0** | **+0.582** | **+0.035** |
+
+That last row is #45's answer and it is why route B, not this build, is the recommendation — see
+"ROUTE B CLOSES TOO" above. This build stays as the proof of what the realigner costs.
 
 The DMA missed 200 MHz **only** because of its S2MM realigner — 100% of its failing endpoints were
 in `GEN_INCLUDE_REALIGNER/GEN_INCLUDE_SCATTER`. Delete that block and everything closes, no CDC and
@@ -298,6 +414,12 @@ The lesson is the standing one: **the delta belongs to the whole design, not the
 the wrong tool for it.
 
 ### THE DMA CLOSES ON A SECOND CLOCK DOMAIN — infra 150 MHz, datapath 200 MHz
+
+> **Superseded on the numbers (2026-08-04, #45).** Everything below is the *default-strategy* route B
+> run. `Performance_NetDelay_high` takes the same build to **+0.035 / 0 failing endpoints** and
+> retires the −0.234 `rnd_s25` path this section ends on. See "ROUTE B CLOSES TOO" above for the
+> current numbers, the bandwidth budget, and the A-vs-B recommendation. The topology, the CDC
+> verification and the bandwidth limitation below are all still accurate.
 
 **This is the result that moves the campaign.** `axi_dma_0` needs ~5.67 ns and has 5.00. It is
 vendor IP: it cannot be pipelined, its realigner cannot be removed (see above), narrowing its BTT

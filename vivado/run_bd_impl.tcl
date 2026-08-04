@@ -25,9 +25,14 @@
 # The project name is an argument because there is now more than one BD variant
 # (ggx_bd, ggx_bd_2clk, ggx_bd_mdma) and they all implement the same way.
 #
-# STRATEGY IS LOAD-BEARING, not a tuning knob. On the realigner-free build the
-# default strategy leaves ONE failing endpoint at -0.051; Performance_NetDelay_high
-# closes the design at +0.063 with zero failing endpoints. Measured, both.
+# STRATEGY IS LOAD-BEARING, not a tuning knob. Measured on both BD variants:
+#
+#   ggx_bd_mdma (realigner-free) : default -0.051 / 1 ep  ->  NetDelay_high +0.063 / 0
+#   ggx_bd_2clk (150 + 200)      : default -0.234 / 40 eps ->  NetDelay_high +0.035 / 0
+#
+# Route B gained 0.269 ns from the strategy alone -- no RTL, no BD parameter, no
+# constraint changed. Sweep the strategy BEFORE editing RTL. Never quote a WNS
+# from these builds without naming the strategy beside it.
 set origin [file normalize [file join [file dirname [info script]] ..]]
 set projname [expr {$argc > 0 ? [lindex $argv 0] : "ggx_bd"}]
 set strategy [expr {$argc > 1 ? [lindex $argv 1] : ""}]

@@ -1,7 +1,12 @@
 # TWO CLOCK DOMAINS: infrastructure at 150 MHz, datapath at 200 MHz.
 #
 #   vivado -mode batch -source vivado/build_bd_project_2clk.tcl
-#   vivado -mode batch -source vivado/run_bd_impl.tcl   (retarget proj first)
+#   vivado -mode batch -source vivado/run_bd_impl.tcl -tclargs ggx_bd_2clk Performance_NetDelay_high
+#
+# THIS BUILD CLOSES: WNS +0.035, TNS 0.000, ZERO failing endpoints, 79 DSP.
+# STRATEGY IS LOAD-BEARING -- the default strategy leaves -0.234 and 40 failing
+# endpoints on this exact netlist. Do not quote a number from this build without
+# naming the strategy that produced it.
 #
 # WHY THIS EXISTS
 # ---------------
@@ -12,20 +17,31 @@
 # Performance_ExplorePostRoutePhysOpt measured worse still (-1.013). A slower
 # infrastructure clock is the only remaining lever, and it closes the DMA:
 #
-#   single domain @200 : WNS -0.671  TNS -20.161  185 eps  dma -0.671
-#   infra 150/dp 200   : WNS -0.234  TNS  -1.185   40 eps  dma +0.452
+#   single domain @200, default    : WNS -0.671  TNS -20.161  185 eps  dma -0.671
+#   infra 150/dp 200,   default    : WNS -0.234  TNS  -1.185   40 eps  dma +0.452
+#   infra 150/dp 200,   NetDelay_h : WNS +0.035  TNS   0.000    0 eps  dma +0.582
 #
 # ggx_0 still runs at a full 200 MHz (clk_fpga_1, period 5.000).
 #
 # CDC: the only clk_fpga_0 <-> clk_fpga_1 paths are the two axis_data_fifo
-# gray-code pointer synchronisers, passing at +3.541..+5.371 ns. Verified on the
-# routed checkpoint, not assumed.
+# gray-code pointer synchronisers -- 20 endpoints, 10 each way, passing at
+# +3.365..+5.330 in the NetDelay_high build. check_timing reports zero
+# unconstrained internal endpoints, so nothing is being falsely relaxed.
+# Verified on the routed checkpoint, not assumed.
 #
-# NOT SHIPPABLE AS-IS -- BANDWIDTH. 32b x 150 MHz = 600 MB/s against an 800 MB/s
-# Sample rate. Correct (AXIS backpressures) but throughput-limited. Needs the 2:1
-# packer in axis_ggx_control_dma_wrapper: 64b x 150 MHz = 1200 MB/s.
+# TIMING IS CLOSED; BANDWIDTH IS NOT. 32b x 150 MHz = 600 MB/s against an 800 MB/s
+# Sample rate. Correct (AXIS backpressures) but throughput-limited -- a 200 MHz
+# datapath delivering 150 MSample/s. NOT SHIPPABLE until the 2:1 packer in
+# axis_ggx_control_dma_wrapper lands (#46): 64b x 150 MHz = 1200 MB/s, 1.5x the
+# source, and the binding constraint moves to S_AXI_HP1 at the same 1200 MB/s.
 #
-# See docs/handoff.md, "THE DMA CLOSES ON A SECOND CLOCK DOMAIN".
+# THIS IS THE RECOMMENDED ROUTE (#45). Route A (build_bd_project_mdma.tcl) measures
+# +0.063 -- 0.028 ns better and inside this design's own rename-level noise -- but
+# only in a c_micro_dma build that caps a transfer at one burst. Shippable route A
+# needs axi_datamover instantiated directly behind a hand-written command FSM plus
+# a dmaengine rewrite; this one ships with a stock driver and no new RTL.
+#
+# See docs/handoff.md, "ROUTE B CLOSES TOO".
 #
 
 set origin [file normalize [file join [file dirname [info script]] ..]]

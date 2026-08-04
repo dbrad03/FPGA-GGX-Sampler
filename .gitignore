@@ -44,7 +44,9 @@ CLAUDE.md
 AGENTS.md
 docs/agents/
 
-# In-context BD project (regenerate with vivado/build_bd_project.tcl)
+# In-context BD projects (regenerate with the matching vivado/build_bd_project*.tcl)
 vivado/ggx_bd/
+vivado/ggx_bd_2clk/
+vivado/ggx_bd_mdma/
 vivado/ggx_bd_timing_summary.rpt
 vivado/ggx_bd_util.rpt
