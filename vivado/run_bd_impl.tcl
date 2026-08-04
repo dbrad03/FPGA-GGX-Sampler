@@ -57,8 +57,14 @@ wait_on_run impl_1
 # route completed and the checkpoint was written.
 open_checkpoint $runsdir/impl_1/design_1_wrapper_routed.dcp
 
-report_timing_summary -file $origin/vivado/ggx_bd_timing_summary.rpt
-report_utilization    -file $origin/vivado/ggx_bd_util.rpt
+# Reports are named for the variant AND the strategy that produced them. All three
+# BD variants used to write ggx_bd_timing_summary.rpt, so whichever ran last was
+# the only surviving evidence and two results could never be compared on disk --
+# in a flow where the strategy IS part of the result, that is a trap.
+set tag $projname[expr {$strategy eq "" ? "_default" : "_$strategy"}]
+report_timing_summary -file $origin/vivado/${tag}_timing_summary.rpt
+report_utilization    -file $origin/vivado/${tag}_util.rpt
+puts "REPORTS vivado/${tag}_timing_summary.rpt vivado/${tag}_util.rpt"
 
 puts "=== RESULT BEGIN ==="
 puts "WNS [get_property SLACK [get_timing_paths -max_paths 1 -delay_type max]]"

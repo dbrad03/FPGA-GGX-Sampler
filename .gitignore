@@ -48,5 +48,5 @@ docs/agents/
 vivado/ggx_bd/
 vivado/ggx_bd_2clk/
 vivado/ggx_bd_mdma/
-vivado/ggx_bd_timing_summary.rpt
-vivado/ggx_bd_util.rpt
+# (their .rpt output is covered by the *.rpt rule above -- run_bd_impl.tcl names
+#  reports <variant>_<strategy>_*.rpt so two results can coexist on disk)

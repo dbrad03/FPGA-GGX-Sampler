@@ -3,10 +3,10 @@
 #   vivado -mode batch -source vivado/build_bd_project_2clk.tcl
 #   vivado -mode batch -source vivado/run_bd_impl.tcl -tclargs ggx_bd_2clk Performance_NetDelay_high
 #
-# THIS BUILD CLOSES: WNS +0.035, TNS 0.000, ZERO failing endpoints, 79 DSP.
-# STRATEGY IS LOAD-BEARING -- the default strategy leaves -0.234 and 40 failing
-# endpoints on this exact netlist. Do not quote a number from this build without
-# naming the strategy that produced it.
+# THIS BUILD CLOSES ON Performance_NetDelay_high: WNS +0.035, TNS 0.000, ZERO
+# failing endpoints, 79 DSP. STRATEGY IS LOAD-BEARING -- the DEFAULT strategy
+# leaves -0.234 and 40 failing endpoints on this exact netlist, so the strategy
+# is part of the result. Never quote a number from this build without it.
 #
 # WHY THIS EXISTS
 # ---------------
@@ -23,11 +23,15 @@
 #
 # ggx_0 still runs at a full 200 MHz (clk_fpga_1, period 5.000).
 #
-# CDC: the only clk_fpga_0 <-> clk_fpga_1 paths are the two axis_data_fifo
-# gray-code pointer synchronisers -- 20 endpoints, 10 each way, passing at
-# +3.365..+5.330 in the NetDelay_high build. check_timing reports zero
-# unconstrained internal endpoints, so nothing is being falsely relaxed.
-# Verified on the routed checkpoint, not assumed.
+# CDC: the only clk_fpga_0 <-> clk_fpga_1 paths are gray-code pointer bits inside
+# the two async axis_data_fifos -- 10 unique endpoints each way, 20 in total, all
+# gen_cdc_pntr.*_cdc_inst/dest_graysync_ff_reg, in BOTH axis_cmd_cdc and
+# axis_smp_cdc. NO datapath path crosses the boundary. Slack +3.365..+6.234 in
+# the NetDelay_high build; check_timing reports zero unconstrained internal
+# endpoints, so nothing is being falsely relaxed. Enumerated exhaustively on the
+# routed checkpoint, not assumed -- and note Vivado lists each endpoint TWICE, so
+# read unique endpoints. The timing summary's Inter Clock Table shows only the
+# worst couple of paths; do not mistake it for the full set.
 #
 # TIMING IS CLOSED; BANDWIDTH IS NOT. 32b x 150 MHz = 600 MB/s against an 800 MB/s
 # Sample rate. Correct (AXIS backpressures) but throughput-limited -- a 200 MHz
@@ -36,7 +40,8 @@
 # source, and the binding constraint moves to S_AXI_HP1 at the same 1200 MB/s.
 #
 # THIS IS THE RECOMMENDED ROUTE (#45). Route A (build_bd_project_mdma.tcl) measures
-# +0.063 -- 0.028 ns better and inside this design's own rename-level noise -- but
+# +0.063 -- an exact 0.028 ns better, but smaller than the 0.033 ns a pure signal
+# rename has moved this design by, so it does not attribute to the route -- and
 # only in a c_micro_dma build that caps a transfer at one burst. Shippable route A
 # needs axi_datamover instantiated directly behind a hand-written command FSM plus
 # a dmaengine rewrite; this one ships with a stock driver and no new RTL.

@@ -232,15 +232,34 @@ vivado -mode batch -source vivado/run_bd_impl.tcl -tclargs ggx_bd_2clk Performan
 | default strategy | −0.234 | −1.185 | 40 | +0.452 | −0.234 | 79 |
 | **`Performance_NetDelay_high`** | **+0.035** | **0.000** | **0** | **+0.582** | **+0.035** | **79** |
 
+Evidence: `vivado/ggx_bd_2clk_Performance_NetDelay_high_timing_summary.rpt` and `..._util.rpt`
+(gitignored, but reproducible with the two commands above). `run_bd_impl.tcl` now names its reports
+`<variant>_<strategy>_*.rpt` — all three BD variants previously overwrote one
+`ggx_bd_timing_summary.rpt`, so only the last run survived and no two results could be compared on
+disk. In a flow where the strategy *is* part of the result, that was a trap.
+
 **Strategy alone bought 0.269 ns.** No RTL, no BD parameter, no constraint changed between those two
 rows. This is the third time strategy has out-performed RTL surgery on this design (see the two
 failed `ggx_0` attempts above) — sweep it *before* editing RTL, not after.
 
 **The number is real, not a relaxed constraint.** `clk_fpga_0` 6.666 ns / 150.015 MHz, `clk_fpga_1`
 5.000 ns / 200.000 MHz. `check_timing` reports **0 unconstrained internal endpoints**, 0 no_clock,
-0 multiple_clock. The only `clk_fpga_0` ↔ `clk_fpga_1` paths are still the 20 gray-code pointer
-synchroniser endpoints (10 each way), passing at **+3.365** and **+5.330**. Hold is clean too:
-WHS +0.050, THS 0.000, 0 failing. `ggx_0` runs at a full 200 MHz.
+0 multiple_clock. Hold is clean too: WHS +0.050, THS 0.000, 0 failing. `ggx_0` runs at a full
+200 MHz.
+
+**The CDC was re-verified on this placement, exhaustively — not carried over.** Enumerating every
+path between the two clocks on `design_1_wrapper_routed.dcp` (`get_timing_paths -from/-to` each way,
+`-max_paths 200`) returns **10 unique endpoints in each direction, 20 in total**, matching the
+summary report's endpoint counts. Every one of them is a `gen_cdc_pntr.*_cdc_inst/dest_graysync_ff_reg`
+gray-code pointer bit, and **both** async FIFOs appear — `axis_cmd_cdc` and `axis_smp_cdc`, wr- and
+rd-pointer synchronisers. **No datapath path crosses the boundary.** Slack spans **+3.365 to
++6.234**; the worst in each direction is +3.365 (`clk_fpga_1 → clk_fpga_0`) and +5.330
+(`clk_fpga_0 → clk_fpga_1`). Nothing is being falsely relaxed.
+
+Worth knowing for the next person who runs this query: Vivado reports each endpoint **twice** (40 raw
+paths per direction), so read unique endpoints, not the list length. The timing summary's Inter Clock
+Table names only the worst couple of paths — it is not the full set, and taking it for the full set
+would understate which FIFOs were checked.
 
 **The old WNS holder is gone.** The default-strategy worst path was `u_basis/t1c_x_reg[19]/C →
 t1c_x_r25_reg[21]/D`, 10 logic levels of `rnd_s25` — the one two rounds of RTL surgery failed to fix.
@@ -268,8 +287,9 @@ This is the part that decides the ticket, and it is why route B needs #46.
 
 **Stages 2–3 throttle the pipeline to 600 MB/s = 150 MSample/s.** The design stays *correct* — AXIS
 backpressures, nothing is dropped or corrupted — but **route B's 200 MHz datapath delivers 150 MHz of
-useful throughput**. `FIFO_DEPTH 32` buys 128 B of elasticity; it fills at the 200 MB/s deficit in
-~640 ns (~128 Samples), after which backpressure is continuous.
+useful throughput**. `FIFO_DEPTH 32` buys 128 B of elasticity — **32 Samples deep**, at 4 B/Sample — and it fills at the
+200 MB/s deficit in **~640 ns**, over which the sampler produces ~128 Samples. After that,
+backpressure is continuous.
 
 With #46's 2:1 packer, stages 2–3 become 64 b × 150 MHz = **1200 MB/s = 300 MSample/s**, the binding
 constraint moves to the HP1 port at the same 1200 MB/s, and the sampler runs unthrottled with **1.5×
@@ -305,9 +325,12 @@ Three things recorded so they are not re-derived:
 The reasoning, written down because it keeps being re-derived:
 
 1. **Timing stopped being the discriminator.** 0.028 ns apart, both positive, both zero failing
-   endpoints, both 79 DSP. A 0.028 ns gap is not an argument for anything — it is smaller than the
-   0.033 ns a *pure signal rename* moved this design by (see the #36 section). Route A's timing lead
-   is noise at this range.
+   endpoints, both 79 DSP. **That 0.028 ns is exact — this flow is deterministic and there is no
+   error bar** (see the variance section), so it is emphatically *not* "noise". What it is, is
+   **not attributable to the route choice**: a *pure signal rename* moved this design by 0.033 ns
+   (see the #36 section), so a 0.028 ns gap is smaller than the swing an incidental netlist change
+   produces. It is a real difference that predicts nothing about which route is faster, and once both
+   routes are above zero with no failing endpoints, neither WNS is buying anything further.
 2. **Route A's +0.063 does not transfer to a shippable route A.** It was measured on `c_micro_dma 1`,
    which caps a transfer at a single burst. That build's own header says it is not shippable. The
    real route A instantiates `axi_datamover` directly behind a hand-written command-generator FSM —

@@ -15,8 +15,9 @@
 #   realigner-free, NetDelay   WNS +0.063  TNS   0.000    0 eps  dma +0.414   <-- CLOSED
 #   infra 150/200, NetDelay    WNS +0.035  TNS   0.000    0 eps  dma +0.582   <-- CLOSED
 #
-# THAT LAST ROW DECIDED #45 AGAINST THIS BUILD. Route B closes too, 0.028 ns
-# behind -- inside this design's own rename-level noise -- and it does it with a
+# THAT LAST ROW DECIDED #45 AGAINST THIS BUILD. Route B closes too, an exact
+# 0.028 ns behind -- smaller than the 0.033 ns a pure signal rename has moved this
+# design by, so the lead does not attribute to the route -- and it does it with a
 # stock axi_dma, a stock dmaengine driver and no new RTL, whereas the +0.063
 # below comes from a config that cannot ship (see WHY THIS IS NOT SHIPPABLE).
 # Keep this build as the proof of what the realigner costs; do not quote its
