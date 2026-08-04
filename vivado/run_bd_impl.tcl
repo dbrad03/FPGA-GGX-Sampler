@@ -16,18 +16,41 @@
 # harness and its rows have to stay comparable. Record results in
 # docs/handoff.md.
 
+# Optional args: <project-dir-name> <strategy>
+#
+#   vivado -mode batch -source vivado/run_bd_impl.tcl
+#   vivado -mode batch -source vivado/run_bd_impl.tcl -tclargs ggx_bd_2clk
+#   vivado -mode batch -source vivado/run_bd_impl.tcl -tclargs ggx_bd_mdma Performance_NetDelay_high
+#
+# The project name is an argument because there is now more than one BD variant
+# (ggx_bd, ggx_bd_2clk, ggx_bd_mdma) and they all implement the same way.
+#
+# STRATEGY IS LOAD-BEARING, not a tuning knob. On the realigner-free build the
+# default strategy leaves ONE failing endpoint at -0.051; Performance_NetDelay_high
+# closes the design at +0.063 with zero failing endpoints. Measured, both.
 set origin [file normalize [file join [file dirname [info script]] ..]]
-set proj   $origin/vivado/ggx_bd/ggx_bd.xpr
-
-if {![file exists $proj]} {
-  error "no project at $proj -- run vivado/build_bd_project.tcl first"
+set projname [expr {$argc > 0 ? [lindex $argv 0] : "ggx_bd"}]
+set strategy [expr {$argc > 1 ? [lindex $argv 1] : ""}]
+set projdir  $origin/vivado/$projname
+# The .xpr basename is the project NAME, which every build script sets to
+# ggx_bd regardless of the directory it lives in -- so derive it, do not assume
+# it matches the directory.
+set found [glob -nocomplain -directory $projdir *.xpr]
+if {[llength $found] != 1} {
+  error "expected exactly one .xpr in $projdir, found [llength $found] -- run the matching vivado/build_bd_project*.tcl first"
 }
+set proj    [lindex $found 0]
+set runsdir $projdir/[file rootname [file tail $proj]].runs
 
 open_project $proj
+if {$strategy ne ""} { set_property strategy $strategy [get_runs impl_1] }
 reset_run synth_1
 launch_runs impl_1 -to_step route_design -jobs 8
 wait_on_run impl_1
-open_run impl_1
+# open_checkpoint, not open_run: after a reset_run/launch_runs pair in the same
+# session Vivado can report "Run 'impl_1' has not been launched" even though the
+# route completed and the checkpoint was written.
+open_checkpoint $runsdir/impl_1/design_1_wrapper_routed.dcp
 
 report_timing_summary -file $origin/vivado/ggx_bd_timing_summary.rpt
 report_utilization    -file $origin/vivado/ggx_bd_util.rpt

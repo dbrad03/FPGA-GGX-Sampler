@@ -56,22 +56,19 @@ module axis_ggx_event_basis #
     end
   endfunction
 
-  // Written as an UNCONDITIONAL increment plus a mux, not a conditional
-  // increment. Identical boolean function, different depth: as
-  // `(a[6] && t != MAX) ? t + 1 : t` Vivado folds the saturation compare into
-  // the adder's S[0], serialising 3 LUT levels of compare AHEAD of the 25-bit
-  // carry chain -- measured at 10 levels (CARRY4=6 LUT4=2 LUT5=1 LUT6=1),
-  // 2.515 ns of logic, and it held ggx_0's WNS at -0.234. Computing t+1 and the
-  // condition in parallel and selecting between them puts the compare beside
-  // the carry chain instead of in front of it.
+  // These roundings synthesise as a saturation compare feeding the increment's
+  // carry chain (9-10 levels, ~2.3-2.5 ns of logic), which is what puts them on
+  // the critical path. DO NOT try to fix that by rewriting the expression:
+  // computing `t+1` and the condition in parallel and muxing was built and
+  // MEASURED here, and Vivado canonicalises it to the byte-identical netlist --
+  // same endpoint, same 9 levels, same 2.314 ns, same slack to three decimals.
+  // Only a real register between the route and the carry chain moves it; see
+  // STAGE 0Q below.
   function automatic logic signed [24:0] rnd_s25(input logic signed [31:0] a);
-    logic signed [24:0] t, t_plus1;
-    logic cond;
+    logic signed [24:0] t;
     begin
-      t       = $signed(a[31:7]);
-      t_plus1 = t + 25'sh0000001;
-      cond    = a[6] && (t != 25'sh0FFFFFF);
-      rnd_s25 = cond ? t_plus1 : t;
+      t = $signed(a[31:7]);
+      rnd_s25 = (a[6] && t != 25'sh0FFFFFF) ? t + 25'sh0000001 : t;
     end
   endfunction
 
@@ -267,6 +264,15 @@ module axis_ggx_event_basis #
 	/// STAGE 0R: pre-round the warp multiply operands into registers so stage 0's
 	/// DSP multiply is a clean reg -> DSP path. Shares the norm_en enable, so the
 	/// whole front (s0r, s0) stalls together with no data loss; adds one cycle.
+	///
+	/// A further input-capture stage ahead of this one (raw alpha/view registered
+	/// before rounding) was BUILT AND MEASURED, to split the module-boundary route
+	/// out of axis_ggx_control from the rnd_u25 carry chain. It fixed its own
+	/// target -- alpha_r25 went -0.051 -> +0.132 -- and LOST 0.091 ns of design
+	/// WNS anyway: -0.051/1 endpoint became -0.142/24, the new ones mostly clock
+	/// enable routes (t2b_y_r_reg/CEB2, t2a_x_reg/CEA2) at 1 logic level and
+	/// ~4.2 ns of route. The 128 extra flops and the longer enable chain cost
+	/// more in placement than the split bought. Do not re-add it.
 	logic s0r_valid;
 	// (* keep *): stage 0P below is a SECOND operand register, for the warp DSPs to
 	// absorb as AREG/BREG (#34). Without the keep Vivado absorbs both and the

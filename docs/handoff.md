@@ -246,6 +246,57 @@ option is splitting `first_mix_pipe[0]`/`[1]` into scalar signals**, which is a 
 `DATA_PATH_DEPTH` hand-enumeration to keep in step, not a one-liner. Note it cannot move design WNS
 while `axi_dma_0` holds it at −0.671.
 
+### THE DESIGN CLOSES AT 200 MHz — delete the realigner (2026-08-04)
+
+**WNS +0.063, TNS 0.000, ZERO failing endpoints, 79 DSP, single 200 MHz clock domain.**
+
+| build | WNS | TNS | eps | `axi_dma_0` | `ggx_0` |
+|---|---|---|---|---|---|
+| stock config, one domain | −0.671 | −20.161 | 185 | −0.671 | −0.478 |
+| infra 150 / datapath 200 | −0.234 | −1.185 | 40 | +0.452 | −0.234 |
+| realigner-free, default strategy | −0.051 | −0.051 | 1 | +0.084 | −0.051 |
+| **realigner-free, `Performance_NetDelay_high`** | **+0.063** | **0.000** | **0** | **+0.414** | **+0.063** |
+
+The DMA missed 200 MHz **only** because of its S2MM realigner — 100% of its failing endpoints were
+in `GEN_INCLUDE_REALIGNER/GEN_INCLUDE_SCATTER`. Delete that block and everything closes, no CDC and
+no second clock needed. `vivado/build_bd_project_mdma.tcl` reproduces it; the build asserts
+`REALIGNER_CELLS 0` on the routed netlist *before* reporting slack, because a config that silently
+did not take would otherwise look like a timing result.
+
+**Strategy is load-bearing.** The default strategy leaves one endpoint at −0.051.
+`Performance_NetDelay_high` closes the design. `run_bd_impl.tcl` now takes the project and strategy
+as arguments; do not treat the strategy as an optional tuning knob.
+
+**Not shippable as it stands.** `c_micro_dma` caps a transfer at one burst. It was chosen only
+because it is the sole *config-only* route to `indet_btt=0`, so the question could be answered
+without a driver rewrite. **The shippable version is to instantiate `axi_datamover` directly**:
+`C_S2MM_SUPPORT_INDET_BTT` (which already defaults to 0), `C_S2MM_INCLUDE_SF` and
+`C_INCLUDE_S2MM_DRE` are all plain generics on its top-level entity, so a small command-generator
+FSM replaces the whole `axi_dma` wrapper — no descriptors, no SG, no driver rewrite. SG mode is the
+other route and is entirely mainstream, but it costs descriptor-based software.
+
+**Bandwidth is exactly break-even:** 32 b × 200 MHz = 800 MB/s against an 800 MB/s Sample rate. A
+64-bit map with a 2:1 packer restores 2×. Still open.
+
+### Two `ggx_0` attempts that FAILED — do not retry either
+
+Both were aimed at the last −0.051, and the strategy sweep is what actually closed it.
+
+1. **Rewriting `rnd_s25`/`rnd_u25`** from a conditional increment to a parallel `t+1` plus mux, to
+   stop the saturation compare folding into the carry chain's `S[0]`. **Byte-identical netlist** —
+   same endpoint, same 9 levels, same 2.314 ns, same slack to three decimals. Vivado canonicalises
+   the two forms. Synthesis was confirmed to have re-run against the edit. Reverted.
+2. **A raw-input capture stage (0Q) ahead of `event_basis`'s 0R**, splitting the module-boundary
+   route from the rounding carry chain. **It worked on its target** — `alpha_r25` went −0.051 →
+   **+0.132** — and **lost 0.091 ns of design WNS anyway**: −0.051/1 endpoint became −0.142/24, the
+   new ones mostly clock-enable routes (`t2b_y_r_reg/CEB2`, `t2a_x_reg/CEA2`) at 1 logic level and
+   ~4.2 ns of route. 128 extra flops and a longer enable chain cost more in placement than the split
+   bought. Reverted; both are commented in `axis_ggx_event_basis.sv`.
+
+The lesson is the standing one: **the delta belongs to the whole design, not the block edited.** A
+0.051 ns gap on a path that is 50% route was a placement problem, and two rounds of RTL surgery were
+the wrong tool for it.
+
 ### THE DMA CLOSES ON A SECOND CLOCK DOMAIN — infra 150 MHz, datapath 200 MHz
 
 **This is the result that moves the campaign.** `axi_dma_0` needs ~5.67 ns and has 5.00. It is
