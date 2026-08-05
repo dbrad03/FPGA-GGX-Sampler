@@ -314,31 +314,62 @@ the packer empty at the Command boundary and cannot see the packer's own leakage
 caught: padding instead of partial `tkeep` (named exactly by the odd-length test), swapped beat
 halves, and holding the low half past TLAST (caught by the back-to-back test).
 
-### What is NOT verified, explicitly
+### The three follow-up checks, now MEASURED (2026-08-05)
 
-Three things were attempted and are unfinished. They are listed because a gap that is written down is
-a task and a gap that is not is a trap.
+All three were run to completion. Nothing below is inference.
 
-- **The ADR-0003 ready-path measurement was not taken on the packed netlist.** The packer puts a mux
-  on `ggx_m_axis_tready` (`pack_swallow || pack_tready`). The argument that this does not breach the
-  ADR — it adds a LUT inside the *existing* `u_out_skid` hop rather than a second core boundary, and
-  `ggx_m_axis_tlast` is a registered output so it is a fanin, not a hop — is *reasoning*, and
-  ADR-0003 says in terms that reasoning does not count: "that measurement, not the source, is the
-  evidence." `vivado/ready_path_query.tcl` is the instrument, written for this and not yet run to
-  completion against a routed checkpoint. Note `sim/ready_census.tcl` is the wrong tool now: it
-  counts *failing* endpoints per ready net, which is vacuous on a design with zero of them.
-  Mitigating: the design closes with **zero failing endpoints**, so whatever that path costs, it is
-  not binding today.
-- **Route A's realigner is not re-verified after the width change.** `vivado/check_realigner.tcl` was
-  written to answer it from the netlist rather than from the parameters, and needs a synthesis run.
-  What *is* verified is that route A builds clean again with `BD_DWIDTH_CONVERTERS 0`. No timing
-  number is quoted from that build, which is the condition #46 actually set.
-- **The +0.076 was not reproduced a second time.** It comes from a clean run and its reports are on
-  disk. A re-run was attempted to regenerate a routed checkpoint and was contaminated — the wrapper
-  source was edited by mutation testing *while Vivado was reading it*, which showed up as LUT 12213 /
-  FF 24419 against the clean run's 12184 / 24398 and WNS −0.034. That result is void and is recorded
-  here only as the reason the utilisation columns are worth diffing on every run: they are what
-  caught it. **Do not edit tracked sources while a build is running.**
+**1. ADR-0003 ready path: measured, and the packer's mux is not a binder.**
+`vivado/ready_path_query.tcl` against the routed checkpoint:
+
+```
+worst path through ggx_m_axis_tready:  slack +0.466   3 logic levels
+  logic 0.828 / datapath 4.132  (80% route)
+  FROM u_reproject_normalize/m00_axis_tlast_reg/C
+  TO   u_axis_ggx_control/FSM_onehot_state_reg[3]/CE
+```
+
+Two things this confirms rather than assumes. The startpoint is `m00_axis_tlast_reg` — a
+**flip-flop** — so `ggx_m_axis_tlast` entering the ready cone via `pack_swallow` is a fanin from a
+register, not another combinational hop, which was the load-bearing half of the argument that this
+does not breach "at most one core boundary". And the endpoint is the control FSM's **clock enable**,
+i.e. exactly the `pipe_en` fanout ADR-0003 was written about. At **+0.466 against a design WNS of
++0.076** the path carries 0.39 ns more slack than the binder, so the mux costs something and that
+something is not currently on the critical path. Re-measure if the design's worst path ever migrates
+into this cone.
+
+Note for whoever looks next: `sim/ready_census.tcl` is the wrong instrument now. It counts *failing*
+endpoints per ready net, which is the right question on a failing design and a vacuous one here —
+there are zero failing endpoints to count. `ready_path_query.tcl` asks the version that still has an
+answer once the design closes. Also note `pack_tready` and `pack_swallow` resolve to **0 nets**:
+synthesis absorbs them into LUTs, which is why the query matches on `*m_axis_tready*` too.
+
+**2. Route A is realigner-free at 64/64 — and the filter was proved able to find one.**
+
+| build | `*GEN_INCLUDE_REALIGNER*` | `*I_S2MM_SCATTER*` |
+|---|---|---|
+| route A (`ggx_bd_mdma`, micro-DMA, 64/64) | **0** | 0 |
+| route B (`ggx_bd_2clk`, Simple DMA) — control | **551** | 495 |
+
+The `gp_sf` reasoning held: **equality** of stream and memory-map width is the invariant, not the
+value 32. Route A keeps its purpose as the proof of what the realigner costs.
+
+**The control is the point here, not the zero.** `get_cells -filter {NAME =~ *GEN_INCLUDE_REALIGNER*}`
+returning nothing looks identical whether the realigner is absent or the pattern is simply wrong, and
+"0 cells" from a broken filter is exactly the shape of failure this project has been burned by before.
+Route B keeps its realigner unconditionally, so the identical filter run there must return non-zero
+— it returns 551. Only that makes route A's 0 mean something.
+
+**3. +0.076 reproduced exactly, on a checksummed tree.** WNS +0.076, TNS 0.000, 0 failing endpoints,
+LUT 12184 / FF 24398 / BRAM 10 / DSP 79 — bit-identical to the first clean run, confirming both the
+zero-variance claim and that the new elaboration guard adds no cells. Source checksums verified `OK`
+after the run.
+
+**The contaminated run that preceded this is recorded because of how it was caught.** A re-run was
+attempted while the wrapper source was being edited by mutation testing, and reported a perfectly
+plausible WNS −0.034. What gave it away was **utilisation, not slack**: LUT 12213 / FF 24419 against
+12184 / 24398. That result is void. **Do not edit tracked sources while a build is reading them, and
+diff the resource columns on every run** — a contaminated or degenerate build reports believable
+slack and betrays itself only there.
 
 ### What did NOT change
 

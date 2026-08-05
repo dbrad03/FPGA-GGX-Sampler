@@ -193,13 +193,17 @@ module axis_ggx_control_dma_wrapper #
   //
   // ADR-0003 is explicit that this is "a property of the routed netlist, not of
   // the source" and that the measurement, not the source, is the evidence.
-  // THAT MEASUREMENT HAS NOT BEEN TAKEN on the packed netlist. The paragraph
-  // above is reasoning, and reasoning is exactly what the ADR says does not
-  // count. vivado/ready_path_query.tcl is the instrument, written for this and
-  // not yet run to completion against a routed checkpoint of this design; run it
-  // before relying on the claim. What IS measured is the design as a whole:
-  // +0.076 with zero failing endpoints, so whatever this path costs, it is not
-  // currently binding.
+  // IT IS MEASURED (vivado/ready_path_query.tcl, 2026-08-05, Performance_Explore):
+  //
+  //   worst path through ggx_m_axis_tready: +0.466, 3 logic levels,
+  //   logic 0.828 / datapath 4.132 (80% route)
+  //   u_reproject_normalize/m00_axis_tlast_reg/C -> FSM_onehot_state_reg[3]/CE
+  //
+  // The startpoint being a FLIP-FLOP is the half of the argument above that
+  // actually needed checking, and the endpoint is the control FSM's clock enable
+  // -- the pipe_en fanout ADR-0003 was written about. +0.466 against a design
+  // WNS of +0.076 means this mux costs something, and that something is not on
+  // the critical path. Re-measure if the worst path migrates into this cone.
   wire pack_swallow = (pack_half == 1'b0) && !ggx_m_axis_tlast;
 
   wire                   pack_tvalid;
