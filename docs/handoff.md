@@ -213,6 +213,143 @@ OOC harness and its rows have to stay comparable. In-context results live here.
 defines the PS-facing Command and Sample beat contract and nothing checks it, which is why a stale
 width survived an entire ADR. Ticket **#41**.
 
+## #46 is DONE — the packer lands, route B still closes at +0.076, and the winning STRATEGY CHANGED (2026-08-04)
+
+**Route B is now bandwidth-complete and still closes at 200 MHz: WNS +0.076, TNS 0.000, zero failing
+endpoints, 79 DSP — on `Performance_Explore`, NOT on `Performance_NetDelay_high`.** The strategy this
+build shipped on for the whole of #45 now *fails* on the packed netlist. Read the matrix below before
+quoting any number from this build.
+
+Evidence: `vivado/ggx_bd_2clk_Performance_Explore_{timing_summary,util}.rpt` (gitignored,
+reproducible). Not in `sim/timing_history.csv` — that file is the OOC harness and its rows must stay
+comparable.
+
+### The measurement that matters, and it is a 2×2 — not a delta
+
+The obvious way to report this ticket is "packer landed, WNS went from +0.035 to −0.108, a 0.143 ns
+regression." That was the first measurement taken and it is **true and useless**. Holding the
+strategy fixed at `Performance_NetDelay_high` and swapping the netlist gives −0.143. Holding the
+strategy fixed at `Performance_Explore` and swapping the same two netlists gives **+0.138**. Same
+change, same flow, deterministic tool — opposite signs, near-equal magnitude.
+
+| design WNS | `Performance_NetDelay_high` | `Performance_Explore` | `Performance_ExploreWithRemap` |
+|---|---|---|---|
+| **pre-packer** (`8629057`) | **+0.035**, 0 eps | −0.062, 8 eps | not measured |
+| **post-packer** (this commit) | −0.108, 2 eps | **+0.076**, 0 eps | +0.041, 0 eps |
+
+DSP is **79** in every cell — the standing requirement is not touched. Post-packer resources move as
+expected for a 2:1 gather and a doubled CDC FIFO: LUT 12081 → 12184, FF 24256 → 24398, BRAM 9.5 → 10.
+
+**The defensible statement is the best-of-sweep one: +0.035 → +0.076, an improvement of 0.041 ns,
+each netlist implemented on its own best measured strategy.** Every single-strategy comparison here
+is an artefact of a netlist×strategy interaction that is larger than the effect being measured.
+
+**This sharpens the standing "sweep strategy before editing RTL" lesson into something stricter: the
+winning strategy is a property of the NETLIST, not of the design, and it does not survive a netlist
+change. Re-sweep AFTER any RTL or BD edit, not just before.** A single-strategy A/B on this design
+carries a ±0.14 ns swing that has nothing to do with the change under test — which is comfortably
+larger than most of the wins this campaign has been chasing. Three of the four cells above were
+cheap; the one that would have been skipped (pre-packer × Explore) is the one that overturned the
+conclusion. It was run precisely because the ticket asked for a delta and a delta needs both cells.
+
+### The worst path changed FAMILY between strategies, which is why the above happens
+
+| build | worst path | levels | logic / datapath |
+|---|---|---|---|
+| post-packer, `NetDelay_high` (−0.108) | `u_sampler/hash0/cmul_pp_return0__0/CLK → cmul_pp0_return0_i_8_psdsp/D` | **0** | 4.009 / 4.835 (**83% logic**) |
+| post-packer, `Explore` (+0.076) | `u_reproject_normalize/u_norm_fifo/rd_ptr_reg/C → u_oct32/s0_mag_z_reg[31]/D` | 9 | 2.332 / 4.861 (~52% route) |
+
+The `NetDelay_high` failure is the DSP-pin setup family — 0 logic levels, 83% of the delay inside the
+DSP. **A net-delay strategy has nothing to offer a path that is not route-bound**, which is a
+plausible reason that particular strategy fell over on this netlist and a general warning against
+treating a strategy name as a quality ranking. Neither failing path is in the packer; `ggx_0` holds
+the design WNS in both, as it has all campaign.
+
+### Per-cell, on the shipping build (`Performance_Explore`, +0.076)
+
+| cell | slack |
+|---|---|
+| `ggx_0` | **+0.076** ← design WNS |
+| `axi_dma_0` | +0.475 |
+| `ps7_0_axi_periph` | +1.029 |
+| `processing_system7_0` | +1.238 |
+| `axi_mem_intercon` | +1.554 |
+
+Clocks are unchanged and unrelaxed: `clk_fpga_0` 6.666 ns / 150.015 MHz, `clk_fpga_1` 5.000 ns /
+200.000 MHz, `ggx_0` at a full 200. Hold is clean (WHS +0.018, THS 0.000, 0 failing).
+
+**The CDC survived the widening.** `axis_smp_cdc` is 8 bytes wide now, and the inter-clock table
+still shows **10 endpoints in each direction, 20 total, 0 failing**, worst slacks +3.553
+(`clk_fpga_1 → clk_fpga_0`) and +5.378 the other way. The matching endpoint counts are what carry
+#45's exhaustive per-endpoint enumeration forward — no datapath path was pushed across the boundary
+by the extra width. That is a count check, not a re-enumeration; if the count ever moves, re-run the
+full `get_timing_paths -from/-to` sweep on the routed checkpoint rather than assuming.
+
+### The odd-`burst_len` decision: partial `tkeep`, not padding
+
+An odd Sample count ends on a beat carrying one Sample in its low half with `tkeep = 8'h0F`. Decided
+from the IP source rather than from taste:
+
+- The shipping S2MM path (Simple DMA, `C_INCLUDE_SG=0`) runs the DataMover's indeterminate-BTT
+  store-and-forward block, which derives each beat's byte count from `tkeep` — `funct_8bit_stbs_set`
+  in `axi_datamover_stbs_set_nodre` returns 4 for `"00001111"` — and reports the total in
+  `S2MM_LENGTH`. The host reads back exactly `4 × (burst_len+1)` bytes with nothing to trim.
+- Padding instead would put **4 bytes more on the stream than the Command's BTT**, which is the S2MM
+  overlength condition, and would hand the host a Sample it must know to discard.
+- The strobes must be contiguous from the LSB: that same lookup returns **0** for sparse strobes.
+- `HAS_TKEEP` on `axis_smp_cdc` is therefore load-bearing. It is *inferred* from the wrapper's
+  `m_axis_tkeep`, not set, so it is exactly the kind of thing that goes quiet after an unrelated BD
+  edit — and **no bench in this repo can see it**, because the wrapper's bench observes the wrapper's
+  own port. `build_bd_project_2clk.tcl` now hard-errors if it is not 1.
+
+### Bench first, and mutation-checked
+
+`sim/test_ggx_control_dma_wrapper.py` compares unpacked **Samples** against the direct-to-control
+reference and checks beat framing separately, so a packing bug and a transport bug cannot be confused
+for one another. New: `test_odd_sample_count_ends_on_a_partial_beat`, an odd-count Command (7
+Samples), and the back-to-back leakage pair changed from 6+6 Samples to **5+5** — an even pair leaves
+the packer empty at the Command boundary and cannot see the packer's own leakage mode at all.
+
+**A green bench was not treated as evidence until it was shown to fail.** Three mutations, all
+caught: padding instead of partial `tkeep` (named exactly by the odd-length test), swapped beat
+halves, and holding the low half past TLAST (caught by the back-to-back test).
+
+### What is NOT verified, explicitly
+
+Three things were attempted and are unfinished. They are listed because a gap that is written down is
+a task and a gap that is not is a trap.
+
+- **The ADR-0003 ready-path measurement was not taken on the packed netlist.** The packer puts a mux
+  on `ggx_m_axis_tready` (`pack_swallow || pack_tready`). The argument that this does not breach the
+  ADR — it adds a LUT inside the *existing* `u_out_skid` hop rather than a second core boundary, and
+  `ggx_m_axis_tlast` is a registered output so it is a fanin, not a hop — is *reasoning*, and
+  ADR-0003 says in terms that reasoning does not count: "that measurement, not the source, is the
+  evidence." `vivado/ready_path_query.tcl` is the instrument, written for this and not yet run to
+  completion against a routed checkpoint. Note `sim/ready_census.tcl` is the wrong tool now: it
+  counts *failing* endpoints per ready net, which is vacuous on a design with zero of them.
+  Mitigating: the design closes with **zero failing endpoints**, so whatever that path costs, it is
+  not binding today.
+- **Route A's realigner is not re-verified after the width change.** `vivado/check_realigner.tcl` was
+  written to answer it from the netlist rather than from the parameters, and needs a synthesis run.
+  What *is* verified is that route A builds clean again with `BD_DWIDTH_CONVERTERS 0`. No timing
+  number is quoted from that build, which is the condition #46 actually set.
+- **The +0.076 was not reproduced a second time.** It comes from a clean run and its reports are on
+  disk. A re-run was attempted to regenerate a routed checkpoint and was contaminated — the wrapper
+  source was edited by mutation testing *while Vivado was reading it*, which showed up as LUT 12213 /
+  FF 24419 against the clean run's 12184 / 24398 and WNS −0.034. That result is void and is recorded
+  here only as the reason the utilisation columns are worth diffing on every run: they are what
+  caught it. **Do not edit tracked sources while a build is running.**
+
+### What did NOT change
+
+- **DSP stays 79.**
+- **#44 is untouched.** `c_sg_length_width` is still 14 → 16,383 bytes → 4,095 Samples per transfer,
+  packed or not. Bytes are bytes.
+- **The realigner is still there**, exactly as predicted — `funct_need_realigner` has no width term
+  and Simple DMA forces indeterminate BTT. Matching the stream to the memory map zeroes `gp_sf` only.
+  Any claim that the packer removes it is wrong; it was never the justification.
+- **Per-transfer software turnaround is still unmeasured**, on both routes.
+
 ## ROUTE B CLOSES TOO — +0.035 on `Performance_NetDelay_high`, and it decides A-vs-B (2026-08-04, #45)
 
 **Both DMA routes now close at 200 MHz. Timing no longer discriminates between them, so the decision
@@ -275,25 +412,31 @@ This is the part that decides the ticket, and it is why route B needs #46.
 **Source:** 1 Lane, 1 Sample/clock @ 200 MHz, 4 B/Sample (Oct32, ADR-0001) = 200 MSample/s =
 **800 MB/s**.
 
-| # | stage | width × clock | capacity | note |
-|---|---|---|---|---|
-| 0 | `ggx_0` M_AXIS | 32 b × 200 MHz | 800 MB/s | matches source; no padding |
-| 1 | `axis_smp_cdc` write side | 32 b × 200 MHz | 800 MB/s | `TDATA_NUM_BYTES 4`, `FIFO_DEPTH 32` |
-| 2 | `axis_smp_cdc` read side | 32 b × 150 MHz | **600 MB/s** | ← **binding constraint** |
-| 3 | DMA S2MM stream port | 32 b × 150 MHz | **600 MB/s** | `c_s_axis_s2mm_tdata_width 32` |
-| 4 | DMA S2MM memory map | 64 b × 150 MHz | 1200 MB/s | `c_m_axi_s2mm_data_width 64`; realigner packs 2:1 here |
-| 5 | `S_AXI_HP1` | 64 b × 150 MHz | 1200 MB/s | S2MM has HP1 to itself; MM2S is on HP0 |
-| 6 | DDR3 | — | ~4.26 GB/s | shared with the BVH engine (`docs/roadmap.md:66`) |
+**UPDATED FOR #46 — the packer has landed and the binding constraint has moved.** The pre-packer
+column is kept because the whole route B decision was conditioned on this table.
 
-**Stages 2–3 throttle the pipeline to 600 MB/s = 150 MSample/s.** The design stays *correct* — AXIS
-backpressures, nothing is dropped or corrupted — but **route B's 200 MHz datapath delivers 150 MHz of
-useful throughput**. `FIFO_DEPTH 32` buys 128 B of elasticity — **32 Samples deep**, at 4 B/Sample — and it fills at the
-200 MB/s deficit in **~640 ns**, over which the sampler produces ~128 Samples. After that,
-backpressure is continuous.
+| # | stage | width × clock | pre-#46 | **post-#46** | note |
+|---|---|---|---|---|---|
+| 0 | `ggx_0` M_AXIS | 32 → **64** b × 200 MHz | 800 MB/s | 1600 MB/s | 2 Samples/beat; a beat every other cycle |
+| 1 | `axis_smp_cdc` write side | 32 → **64** b × 200 MHz | 800 MB/s | 1600 MB/s | `TDATA_NUM_BYTES` 4 → **8**, `FIFO_DEPTH 32` |
+| 2 | `axis_smp_cdc` read side | 32 → **64** b × 150 MHz | **600 MB/s** ← bound | 1200 MB/s | |
+| 3 | DMA S2MM stream port | 32 → **64** b × 150 MHz | **600 MB/s** ← bound | 1200 MB/s | `c_s_axis_s2mm_tdata_width` 32 → **64** |
+| 4 | DMA S2MM memory map | 64 b × 150 MHz | 1200 MB/s | 1200 MB/s | `c_m_axi_s2mm_data_width 64` (unchanged) |
+| 5 | `S_AXI_HP1` | 64 b × 150 MHz | 1200 MB/s | 1200 MB/s ← **bound** | S2MM has HP1 to itself; MM2S is on HP0 |
+| 6 | DDR3 | — | ~4.26 GB/s | ~4.26 GB/s | shared with the BVH engine (`docs/roadmap.md:66`) |
 
-With #46's 2:1 packer, stages 2–3 become 64 b × 150 MHz = **1200 MB/s = 300 MSample/s**, the binding
-constraint moves to the HP1 port at the same 1200 MB/s, and the sampler runs unthrottled with **1.5×
-headroom**. **Route B is not shippable without the packer.**
+**Pre-#46, stages 2–3 throttled the pipeline to 600 MB/s = 150 MSample/s.** The design stayed
+*correct* — AXIS backpressures, nothing is dropped or corrupted — but route B's 200 MHz datapath
+delivered 150 MHz of useful throughput. `FIFO_DEPTH 32` bought 128 B of elasticity — 32 Samples deep,
+at 4 B/Sample — filling at the 200 MB/s deficit in ~640 ns.
+
+**Post-#46 the binding constraint is stage 5, `S_AXI_HP1`, at 1200 MB/s — 1.5× the 800 MB/s source,
+and the sampler runs unthrottled.** This is exactly where #45 predicted it would land, so the route B
+recommendation's stated condition is met. Note what that means structurally: **the constraint is no
+longer anywhere in our RTL or in the DMA's stream config.** Stages 3, 4 and 5 are now a three-way tie
+at 1200 MB/s, so widening the stream further buys nothing — HP1 is a 64-bit port at the 150 MHz
+infrastructure clock and that is the ceiling until the infrastructure clock moves. `FIFO_DEPTH 32`
+now holds 16 packed beats = 32 Samples, unchanged in Samples.
 
 Three things recorded so they are not re-derived:
 
@@ -317,8 +460,8 @@ Three things recorded so they are not re-derived:
 | driver | rewrite | **stock `dmaengine`** |
 | new RTL | command-generator FSM | **none** |
 | clocking | one domain | two + 2 async FIFOs (CDC verified) |
-| sink @ 32 b | 800 MB/s — break-even, zero headroom | 600 MB/s — throttles the sampler |
-| sink @ 64 b + packer (#46) | 1600 MB/s (2×) | 1200 MB/s (**1.5×**) |
+| sink @ 32 b (pre-#46) | 800 MB/s — break-even, zero headroom | 600 MB/s — throttles the sampler |
+| sink @ 64 b + packer (#46, **landed**) | 1600 MB/s (2×) | 1200 MB/s (**1.5×**), bound by HP1 |
 
 **Recommendation: route B, conditional on #46 landing.**
 
@@ -343,10 +486,19 @@ The reasoning, written down because it keeps being re-derived:
    overturn the decision** — if the 5-Lane goal ever puts more than one Lane behind this DMA, or the
    BVH engine's DDR contention eats the margin, re-open it. At one Lane it does not bind.
 
-**What is still missing, explicitly:** per-transfer software turnaround is unmeasured on both routes,
-and #46's packer is unbuilt, so route B's 1200 MB/s is a calculation rather than a measurement. The
-recommendation is a recommendation — route A's build script stays in tree and nothing has been
+**What is still missing, explicitly:** per-transfer software turnaround is unmeasured on both routes.
+The recommendation is a recommendation — route A's build script stays in tree and nothing has been
 deleted.
+
+**#46 has since landed and it moved the shipping strategy. Read the #46 section directly above before
+quoting the +0.035 in this section** — that number is the pre-packer netlist on
+`Performance_NetDelay_high`, and the packed netlist does *not* close on that strategy. The shipping
+number is now **+0.076 on `Performance_Explore`**. Best-of-sweep against best-of-sweep the packer is
+0.041 ns *better*, not worse; the "0.143 ns regression" a fixed-strategy comparison shows is an
+artefact, and the section above has the 2×2 that demonstrates it.
+
+The 1200 MB/s above is still a width calculation, not a measured transfer rate; what is measured is
+the width, not the throughput.
 
 ## In-context session, 2026-08-02 — one null result and the DMA priced
 

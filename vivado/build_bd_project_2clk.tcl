@@ -1,12 +1,20 @@
 # TWO CLOCK DOMAINS: infrastructure at 150 MHz, datapath at 200 MHz.
 #
 #   vivado -mode batch -source vivado/build_bd_project_2clk.tcl
-#   vivado -mode batch -source vivado/run_bd_impl.tcl -tclargs ggx_bd_2clk Performance_NetDelay_high
+#   vivado -mode batch -source vivado/run_bd_impl.tcl -tclargs ggx_bd_2clk Performance_Explore
 #
-# THIS BUILD CLOSES ON Performance_NetDelay_high: WNS +0.035, TNS 0.000, ZERO
-# failing endpoints, 79 DSP. STRATEGY IS LOAD-BEARING -- the DEFAULT strategy
-# leaves -0.234 and 40 failing endpoints on this exact netlist, so the strategy
-# is part of the result. Never quote a number from this build without it.
+# THIS BUILD CLOSES ON Performance_Explore: WNS +0.076, TNS 0.000, ZERO failing
+# endpoints, 79 DSP. STRATEGY IS LOAD-BEARING and it is a property of the
+# NETLIST, not of the design -- the winner CHANGED when the #46 packer landed:
+#
+#   netlist        NetDelay_high        Explore          ExploreWithRemap
+#   pre-packer     +0.035 (0 eps)       -0.062 (8 eps)   not measured
+#   post-packer    -0.108 (2 eps)       +0.076 (0 eps)   +0.041 (0 eps)
+#
+# Holding NetDelay_high fixed makes the packer look like a 0.143 ns regression;
+# holding Explore fixed makes the same change look like a 0.138 ns win. Both are
+# artefacts. RE-SWEEP THE STRATEGY AFTER ANY RTL OR BD EDIT, not just before, and
+# never quote a number from this build without naming the strategy beside it.
 #
 # WHY THIS EXISTS
 # ---------------
@@ -21,6 +29,9 @@
 #   infra 150/dp 200,   default    : WNS -0.234  TNS  -1.185   40 eps  dma +0.452
 #   infra 150/dp 200,   NetDelay_h : WNS +0.035  TNS   0.000    0 eps  dma +0.582
 #
+# All three rows above are the PRE-PACKER netlist. The shipping build is now the
+# packed one at +0.076 on Explore (dma +0.475); see the matrix above.
+#
 # ggx_0 still runs at a full 200 MHz (clk_fpga_1, period 5.000).
 #
 # CDC: the only clk_fpga_0 <-> clk_fpga_1 paths are gray-code pointer bits inside
@@ -33,11 +44,21 @@
 # read unique endpoints. The timing summary's Inter Clock Table shows only the
 # worst couple of paths; do not mistake it for the full set.
 #
-# TIMING IS CLOSED; BANDWIDTH IS NOT. 32b x 150 MHz = 600 MB/s against an 800 MB/s
-# Sample rate. Correct (AXIS backpressures) but throughput-limited -- a 200 MHz
-# datapath delivering 150 MSample/s. NOT SHIPPABLE until the 2:1 packer in
-# axis_ggx_control_dma_wrapper lands (#46): 64b x 150 MHz = 1200 MB/s, 1.5x the
-# source, and the binding constraint moves to S_AXI_HP1 at the same 1200 MB/s.
+# TIMING AND BANDWIDTH ARE BOTH CLOSED AS OF #46. The 2:1 packer in
+# axis_ggx_control_dma_wrapper makes this 64b x 150 MHz = 1200 MB/s against an
+# 800 MB/s Sample rate -- 1.5x headroom, sampler unthrottled. The binding
+# constraint is now S_AXI_HP1 at the same 1200 MB/s, i.e. OUTSIDE our RTL and
+# outside the DMA's stream config; stages 3/4/5 are a three-way tie, so widening
+# the stream further buys nothing until the infrastructure clock moves.
+# (Was: 32b x 150 MHz = 600 MB/s, throttling a 200 MHz datapath to 150 MSample/s.)
+#
+# The CDC slacks quoted above are the pre-packer NetDelay_high build. On the
+# shipping packed build the STRUCTURE is unchanged -- still 10 endpoints in each
+# direction, 20 total, 0 failing -- and the worst slacks are +3.553
+# (clk_fpga_1 -> clk_fpga_0) and +5.378 the other way. Widening the FIFO to 8
+# bytes did not put a datapath path across the boundary. The exhaustive
+# per-endpoint enumeration was done on the pre-packer routed checkpoint; the
+# endpoint COUNTS matching is what carries it forward, not an assumption.
 #
 # THIS IS THE RECOMMENDED ROUTE (#45). Route A (build_bd_project_mdma.tcl) measures
 # +0.063 -- an exact 0.028 ns better, but smaller than the 0.033 ns a pure signal
@@ -100,7 +121,21 @@ set_property -dict [list \
 #
 # MEMORY-MAP widths are both 64, because that is what S_AXI_HP0/HP1 are. Stream
 # and memory-map width are independent -- the DMA only requires memory map >=
-# stream -- so it packs two 32-bit Sample beats into one 64-bit DDR beat itself.
+# stream.
+#
+# The S2MM STREAM is 64 as of #46, carrying two packed 32-bit Samples per beat.
+# That is a bandwidth change, not a width restoration: a 32-bit stream on the
+# 150 MHz infrastructure clock sinks 600 MB/s against a source that produces
+# 800 MB/s, so a quarter of the sampler was being thrown away. 64 b x 150 MHz
+# = 1200 MB/s. It does NOT remove the DataMover realigner -- `funct_need_realigner`
+# has no width term and Simple DMA mode (c_include_sg 0) forces indeterminate BTT.
+#
+# An odd Sample count arrives as a final beat with tkeep = 8'h0F, and the S2MM
+# indeterminate-BTT block derives its byte count from tkeep. So TKEEP MUST REACH
+# THE DMA: axis_smp_cdc infers HAS_TKEEP from the wrapper's m_axis_tkeep, and if
+# a future edit forces it off the DMA sees all-ones and silently writes four junk
+# bytes past the end of every odd-length transfer. The wrapper's bench cannot see
+# that -- it observes the wrapper's own port -- so it is guarded here.
 #
 # The earlier build ran a 128-bit S2MM stream AND memory map, carrying a 32-bit
 # payload. The axi4 automation therefore wrapped the crossbar in an upsizer
@@ -120,7 +155,7 @@ set_property -dict [list \
   CONFIG.c_m_axi_mm2s_data_width {64} \
   CONFIG.c_m_axis_mm2s_tdata_width {64} \
   CONFIG.c_m_axi_s2mm_data_width {64} \
-  CONFIG.c_s_axis_s2mm_tdata_width {32} \
+  CONFIG.c_s_axis_s2mm_tdata_width {64} \
   CONFIG.c_mm2s_burst_size {16} \
   CONFIG.c_s2mm_burst_size {16} \
 ] $dma
@@ -139,7 +174,7 @@ set_property -dict [list CONFIG.IS_ACLK_ASYNC {1} CONFIG.FIFO_DEPTH {32} \
   CONFIG.TDATA_NUM_BYTES {8}] $fcdc
 set scdc [create_bd_cell -type ip -vlnv xilinx.com:ip:axis_data_fifo axis_smp_cdc]
 set_property -dict [list CONFIG.IS_ACLK_ASYNC {1} CONFIG.FIFO_DEPTH {32} \
-  CONFIG.TDATA_NUM_BYTES {4}] $scdc
+  CONFIG.TDATA_NUM_BYTES {8}] $scdc
 connect_bd_intf_net [get_bd_intf_pins $dma/M_AXIS_MM2S]  [get_bd_intf_pins $fcdc/S_AXIS]
 connect_bd_intf_net [get_bd_intf_pins $fcdc/M_AXIS]      [get_bd_intf_pins $ggx/S_AXIS]
 connect_bd_intf_net [get_bd_intf_pins $ggx/M_AXIS]       [get_bd_intf_pins $scdc/S_AXIS]
@@ -193,6 +228,25 @@ if {[llength $dwc] > 0} {
   error "axi_dwidth_converter still present -- width fix did not take: $dwc"
 }
 puts "BD_DWIDTH_CONVERTERS 0"
+
+# The packed stream is only correct end to end if TKEEP survives the CDC FIFO.
+# An odd-length Burst's final beat carries one Sample with tkeep = 8'h0F, and the
+# S2MM indeterminate-BTT block counts bytes from tkeep; with tkeep gone the DMA
+# sees all-ones and writes four junk bytes past the end of the transfer. This is
+# inferred, not set, so it is exactly the kind of thing that goes quiet after an
+# unrelated edit -- and no simulation in this repo can see it.
+set smp_keep [get_property CONFIG.HAS_TKEEP $scdc]
+if {$smp_keep ne "1"} {
+  error "axis_smp_cdc HAS_TKEEP is '$smp_keep', must be 1 -- the odd-length\
+         final beat's partial tkeep would not reach the DMA (#46)"
+}
+set smp_bytes [get_property CONFIG.TDATA_NUM_BYTES $scdc]
+set s2mm_w    [get_property CONFIG.c_s_axis_s2mm_tdata_width $dma]
+if {$smp_bytes ne "8" || $s2mm_w ne "64"} {
+  error "Sample path is not 64 bits wide: axis_smp_cdc TDATA_NUM_BYTES=$smp_bytes\
+         (want 8), DMA c_s_axis_s2mm_tdata_width=$s2mm_w (want 64)"
+}
+puts "BD_S2MM_STREAM_BITS $s2mm_w TKEEP $smp_keep"
 
 # Note: interconnect CONFIG.STRATEGY is deliberately left at its default (0,
 # minimum area, no register slices). Raise it to 2 (maximum performance) only if

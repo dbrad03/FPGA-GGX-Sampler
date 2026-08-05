@@ -29,8 +29,10 @@
 # The realigner gate is ADD_REALIGNER = indet_btt OR dre OR gp_sf
 # (axi_datamover_v5_1_vh_rfs.vhd:50351). It is NOT driven by stream vs
 # memory-map width -- that claim was wrong and is corrected in docs/handoff.md.
-# Here: c_micro_dma zeroes indet_btt, SF off plus matched 32-bit widths zeroes
-# gp_sf, dre was already 0.
+# Here: c_micro_dma zeroes indet_btt, SF off plus MATCHED widths zeroes gp_sf,
+# dre was already 0. The widths are 64/64 as of #46 (the wrapper now packs two
+# Samples per beat); what gp_sf cares about is that they MATCH, not what they
+# are, so this build stays realigner-free. Never let these two diverge.
 #
 # WHY THIS IS NOT SHIPPABLE
 # -------------------------
@@ -45,8 +47,9 @@
 # generics on its top-level entity. No descriptors, no SG, no dmaengine driver.
 # See docs/handoff.md.
 #
-# Bandwidth here is exactly break-even: 32b x 200 MHz = 800 MB/s against an
-# 800 MB/s Sample rate, zero headroom. A 64-bit map with a 2:1 packer restores 2x.
+# Bandwidth here was exactly break-even at 32 bits: 800 MB/s against an 800 MB/s
+# Sample rate, zero headroom. With the #46 packer it is 64b x 200 MHz =
+# 1600 MB/s, 2x the source. Route B is the route that ships regardless (#45).
 #
 
 set origin [file normalize [file join [file dirname [info script]] ..]]
@@ -87,7 +90,7 @@ set_property -dict [list \
   CONFIG.PCW_FPGA0_PERIPHERAL_FREQMHZ {200} \
   CONFIG.PCW_USE_S_AXI_HP0 {1} \
   CONFIG.PCW_USE_S_AXI_HP1 {1} \
-  CONFIG.PCW_S_AXI_HP1_DATA_WIDTH {32} \
+  CONFIG.PCW_S_AXI_HP1_DATA_WIDTH {64} \
 ] $ps
 
 # AXI DMA in simple mode (NOT scatter-gather: SG adds a descriptor-fetch engine
@@ -95,11 +98,19 @@ set_property -dict [list \
 # software question, not a timing one).
 #
 # STREAM widths match axis_ggx_control_dma_wrapper: MM2S 64-bit (the 3-beat
-# command stream), S2MM 32-bit (one Oct32 word = one Sample, no padding).
+# command stream), S2MM 64-bit as of #46 (TWO packed Oct32 Samples per beat).
 #
-# MEMORY-MAP widths are both 64, because that is what S_AXI_HP0/HP1 are. Stream
-# and memory-map width are independent -- the DMA only requires memory map >=
-# stream -- so it packs two 32-bit Sample beats into one 64-bit DDR beat itself.
+# THE S2MM STREAM AND MEMORY MAP MUST STAY EQUAL, AND SO MUST S_AXI_HP1. This
+# build's entire value is being realigner-free, and it gets there by zeroing
+# gp_sf, which is what EQUAL stream and memory-map widths buy (c_micro_dma zeroes
+# indet_btt, dre was already 0). The widths were 32/32; #46 makes them 64/64.
+# Equality is the invariant, not the number.
+#
+# PCW_S_AXI_HP1_DATA_WIDTH moves with them, and it is easy to miss: it was 32 to
+# match the 32-bit memory map, and leaving it there while the map went to 64 put
+# an axi_dwidth_converter (auto_ds, 64->32) back into axi_mem_intercon_1 -- the
+# exact family of cell whose removal this whole line of work is about. The guard
+# below caught it; that is what the guard is for.
 #
 # The earlier build ran a 128-bit S2MM stream AND memory map, carrying a 32-bit
 # payload. The axi4 automation therefore wrapped the crossbar in an upsizer
@@ -118,8 +129,8 @@ set_property -dict [list \
   CONFIG.c_include_s2mm {1} \
   CONFIG.c_m_axi_mm2s_data_width {64} \
   CONFIG.c_m_axis_mm2s_tdata_width {64} \
-  CONFIG.c_m_axi_s2mm_data_width {32} \
-  CONFIG.c_s_axis_s2mm_tdata_width {32} \
+  CONFIG.c_m_axi_s2mm_data_width {64} \
+  CONFIG.c_s_axis_s2mm_tdata_width {64} \
   CONFIG.c_micro_dma {1} \
   CONFIG.c_include_mm2s_sf {0} \
   CONFIG.c_include_s2mm_sf {0} \

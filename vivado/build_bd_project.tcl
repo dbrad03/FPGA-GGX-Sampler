@@ -89,9 +89,14 @@ set_property -dict [list \
 # in the whole design was inside that downsizer:
 #   auto_ds/.../length_counter_1_reg[1]/C -> I_S2MM_MMAP_SKID_BUF/sig_strb_reg_out_reg[15]/CE
 #   -2.083 ns
-# Do not raise these back to 128 to "get bandwidth". 32b x 200 MHz = 800 MB/s is
-# the actual Sample rate; the 64-bit memory map leaves 2x headroom, and HP is a
-# 64b port regardless, so the extra width was never reaching DDR.
+# Do not raise these back to 128 to "get bandwidth". The 96 dead bits are gone
+# and are not coming back; HP is a 64b port regardless.
+#
+# The S2MM STREAM is 64 as of #46, carrying two PACKED Samples per beat -- all
+# payload, no padding. This build is the single-domain variant and is kept only
+# for comparison (route B, build_bd_project_2clk.tcl, is what ships -- #45); the
+# width tracks the wrapper because the wrapper's m_axis is 64 bits wide now, so
+# leaving it at 32 would not build at all.
 set dma [create_bd_cell -type ip -vlnv xilinx.com:ip:axi_dma axi_dma_0]
 set_property -dict [list \
   CONFIG.c_include_sg {0} \
@@ -101,7 +106,7 @@ set_property -dict [list \
   CONFIG.c_m_axi_mm2s_data_width {64} \
   CONFIG.c_m_axis_mm2s_tdata_width {64} \
   CONFIG.c_m_axi_s2mm_data_width {64} \
-  CONFIG.c_s_axis_s2mm_tdata_width {32} \
+  CONFIG.c_s_axis_s2mm_tdata_width {64} \
   CONFIG.c_mm2s_burst_size {16} \
   CONFIG.c_s2mm_burst_size {16} \
 ] $dma

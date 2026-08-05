@@ -29,6 +29,43 @@ Bit-identity, not a tolerance: this bench asks whether the wrapper transports
 and frames faithfully, never whether the numbers are right. Numerical accuracy
 belongs to the bias gate in sim/test_ggx_control.py and must not be duplicated
 here at a looser bound -- a second, weaker accuracy gate is worse than none.
+
+THE STREAM IS PACKED 2:1 (issue #46). M_AXIS is 64 bits carrying two Oct32
+Samples per beat, Sample 2k in the low half and Sample 2k+1 in the high half.
+That is a bandwidth change, not a width restoration -- see the WIDTH HISTORY
+block in the wrapper. Because the reference phase captures the control's
+unpacked 32-bit stream, every wrapper comparison below unpacks first and
+compares SAMPLES; the beat framing is checked separately, as framing, so that a
+packing bug and a transport bug cannot be confused for each other.
+
+An odd Sample count is the case worth writing tests for: its final beat carries
+one Sample with tkeep = 0x0F. See test_odd_sample_count_ends_on_a_partial_beat.
+
+THERE IS NO THROUGHPUT GATE HERE, AND THAT IS A MEASURED DECISION, NOT AN
+OVERSIGHT. ADR-0003 names "II=1 survives" as the property to check first when
+elastic behaviour changes, so one was written: capture the cycle span of the
+reference run, re-measure it on the wrapper, and fail if the packer stretched
+it. It was then deleted, because this stimulus cannot support it. The reference
+run emits 32 Samples over 2,231 cycles -- about 70 cycles per Sample, because
+axis_ggx_control is latency-bound here and its per-burst work dominates. The
+packer's cadence is 2 cycles per beat. A packer defect would therefore have to
+be ~35x worse than the packer's entire budget before it moved the span at all,
+so the gate passed on every mutation tried, including one that deliberately
+gated the swallow on the downstream ready.
+
+Worth recording WHY that particular mutation is not even a defect, since it
+looks like one: gating the swallow on `pack_tready` costs nothing in steady
+state. Throughput there is set by whatever rate the downstream accepts beats,
+and both versions accept 2 Samples per accepted beat. It is a shallower buffer,
+not a slower one. The version in the RTL is still preferred -- it accepts
+unconditionally into a register that is by construction empty -- but the
+difference is one Sample of elasticity, and no black-box test at this boundary
+can see it.
+
+The honest statement of coverage is therefore: this bench gates CONTENT and
+FRAMING exhaustively, and does not gate RATE at all. Rate belongs to a bench
+whose stimulus is rate-bound. Do not add a span check back without first making
+the source stream faster than the packer.
 """
 import cocotb
 import json
@@ -79,7 +116,31 @@ else:
 
 
 class WrapperMonitor(AXISMonitor):
+    """AXISMonitor that also records tkeep.
+
+    The base monitor records data and TLAST only. With a packed stream tkeep is
+    payload, not decoration: it is the sole thing distinguishing a final beat
+    carrying one Sample from one carrying two, so a bench that cannot see it
+    cannot see the odd-length case at all.
+    """
+
     STRB_SIGNAL = STRB_NAME
+
+    async def _monitor_recv(self):
+        rising_edge = RisingEdge(self.clock)
+        strb = getattr(self.bus, self.STRB_SIGNAL)
+        while True:
+            await rising_edge
+            if self.bus.axis_tvalid.value and self.bus.axis_tready.value:
+                self.transactions += 1
+                self._recv(
+                    {
+                        "data": int(self.bus.axis_tdata.value),
+                        "keep": int(strb.value),
+                        "last": int(self.bus.axis_tlast.value),
+                        "cycle": int(get_sim_time(units="ns") // 10),
+                    }
+                )
 
 
 class WrapperDriver(AXISDriver):
@@ -96,7 +157,15 @@ class WrapperDriver(AXISDriver):
 #
 # The last two Commands are identical except for seed_base. That pair is the
 # cross-Command leakage check: back to back with no idle beats, each must still
-# produce exactly the Samples it produces alone, and the two must differ.
+# produce exactly the Samples it produces alone, and the two must differ. Both
+# carry an ODD Sample count, deliberately: an even pair cannot see the failure
+# this test exists for. With 2:1 packing, a packer that did not flush its held
+# low half at TLAST would pair the first Command's leftover Sample with the
+# second Command's first Sample, and every later Sample would shift by one --
+# but only when the first Command's count is odd. An even/even pair leaves the
+# packer empty at the boundary and the bug is invisible.
+#
+# Sample counts here: 1 (odd), 2, 12 (even), 7 (odd), 5 + 5 (odd, back to back).
 class Command(NamedTuple):
     """One Command, in the vocabulary CONTEXT.md fixes."""
 
@@ -132,14 +201,15 @@ class Command(NamedTuple):
 
 
 _rng = np.random.default_rng(4241)
-_V0, _V1, _V2, _VB = (make_view(_rng) for _ in range(4))
+_V0, _V1, _V2, _V3, _VB = (make_view(_rng) for _ in range(5))
 
 COMMANDS = [
     Command("min_burst",    0, 0x1234_5678, _V0, 0.35),
     Command("two_samples",  1, 0x0BAD_C0DE, _V1, 0.62),
     Command("multi_beat",  11, 0xA5A5_55AA, _V2, 0.12),
-    Command("b2b_first",    5, 0x5EED_0001, _VB, 0.47),
-    Command("b2b_second",   5, 0x5EED_0002, _VB, 0.47),
+    Command("odd_burst",    6, 0x0DD_00DD5, _V3, 0.28),
+    Command("b2b_first",    4, 0x5EED_0001, _VB, 0.47),
+    Command("b2b_second",   4, 0x5EED_0002, _VB, 0.47),
 ]
 
 
@@ -155,9 +225,23 @@ def command(name):
     raise KeyError(f"no Command named {name!r}")
 
 
-# Oct32 payload width, ADR-0001. The wrapper's M_AXIS_TDATA_WIDTH must equal
-# this exactly: one Sample per beat, no padding.
+# Oct32 payload width, ADR-0001. One Sample is 32 bits and that has not changed;
+# what changed in #46 is how many Samples ride one beat.
 OCT32_W = 32
+
+# The packed DMA-facing beat: two Oct32 Samples, low half first. 64 is not
+# padding and must never become one -- every one of these 64 bits is payload
+# whenever tkeep is 0xFF, and the only beat that is ever half empty is the final
+# beat of an odd-length Burst.
+PACKED_W = 64
+SAMPLES_PER_BEAT = PACKED_W // OCT32_W
+FULL_KEEP = (1 << (PACKED_W // 8)) - 1        # 0xFF, two Samples
+HALF_KEEP = (1 << (OCT32_W // 8)) - 1         # 0x0F, one Sample in the low half
+
+
+def beats_for(n_samples):
+    """Packed beats a Burst of `n_samples` Samples occupies."""
+    return (n_samples + SAMPLES_PER_BEAT - 1) // SAMPLES_PER_BEAT
 
 
 # ---------------------------------------------------------------------------
@@ -194,7 +278,9 @@ class Boundary:
         self._ready_task = None
 
     def _on_beat(self, transaction):
-        self.beats.append((int(transaction["data"]), int(transaction["last"])))
+        self.beats.append(
+            (int(transaction["data"]), int(transaction["keep"]), int(transaction["last"]))
+        )
 
     def _on_cmd_beat(self, transaction):
         self.cmd_cycles.append(int(get_sim_time(units="ns") // 10))
@@ -234,6 +320,10 @@ class Boundary:
     async def drain(self, expected, settle=250):
         """Wait for exactly `expected` beats, then prove no more arrive.
 
+        Beats, not Samples: on the wrapper's packed port those differ, and the
+        caller converts with beats_for(). Counting the wrong unit here would
+        make every odd-length Burst time out one beat short of its expectation.
+
         The trailing settle is not padding: "exactly burst_len Samples" is only
         half-checked by counting up to the expected number. An over-long stream
         -- a duplicated beat, a stale Sample leaking out of a skid buffer -- is
@@ -272,13 +362,66 @@ async def boundary(dut):
 def split_by_last(beats):
     """Beat list -> one list per Command, cut on TLAST."""
     out, cur = [], []
-    for word, last in beats:
-        cur.append((word, last))
-        if last:
+    for beat in beats:
+        cur.append(beat)
+        if beat[-1]:
             out.append(cur)
             cur = []
     assert not cur, f"{len(cur)} beat(s) after the final TLAST -- unterminated burst"
     return out
+
+
+def unpack(label, beats):
+    """Packed 64-bit beats -> (Sample words, framing complaints).
+
+    Returns the complaints rather than asserting, so a caller comparing several
+    Bursts reports every one of them instead of dying on the first. The Samples
+    are returned regardless, so a framing failure and a transport failure are
+    both visible from one run instead of masking each other.
+
+    The framing rules, all of which are the wrapper's contract with the DMA:
+      - every beat but the last carries two Samples (tkeep 0xFF);
+      - the last carries two (0xFF) or, for an odd Sample count, one in the LOW
+        half (0x0F) -- contiguous from the LSB, which is what the S2MM
+        indeterminate-BTT byte counter requires;
+      - TLAST on the last beat and only there.
+    """
+    samples, bad = [], []
+    for i, (data, keep, last) in enumerate(beats):
+        final = i == len(beats) - 1
+        if last != int(final):
+            bad.append(f"{label}: beat {i} TLAST {last}, expected {int(final)}")
+        if keep == FULL_KEEP:
+            n = SAMPLES_PER_BEAT
+        elif keep == HALF_KEEP and final:
+            n = 1
+        else:
+            where = "final beat" if final else f"beat {i} (not the final beat)"
+            bad.append(
+                f"{label}: tkeep 0x{keep:02x} on {where}; expected "
+                f"0x{FULL_KEEP:02x}"
+                + (f", or 0x{HALF_KEEP:02x} for one Sample" if final else "")
+            )
+            n = SAMPLES_PER_BEAT
+        for k in range(n):
+            samples.append((data >> (k * OCT32_W)) & ((1 << OCT32_W) - 1))
+    return samples, bad
+
+
+def ref_samples(per_cmd):
+    """Reference capture (one 32-bit beat per Sample) -> plain Sample words."""
+    return [word for word, *_ in per_cmd]
+
+
+def diff_samples(label, got, exp):
+    """First few Sample-level differences, most useful first."""
+    if len(got) != len(exp):
+        return [f"{label}: {len(got)} Samples, expected {len(exp)}"]
+    return [
+        f"{label}: Sample {i} 0x{g:08x} != 0x{e:08x}"
+        for i, (g, e) in enumerate(zip(got, exp))
+        if g != e
+    ]
 
 
 def load_reference():
@@ -294,17 +437,22 @@ def load_reference():
     return [[tuple(b) for b in per_cmd] for per_cmd in ref["samples"]]
 
 
-def diff_beats(label, got, exp):
-    """First few bit-level differences, most useful first."""
-    if len(got) != len(exp):
-        return [f"{label}: {len(got)} beats, expected {len(exp)}"]
-    bad = []
-    for i, ((gw, gl), (ew, el)) in enumerate(zip(got, exp)):
-        if gw != ew:
-            bad.append(f"{label}: beat {i} tdata 0x{gw:08x} != 0x{ew:08x}")
-        if gl != el:
-            bad.append(f"{label}: beat {i} TLAST {gl} != {el}")
-    return bad
+def check_burst(cmd, beats, ref):
+    """One Burst against its reference: framing, then Samples. Returns complaints.
+
+    Beat count is checked before unpacking, because "12 beats where 6 were
+    expected" localises a packing failure immediately, whereas the Sample-level
+    diff it would otherwise produce reads as 12 wrong Samples.
+    """
+    exp_samples = ref_samples(ref)
+    exp_beats = beats_for(len(exp_samples))
+    if len(beats) != exp_beats:
+        return [
+            f"{cmd.name}: {len(beats)} packed beats for {len(exp_samples)} "
+            f"Samples, expected {exp_beats} ({SAMPLES_PER_BEAT} Samples per beat)"
+        ]
+    got_samples, bad = unpack(cmd.name, beats)
+    return bad + diff_samples(cmd.name, got_samples, exp_samples)
 
 
 def assert_bit_identical(cmds, got_per_cmd, ref_per_cmd, why):
@@ -315,7 +463,7 @@ def assert_bit_identical(cmds, got_per_cmd, ref_per_cmd, why):
     )
     failures = []
     for cmd, got, exp in zip(cmds, got_per_cmd, ref_per_cmd):
-        failures += diff_beats(cmd.name, got, exp)
+        failures += check_burst(cmd, got, exp)
     assert not failures, f"{why} (first 8):\n  " + "\n  ".join(failures[:8])
 
 
@@ -365,23 +513,32 @@ async def capture_direct_control_reference(dut):
 # ---------------------------------------------------------------------------
 
 @cocotb.test(skip=PHASE != "wrapper")
-async def test_sample_beat_width_is_one_oct32_word(dut):
-    """Case 2. M_AXIS carries one Oct32 word per beat, with no padding.
+async def test_sample_beat_carries_two_oct32_words(dut):
+    """Case 2. M_AXIS is 64 bits carrying two Oct32 Samples -- payload, not padding.
 
-    This is the test the ticket was written for: re-widening the stream must
-    fail here. It cannot be caught by comparing data, because a wider stream
-    zero-EXTENDS the payload -- 0x0000...WORD and 0xWORD have the same integer
-    value, so a bit-identity check on tdata passes a 128-bit stream carrying 32
-    bits of payload, which is exactly the bug that shipped.
+    The width assertion is still the point of this test, but the bar moved with
+    #46. 64 bits is legitimate here only because two Samples ride each beat; the
+    thing that must still fail is a stream WIDER than its payload, which is the
+    bug that shipped for the whole Oct32 era. Data comparison cannot catch that
+    on its own -- a wider stream zero-EXTENDS, so 0x0000...WORD and 0xWORD have
+    the same integer value and a bit-identity check on tdata passes a 128-bit
+    stream carrying 32 bits of payload.
+
+    What separates this width from that one is that every bit is accounted for:
+    the packing tests below decode BOTH halves of each beat and compare them
+    against distinct reference Samples, so a beat whose upper half were padding
+    would fail there, not merely here.
     """
-    assert len(dut.m_axis_tdata) == OCT32_W, (
-        f"M_AXIS_TDATA_WIDTH is {len(dut.m_axis_tdata)}, must be {OCT32_W}: one "
-        f"Oct32 word per beat with no padding (ADR-0001). A wider stream is "
-        f"dead DDR traffic and forces a width converter into the block design -- "
-        f"see the WIDTH HISTORY note in hdl/axis_ggx_control_dma_wrapper.v"
+    assert len(dut.m_axis_tdata) == PACKED_W, (
+        f"M_AXIS_TDATA_WIDTH is {len(dut.m_axis_tdata)}, must be {PACKED_W}: "
+        f"{SAMPLES_PER_BEAT} Oct32 Samples per beat (#46). Widening beyond the "
+        f"packed payload is dead DDR traffic and forces a width converter into "
+        f"the block design -- see the WIDTH HISTORY note in "
+        f"hdl/axis_ggx_control_dma_wrapper.v"
     )
-    assert len(dut.m_axis_tkeep) == OCT32_W // 8, (
-        f"m_axis_tkeep is {len(dut.m_axis_tkeep)} bits, must be {OCT32_W // 8}"
+    assert len(dut.m_axis_tkeep) == PACKED_W // 8, (
+        f"m_axis_tkeep is {len(dut.m_axis_tkeep)} bits, must be {PACKED_W // 8} "
+        f"-- the odd-length final beat is signalled by tkeep and nothing else"
     )
     assert len(dut.s_axis_tdata) == 64, (
         f"S_AXIS_TDATA_WIDTH is {len(dut.s_axis_tdata)}, must be 64: the Command "
@@ -411,7 +568,7 @@ async def test_command_layout_matches_direct_control(dut):
     """
     b = await boundary(dut)
     ref = load_reference()
-    total = sum(c.samples for c in COMMANDS)
+    total = sum(beats_for(c.samples) for c in COMMANDS)
 
     for cmd in COMMANDS:
         b.issue(cmd)
@@ -426,29 +583,97 @@ async def test_command_layout_matches_direct_control(dut):
 
 @cocotb.test(skip=PHASE != "wrapper")
 async def test_burst_len_and_tlast(dut):
-    """Case 3. Exactly burst_len+1 Samples, TLAST on the last and only the last.
+    """Case 3. Exactly burst_len+1 Samples, TLAST on the last beat and only there.
 
     Covers the burst_len=0 edge (one Sample, whose only beat is also TLAST --
-    the case where "first" and "last" coincide) and a Command spanning several
-    beats. The count itself is enforced by Boundary.drain, which keeps watching
-    past the expected beat.
+    the case where "first" and "last" coincide, and which is now also a partial
+    beat), an even count, and a Command spanning several beats. The count itself
+    is enforced by Boundary.drain, which keeps watching past the expected beat.
     """
     b = await boundary(dut)
     ref = load_reference()
 
-    for name in ("min_burst", "two_samples", "multi_beat"):
+    for name in ("min_burst", "two_samples", "multi_beat", "odd_burst"):
         idx, cmd = command(name)
-        n = cmd.samples
+        n_beats = beats_for(cmd.samples)
         b.issue(cmd)
-        got = await b.drain(n)
+        got = await b.drain(n_beats)
 
-        assert len(got) == n, f"{cmd.name}: {len(got)} Samples, expected {n}"
-        lasts = [i for i, (_, last) in enumerate(got) if last]
-        assert lasts == [n - 1], (
-            f"{cmd.name}: TLAST asserted on beats {lasts}, expected only beat {n - 1}"
+        assert len(got) == n_beats, (
+            f"{cmd.name}: {len(got)} beats for {cmd.samples} Samples, expected "
+            f"{n_beats}"
         )
-        assert not diff_beats(cmd.name, got, ref[idx]), (
-            f"{cmd.name}: stream differs from the direct control run when issued alone"
+        lasts = [i for i, beat in enumerate(got) if beat[-1]]
+        assert lasts == [n_beats - 1], (
+            f"{cmd.name}: TLAST asserted on beats {lasts}, expected only beat "
+            f"{n_beats - 1}"
+        )
+        failures = check_burst(cmd, got, ref[idx])
+        assert not failures, (
+            f"{cmd.name}: stream differs from the direct control run when issued "
+            f"alone:\n  " + "\n  ".join(failures[:8])
+        )
+
+
+@cocotb.test(skip=PHASE != "wrapper")
+async def test_odd_sample_count_ends_on_a_partial_beat(dut):
+    """#46. An odd Sample count flushes its last Sample on a tkeep=0x0F beat.
+
+    THE DECISION THIS PINS: partial tkeep, not a padding Sample.
+
+    The alternative was to emit a full 64-bit beat with a junk Sample in the
+    high half. That was rejected on the evidence, not on taste. The S2MM path
+    that ships (route B, Simple DMA, C_INCLUDE_SG=0) runs the DataMover's
+    indeterminate-BTT store-and-forward block, which derives each beat's byte
+    count from tkeep -- axi_datamover_stbs_set_nodre's lookup returns 4 for
+    "00001111" -- and reports the total in S2MM_LENGTH. So a partial final beat
+    is the mechanism that path is built around, and the host reads back exactly
+    4 x (burst_len+1) bytes with nothing to trim. Padding instead would put
+    4 bytes MORE on the stream than the Command's BTT, which is the S2MM
+    overlength condition, and would hand the host a Sample it must know to
+    ignore. The strobes are contiguous from the LSB, which that same lookup
+    requires: sparse strobes return a count of 0.
+
+    tkeep is only carried to the DMA because HAS_TKEEP propagates through
+    axis_smp_cdc in the block design. If a future BD edit drops it, the DMA sees
+    all-ones on the final beat and silently writes 4 junk bytes -- this test
+    stays green in that case, because it observes the wrapper's port. The BD
+    note in vivado/build_bd_project_2clk.tcl is what guards that half.
+    """
+    b = await boundary(dut)
+    ref = load_reference()
+
+    for name in ("min_burst", "odd_burst", "two_samples"):
+        idx, cmd = command(name)
+        odd = cmd.samples % SAMPLES_PER_BEAT != 0
+        b.issue(cmd)
+        got = await b.drain(beats_for(cmd.samples))
+
+        keeps = [keep for _, keep, _ in got]
+        assert all(k == FULL_KEEP for k in keeps[:-1]), (
+            f"{cmd.name}: tkeep {[hex(k) for k in keeps[:-1]]} before the final "
+            f"beat; every non-final beat carries {SAMPLES_PER_BEAT} Samples"
+        )
+        exp_keep = HALF_KEEP if odd else FULL_KEEP
+        assert keeps[-1] == exp_keep, (
+            f"{cmd.name}: {cmd.samples} Samples, so the final beat's tkeep must "
+            f"be 0x{exp_keep:02x}, got 0x{keeps[-1]:02x}. An odd Sample count "
+            f"ends on one Sample in the LOW half; padding it out to a full beat "
+            f"would put 4 bytes more than BTT on the S2MM stream"
+        )
+        if odd:
+            # The unused half must not carry a stale Sample. tkeep says the DMA
+            # will not write it, but a leftover here means the packer is holding
+            # a Sample past TLAST -- which is the leakage the b2b test then sees.
+            high = got[-1][0] >> OCT32_W
+            assert high == 0, (
+                f"{cmd.name}: the final beat's unused high half is 0x{high:08x}, "
+                f"expected 0 -- the packer is carrying a Sample past TLAST"
+            )
+        failures = check_burst(cmd, got, ref[idx])
+        assert not failures, (
+            f"{cmd.name}: partial-beat Burst does not match the direct control "
+            f"run:\n  " + "\n  ".join(failures[:8])
         )
 
 
@@ -456,14 +681,17 @@ async def test_burst_len_and_tlast(dut):
 async def test_backpressure_is_bit_identical(dut):
     """Case 4. Randomised m_axis_tready and gapped s_axis_tvalid change nothing.
 
-    The wrapper is two axis_skid_buffers, and a skid buffer is exactly where a
-    beat gets dropped, duplicated or reordered under stall. Compared against the
-    no-stall reference bit for bit: under correct backpressure the stream is not
-    merely close to the unstalled one, it is the same stream.
+    The wrapper is two axis_skid_buffers with a 2:1 gather between them, and
+    both are exactly where a beat gets dropped, duplicated or reordered under
+    stall. The packer adds a held half-beat of state that only exists while a
+    Burst is mid-flight, so a stall landing between the two halves of a beat is
+    the interesting case and randomised ready is how it gets hit. Compared
+    against the no-stall reference bit for bit: under correct backpressure the
+    stream is not merely close to the unstalled one, it is the same stream.
     """
     b = await boundary(dut)
     ref = load_reference()
-    total = sum(c.samples for c in COMMANDS)
+    total = sum(beats_for(c.samples) for c in COMMANDS)
 
     rng = np.random.default_rng(90210)
 
@@ -499,6 +727,13 @@ async def test_back_to_back_commands_do_not_leak(dut):
     boundary shows up as one Command's Sample appearing in the other's burst
     rather than as noise. The wrapper is where such a beat would be held: its
     output skid still has a Sample in it when the next Command's beats arrive.
+
+    Both Commands carry an ODD Sample count, which is what makes this test able
+    to see the packer's own leakage mode: the packer holds a low half between
+    Samples, and if it did not flush that half at TLAST it would pair the first
+    Command's last Sample with the second Command's first, shifting every
+    Sample after the boundary by one. With even counts the packer is empty at
+    the boundary and that bug is invisible.
     """
     b = await boundary(dut)
     ref = load_reference()
@@ -512,7 +747,9 @@ async def test_back_to_back_commands_do_not_leak(dut):
 
     b.issue(c0)
     b.issue(c1)  # queued with no pause between them
-    per_cmd = split_by_last(await b.drain(c0.samples + c1.samples))
+    per_cmd = split_by_last(
+        await b.drain(beats_for(c0.samples) + beats_for(c1.samples))
+    )
 
     # "Without idle cycles between them" is the stimulus the ticket specifies,
     # and the driver's handshake protocol is not obviously capable of it -- it
@@ -586,6 +823,21 @@ def check_inner_instantiation_width():
     )
     # GGX_OUT_W or the literal it equals -- the check is on the WIDTH, not on
     # the spelling, so a correct `.C_M00_AXIS_TDATA_WIDTH(32)` must not fail it.
+    # The DMA-facing default. The cocotb tests assert the elaborated port width,
+    # which is the same thing only while the BD leaves the parameter alone --
+    # and the BD does not set it. A default of anything but PACKED_W would ship
+    # an unpacked stream to hardware behind a green bench.
+    default_w = re.search(
+        r"parameter\s+M_AXIS_TDATA_WIDTH\s*=\s*(\d+)", src
+    )
+    assert default_w, f"{WRAPPER_SRC.name}: no M_AXIS_TDATA_WIDTH parameter found"
+    assert int(default_w.group(1)) == PACKED_W, (
+        f"{WRAPPER_SRC.name}: M_AXIS_TDATA_WIDTH defaults to {default_w.group(1)}, "
+        f"must be {PACKED_W} -- {SAMPLES_PER_BEAT} packed Oct32 Samples per beat "
+        f"(#46). The block design does not override it, so this default is what "
+        f"reaches hardware"
+    )
+
     assert out_w.group(1) in ("GGX_OUT_W", str(OCT32_W)), (
         f"{WRAPPER_SRC.name}: u_axis_ggx_control is instantiated at "
         f"C_M00_AXIS_TDATA_WIDTH({out_w.group(1)}), must be GGX_OUT_W (={OCT32_W}). "
@@ -593,7 +845,10 @@ def check_inner_instantiation_width():
         f"wrapper; the padding is invisible at the wrapper's ports, which is why "
         f"this is checked here and not in a cocotb test"
     )
-    print("structural guard: u_axis_ggx_control at GGX_OUT_W = 32, no padding")
+    print(
+        f"structural guard: u_axis_ggx_control at GGX_OUT_W = {OCT32_W}, "
+        f"M_AXIS_TDATA_WIDTH = {PACKED_W} ({SAMPLES_PER_BEAT} Samples per beat)"
+    )
 
 
 # ---------------------------------------------------------------------------
