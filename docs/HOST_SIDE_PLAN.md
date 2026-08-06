@@ -171,3 +171,39 @@ decide on SG.**
 - **Board numbers do not go in `sim/timing_history.csv`.**
 - **The Zybo's clock is wrong** (stamps 2022). Trust the manifest tag and git
   SHA, not CSV timestamps.
+
+## The in-transfer ceiling is not one number — it DEGRADES with transfer length
+
+Measured 2026-08-06 on `ggx_2clk_150_200_btt20` (`sw/ggx_rate_vs_size.py`), rate
+implied against a 1-Sample baseline so host cost cancels:
+
+| Samples | streaming | implied |
+|---|---|---|
+| 8,192 | 19.4 us | 422 MSample/s |
+| 16,384 | 57.4 us | 285 MSample/s |
+| 32,768 | 159.4 us | 205 MSample/s |
+| 65,536 | 355.3 us | **184 MSample/s** |
+
+Ignore n <= 4,096: the streaming term there is under the noise and the method
+returns physically impossible rates (5,594 MSample/s at n=4,096). Same limitation
+as the length sweep, and for the same reason.
+
+**A rate that FALLS with length is a buffer draining, not a bandwidth limit.**
+Fitting the two largest points: an effective buffer of **~6,100 Samples (~24 KB)**
+absorbing the start at full speed, behind a sustained sink of
+**~167 MSample/s (~669 MB/s)**.
+
+**So the honest steady-state ceiling is ~167 MSample/s, not 183.** The 183 figure
+is what a 65,536-Sample transfer averages *including* the buffer's head start;
+anything longer converges downward. Quote 167 for sustained streaming and 184
+only for transfers of exactly this size.
+
+Context for how much is left on the table: 669 MB/s is **56% of HP1's 1200 MB/s**
+and only **16% of the DDR3's ~4.26 GB/s**. So DDR itself is nowhere near
+saturated -- the limit is in the HP port path, the interconnect, or the
+DataMover's write side. That is where a further DDR experiment should look, not
+at the memory.
+
+**Diminishing returns, stated plainly:** the host fix (Python -> C) is worth
+~2x, from 86 to ~165 MSample/s. Everything on the DDR side is worth at most a
+further ~20% and may not be reachable at all. **Do the host fix first.**
