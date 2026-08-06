@@ -106,6 +106,8 @@ set_property used_in_implementation false [get_files /home/darchb/Projects/FPGA-
 read_xdc dont_touch.xdc
 set_property used_in_implementation false [get_files dont_touch.xdc]
 set_param ips.enableIPCacheLiteLoad 1
+
+read_checkpoint -auto_incremental -incremental /home/darchb/Projects/FPGA-GGX-Sampler/vivado/ggx_bd_2clk_btt20/ggx_bd.srcs/utils_1/imports/synth_1/design_1_wrapper.dcp
 close [open __synthesis_is_running__ w]
 
 OPTRACE "synth_design" START { }

@@ -44,10 +44,22 @@ SENTINEL = 0xDEADBEEF
 # expected -- with margin.
 SENTINEL_SLOTS = 4
 
-# S2MM_LENGTH, the byte count the DMA reports for the completed transfer
-# (PG021 register map, S2MM channel at offset 0x30 within the DMA).
+# AXI DMA register map (PG021). Read directly rather than through PYNQ's
+# channel properties: MEASURED on PYNQ 3.0.1, recvchannel.transferred returns 0
+# while S2MM_LENGTH correctly reads the byte count. The register is the DMA's
+# own report and is what the whole tkeep measurement rests on, so it is read
+# from the source.
+MM2S_DMASR = 0x04
+S2MM_DMASR = 0x34
 S2MM_LENGTH_OFF = 0x58
 DMA_REG_SPAN = 0x100
+# DMASR bit 12, IOC_Irq: set by hardware when a transfer completes,
+# write-1-to-clear. Cleared before arming and polled after, which gives an
+# unambiguous per-transfer completion edge. Polling `idle` instead has a race --
+# a transfer that has not yet started still reads idle, so the wait returns
+# immediately, and for the timing sweep that would silently under-measure.
+DMASR_IOC_IRQ = 1 << 12
+DMASR_ERR_MASK = (1 << 4) | (1 << 5) | (1 << 6)   # DMAIntErr, DMASlvErr, DMADecErr
 
 
 class BurstResult(NamedTuple):
@@ -115,12 +127,11 @@ class GgxLane:
         self._cmd = allocate(shape=(self.CMD_BYTES,), dtype=np.uint8)
         self._out = allocate(shape=(self.max_samples + SENTINEL_SLOTS,), dtype=np.uint32)
 
-        # recvchannel.transferred is the clean way to read the completed byte
-        # count; older PYNQ lacks it, so fall back to S2MM_LENGTH over MMIO.
-        self._mmio = None
-        if not hasattr(self.dma.recvchannel, "transferred"):
-            phys = self.ol.ip_dict["axi_dma_0"]["phys_addr"]
-            self._mmio = MMIO(phys, DMA_REG_SPAN)
+        # Always map the registers. PYNQ 3.0.1's recvchannel.transferred was
+        # measured returning 0 on this board while S2MM_LENGTH read correctly,
+        # so the register is the source of truth and the property is not used.
+        phys = self.ol.ip_dict["axi_dma_0"]["phys_addr"]
+        self._mmio = MMIO(phys, DMA_REG_SPAN)
 
     # -- lifecycle -----------------------------------------------------------
     def close(self):
@@ -138,22 +149,41 @@ class GgxLane:
 
     # -- the transfer --------------------------------------------------------
     def _reported_bytes(self):
-        if self._mmio is not None:
-            return int(self._mmio.read(S2MM_LENGTH_OFF))
-        return int(self.dma.recvchannel.transferred)
+        return int(self._mmio.read(S2MM_LENGTH_OFF))
 
-    def _wait(self, channel, name, timeout_s):
-        """wait() with a deadline. PYNQ's own wait() never gives up."""
+    def _arm_clear(self):
+        """Clear both completion flags so this transfer's edge is unambiguous."""
+        self._mmio.write(MM2S_DMASR, DMASR_IOC_IRQ)
+        self._mmio.write(S2MM_DMASR, DMASR_IOC_IRQ)
+
+    def _wait_ioc(self, sr_off, name, timeout_s):
+        """Wait for this channel's completion flag, with a deadline.
+
+        Waits on IOC_Irq rather than `idle` because a transfer that has not yet
+        started still reads idle -- the wait would return immediately, and in
+        the timing sweep that under-measures the wall time being fitted.
+        """
         deadline = time.monotonic() + timeout_s
-        while not channel.idle:
+        while True:
+            sr = self._mmio.read(sr_off)
+            if sr & DMASR_ERR_MASK:
+                raise RuntimeError(
+                    f"{name} reported a DMA error (DMASR 0x{sr:08x}): "
+                    f"{'DMAIntErr ' if sr & (1<<4) else ''}"
+                    f"{'DMASlvErr ' if sr & (1<<5) else ''}"
+                    f"{'DMADecErr' if sr & (1<<6) else ''}"
+                )
+            if sr & DMASR_IOC_IRQ:
+                return
             if time.monotonic() > deadline:
                 raise TimeoutError(
-                    f"{name} did not complete within {timeout_s:.1f}s. If this is "
-                    f"the FIRST transfer, suspect the arming order (recv must be "
-                    f"armed before send) or a stalled stream; the Lane will "
-                    f"backpressure forever with nowhere to put Samples."
+                    f"{name} did not complete within {timeout_s:.1f}s "
+                    f"(DMASR 0x{sr:08x}). If this is the FIRST transfer, suspect "
+                    f"the arming order -- recv must be armed before send -- or a "
+                    f"stalled stream; the Lane backpressures forever with nowhere "
+                    f"to put Samples."
                 )
-            time.sleep(0.0002)
+            time.sleep(0.00002)
 
     def run_beats(self, beats, n_samples, timeout_s=10.0):
         """DMA three pre-packed Command beats; return the Burst.
@@ -178,11 +208,12 @@ class GgxLane:
         self._out[:n_samples] = 0
         self._out[n_samples:n_samples + SENTINEL_SLOTS] = SENTINEL
 
+        self._arm_clear()
         t0 = time.perf_counter_ns()
         self.dma.recvchannel.transfer(self._out, nbytes=expected_bytes)
         self.dma.sendchannel.transfer(self._cmd, nbytes=self.CMD_BYTES)
-        self._wait(self.dma.sendchannel, "sendchannel (MM2S, the Command)", timeout_s)
-        self._wait(self.dma.recvchannel, "recvchannel (S2MM, the Samples)", timeout_s)
+        self._wait_ioc(MM2S_DMASR, "sendchannel (MM2S, the Command)", timeout_s)
+        self._wait_ioc(S2MM_DMASR, "recvchannel (S2MM, the Samples)", timeout_s)
         wall_ns = time.perf_counter_ns() - t0
 
         reported = self._reported_bytes()

@@ -1,0 +1,6 @@
+config,samples,min_us,p50_us,note,tag,git_sha,strategy,wns_ns,timing_met,c_sg_length_width,captured
+busy-poll on DMASR (no sleep),4095,470.89,477.02,,ggx_2clk_150_200_btt14,437b6e5d1,Performance_Explore,0.076,True,14,2022-10-26T13:28:52
+poll with time.sleep(20us),4095,472.01,476.3,"if this matches busy-poll, granularity is not the cost",ggx_2clk_150_200_btt14,437b6e5d1,Performance_Explore,0.076,True,14,2022-10-26T13:28:52
+PYNQ sendchannel.wait()/recvchannel.wait(),4095,756.28,768.8,"PYNQ's own wait, for comparison",ggx_2clk_150_200_btt14,437b6e5d1,Performance_Explore,0.076,True,14,2022-10-26T13:28:52
+transfer() calls alone,4095,414.49,417.95,"host-side only, no waiting",ggx_2clk_150_200_btt14,437b6e5d1,Performance_Explore,0.076,True,14,2022-10-26T13:28:52
+"1 Sample, busy-poll",1,455.4,459.23,"fixed cost, minimal streaming",ggx_2clk_150_200_btt14,437b6e5d1,Performance_Explore,0.076,True,14,2022-10-26T13:28:52

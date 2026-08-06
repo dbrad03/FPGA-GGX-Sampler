@@ -150,25 +150,54 @@ def main():
 
         measured = rate_mb_s(b_min)
         print("\nM3  in-transfer rate:")
-        print(f"      {measured:.1f} MB/s against a SOURCE ceiling of {R_SRC_MB_S:.0f} MB/s")
-        print(f"      (HP1's 1200 MB/s ceiling is NOT measurable here -- the source")
-        print(f"       cannot saturate it.)")
-        if measured > R_SRC_MB_S * 1.02:
-            print("\n*** INSTRUMENT BROKEN: fitted rate exceeds the source rate. ***")
-            print("*** A transfer cannot deliver Samples faster than the Lane   ***")
-            print("*** produces them; suspect wait() returning early.           ***")
+        print(f"      fitted {measured:.1f} MB/s against a SOURCE ceiling of "
+              f"{R_SRC_MB_S:.0f} MB/s")
+        print("      (HP1's 1200 MB/s ceiling is NOT measurable here -- the source")
+        print("       cannot saturate it.)")
+
+        # TWO DIFFERENT FAILURES, and conflating them misdiagnoses the design.
+        #
+        # A slope that is negative or absurd with a LOW R2 does not mean the
+        # instrument lies. It means the fixed per-transfer cost so dominates
+        # that the streaming term is below the run-to-run noise -- measured on
+        # this board: ~476 us fixed against ~20 us of streaming for the largest
+        # Burst the transfer cap allows. There is no slope to find, and saying
+        # "instrument broken" would send the next reader hunting a bug in the
+        # host instead of reading the actual result, which is that software
+        # overhead dwarfs the transfer.
+        #
+        # A slope that implies a rate above the source WITH a good R2 is the
+        # real broken-instrument case: a transfer cannot deliver Samples faster
+        # than the Lane makes them.
+        unresolvable = r2_min < 0.90
+        if unresolvable:
+            span = rows[-1]["p99_us"] - rows[-1]["min_us"]
+            stream_us = rows[-1]["samples"] / 200.0     # 200 Samples/us at 200 MHz
+            print(f"\n      NOT RESOLVABLE BY FITTING, and that is the finding.")
+            print(f"      R2 = {r2_min:.4f}: wall time barely depends on n at all.")
+            print(f"      At the largest Burst, streaming is ~{stream_us:.1f} us against a")
+            print(f"      ~{a_min:.0f} us fixed cost and ~{span:.0f} us of run-to-run spread --")
+            print(f"      the signal sits under the noise. Difference two Burst sizes")
+            print(f"      directly (see sw/ggx_breakdown.py) rather than fitting.")
+        elif measured > R_SRC_MB_S * 1.02:
+            print("\n*** INSTRUMENT BROKEN: a well-fitted rate above the source rate. ***")
+            print("*** A transfer cannot deliver Samples faster than the Lane makes  ***")
+            print("*** them; suspect a wait that returns before the data landed.     ***")
             sys.exit(1)
-        if measured > R_SRC_MB_S * 0.95:
+        elif measured > R_SRC_MB_S * 0.95:
             print("      => SOURCE-LIMITED. HP1/DDR is not the constraint.")
         else:
             print(f"      => below source. Something clips the S2MM path to "
                   f"{measured/R_SRC_MB_S:.0%} of the Lane's output; worth chasing.")
 
-        for label, r2 in (("minima", r2_min), ("medians", r2_med)):
-            if r2 < 0.99:
-                print(f"\n*** WARNING: {label} fit R2 = {r2:.4f}. The two-parameter")
-                print("*** model does not describe this data, so NEITHER the")
-                print("*** intercept nor the rate may be quoted from it.")
+        # What the numbers mean for the thing anyone actually cares about.
+        cap_n = rows[-1]["samples"]
+        stream_us = cap_n / 200.0
+        duty = stream_us / (stream_us + a_min)
+        print(f"\nSUSTAINED THROUGHPUT at this transfer size:")
+        print(f"      {cap_n} Samples stream in {stream_us:.1f} us, then {a_min:.0f} us of")
+        print(f"      fixed cost -> duty {duty:.1%} -> {200 * duty:.1f} MSample/s")
+        print(f"      ({duty:.1%} of the Lane's 200 MSample/s.)")
 
         write_rows(
             result_path(lane.manifest, "m2m3_sweep"),

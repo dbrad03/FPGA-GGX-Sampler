@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<GenRun Id="synth_1" LaunchPart="xc7z020clg400-1" LaunchTime="1785990888">
+<GenRun Id="synth_1" LaunchPart="xc7z020clg400-1" LaunchTime="1785992573" LaunchIncrCheckpoint="$PSRCDIR/utils_1/imports/synth_1/design_1_wrapper.dcp">
   <File Type="VDS-TIMINGSUMMARY" Name="design_1_wrapper_timing_summary_synth.rpt"/>
   <File Type="RDS-DCP" Name="design_1_wrapper.dcp"/>
   <File Type="RDS-UTIL-PB" Name="design_1_wrapper_utilization_synth.pb"/>
@@ -190,6 +190,14 @@
   </FileSet>
   <FileSet Name="utils" Type="Utils" RelSrcDir="$PSRCDIR/utils_1" RelGenDir="$PGENDIR/utils_1">
     <Filter Type="Utils"/>
+    <File Path="$PSRCDIR/utils_1/imports/synth_1/design_1_wrapper.dcp">
+      <FileInfo>
+        <Attr Name="UsedIn" Val="synthesis"/>
+        <Attr Name="UsedIn" Val="implementation"/>
+        <Attr Name="UsedInSteps" Val="synth_1"/>
+        <Attr Name="AutoDcp" Val="1"/>
+      </FileInfo>
+    </File>
     <Config>
       <Option Name="TopAutoSet" Val="TRUE"/>
     </Config>
@@ -201,11 +209,11 @@
   <BlockFileSet Type="BlockSrcs" Name="design_1_axi_mem_intercon_imp_auto_pc_0"/>
   <BlockFileSet Type="BlockSrcs" Name="design_1_axi_mem_intercon_1_imp_auto_pc_0"/>
   <BlockFileSet Type="BlockSrcs" Name="design_1_axis_smp_cdc_0"/>
-  <BlockFileSet Type="BlockSrcs" Name="design_1_rst_dp_200M_0"/>
-  <BlockFileSet Type="BlockSrcs" Name="design_1_processing_system7_0_0"/>
-  <BlockFileSet Type="BlockSrcs" Name="design_1_axi_dma_0_0"/>
+  <BlockFileSet Type="BlockSrcs" Name="design_1_axis_cmd_cdc_0"/>
   <BlockFileSet Type="BlockSrcs" Name="design_1_rst_ps7_0_150M_0"/>
   <BlockFileSet Type="BlockSrcs" Name="design_1_ps7_0_axi_periph_imp_auto_pc_0"/>
   <BlockFileSet Type="BlockSrcs" Name="design_1_ggx_0_0"/>
-  <BlockFileSet Type="BlockSrcs" Name="design_1_axis_cmd_cdc_0"/>
+  <BlockFileSet Type="BlockSrcs" Name="design_1_axi_dma_0_0"/>
+  <BlockFileSet Type="BlockSrcs" Name="design_1_rst_dp_200M_0"/>
+  <BlockFileSet Type="BlockSrcs" Name="design_1_processing_system7_0_0"/>
 </GenRun>
