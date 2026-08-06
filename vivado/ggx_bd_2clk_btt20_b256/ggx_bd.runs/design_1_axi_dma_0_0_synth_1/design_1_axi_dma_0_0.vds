@@ -839,3 +839,122 @@ Start Final Netlist Cleanup
 ---------------------------------------------------------------------------------
 Finished Final Netlist Cleanup
 ---------------------------------------------------------------------------------
+INFO: [Synth 8-3295] tying undriven pin I_AXI_DMA_REG_MODULE/strm_valid_int2_inferred:in0 to constant 0
+INFO: [Synth 8-3295] tying undriven pin I_AXI_DMA_REG_MODULE/strm_valid_int_cdc_to_inferred:in0 to constant 0
+---------------------------------------------------------------------------------
+Finished IO Insertion : Time (s): cpu = 00:00:58 ; elapsed = 00:01:42 . Memory (MB): peak = 2680.492 ; gain = 972.570 ; free physical = 890 ; free virtual = 22058
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start Renaming Generated Instances
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Finished Renaming Generated Instances : Time (s): cpu = 00:00:58 ; elapsed = 00:01:42 . Memory (MB): peak = 2680.492 ; gain = 972.570 ; free physical = 891 ; free virtual = 22112
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start Rebuilding User Hierarchy
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Finished Rebuilding User Hierarchy : Time (s): cpu = 00:00:58 ; elapsed = 00:01:43 . Memory (MB): peak = 2680.492 ; gain = 972.570 ; free physical = 1538 ; free virtual = 24393
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start Renaming Generated Ports
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Finished Renaming Generated Ports : Time (s): cpu = 00:00:58 ; elapsed = 00:01:43 . Memory (MB): peak = 2680.492 ; gain = 972.570 ; free physical = 1533 ; free virtual = 24392
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start Handling Custom Attributes
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Finished Handling Custom Attributes : Time (s): cpu = 00:00:58 ; elapsed = 00:01:43 . Memory (MB): peak = 2686.430 ; gain = 978.508 ; free physical = 1511 ; free virtual = 24376
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start Renaming Generated Nets
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Finished Renaming Generated Nets : Time (s): cpu = 00:00:58 ; elapsed = 00:01:43 . Memory (MB): peak = 2686.430 ; gain = 978.508 ; free physical = 1509 ; free virtual = 24375
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start ROM, RAM, DSP, Shift Register and Retiming Reporting
+---------------------------------------------------------------------------------
+
+Dynamic Shift Register Report:
++------------+--------------+--------+------------+--------+---------+--------+--------+--------+
+|Module Name | RTL Name     | Length | Data Width | SRL16E | SRLC32E | Mux F7 | Mux F8 | Mux F9 | 
++------------+--------------+--------+------------+--------+---------+--------+--------+--------+
+|dsrl        | data_reg[3]  | 59     | 59         | 59     | 0       | 0      | 0      | 0      | 
+|dsrl__1     | data_reg[3]  | 38     | 38         | 38     | 0       | 0      | 0      | 0      | 
+|dsrl__2     | data_reg[3]  | 8      | 8          | 8      | 0       | 0      | 0      | 0      | 
+|dsrl__3     | data_reg[5]  | 2      | 2          | 2      | 0       | 0      | 0      | 0      | 
+|dsrl__4     | data_reg[5]  | 27     | 27         | 27     | 0       | 0      | 0      | 0      | 
+|dsrl__5     | data_reg[3]  | 31     | 31         | 31     | 0       | 0      | 0      | 0      | 
+|dsrl__6     | data_reg[15] | 14     | 14         | 14     | 0       | 0      | 0      | 0      | 
+|dsrl__7     | data_reg[3]  | 36     | 36         | 36     | 0       | 0      | 0      | 0      | 
++------------+--------------+--------+------------+--------+---------+--------+--------+--------+
+
+---------------------------------------------------------------------------------
+Finished ROM, RAM, DSP, Shift Register and Retiming Reporting
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start Writing Synthesis Report
+---------------------------------------------------------------------------------
+
+Report BlackBoxes: 
++-+--------------+----------+
+| |BlackBox name |Instances |
++-+--------------+----------+
++-+--------------+----------+
+
+Report Cell Usage: 
++------+---------+------+
+|      |Cell     |Count |
++------+---------+------+
+|1     |CARRY4   |    70|
+|2     |LUT1     |    64|
+|3     |LUT2     |   181|
+|4     |LUT3     |   587|
+|5     |LUT4     |   307|
+|6     |LUT5     |   260|
+|7     |LUT6     |   403|
+|8     |MUXF7    |     5|
+|9     |RAM32M   |     2|
+|10    |RAM32X1D |     2|
+|11    |RAMB18E1 |     2|
+|13    |RAMB36E1 |     5|
+|15    |SRL16E   |   184|
+|16    |FDRE     |  2326|
+|17    |FDSE     |    78|
++------+---------+------+
+---------------------------------------------------------------------------------
+Finished Writing Synthesis Report : Time (s): cpu = 00:00:58 ; elapsed = 00:01:43 . Memory (MB): peak = 2686.430 ; gain = 978.508 ; free physical = 1500 ; free virtual = 24366
+---------------------------------------------------------------------------------
+Synthesis finished with 0 errors, 0 critical warnings and 940 warnings.
+Synthesis Optimization Runtime : Time (s): cpu = 00:00:54 ; elapsed = 00:01:39 . Memory (MB): peak = 2686.430 ; gain = 862.734 ; free physical = 1075 ; free virtual = 23955
+Synthesis Optimization Complete : Time (s): cpu = 00:00:59 ; elapsed = 00:01:44 . Memory (MB): peak = 2686.438 ; gain = 978.508 ; free physical = 1071 ; free virtual = 23952
+INFO: [Project 1-571] Translating synthesized netlist
+Netlist sorting complete. Time (s): cpu = 00:00:00.06 ; elapsed = 00:00:00.06 . Memory (MB): peak = 2686.438 ; gain = 0.000 ; free physical = 798 ; free virtual = 23869
+INFO: [Netlist 29-17] Analyzing 86 Unisim elements for replacement
+INFO: [Netlist 29-28] Unisim Transformation completed in 0 CPU seconds
+INFO: [Project 1-570] Preparing netlist for logic optimization
+INFO: [Opt 31-138] Pushed 0 inverter(s) to 0 load pin(s).
+Netlist sorting complete. Time (s): cpu = 00:00:00 ; elapsed = 00:00:00.01 . Memory (MB): peak = 2742.457 ; gain = 0.000 ; free physical = 147 ; free virtual = 23164
+INFO: [Project 1-111] Unisim Transformation Summary:
+  A total of 4 instances were transformed.
+  RAM32M => RAM32M (RAMD32(x6), RAMS32(x2)): 2 instances
+  RAM32X1D => RAM32X1D (RAMD32(x2)): 2 instances
+
+Synth Design complete | Checksum: 64d5a6dc
+INFO: [Common 17-83] Releasing license: Synthesis
+268 Infos, 157 Warnings, 0 Critical Warnings and 0 Errors encountered.
+synth_design completed successfully
+synth_design: Time (s): cpu = 00:01:10 ; elapsed = 00:01:52 . Memory (MB): peak = 2742.492 ; gain = 1223.211 ; free physical = 237 ; free virtual = 23063
+INFO: [Common 17-2834] synth_design peak Physical Memory [PSS] (MB): overall = 1015.008; main = 1000.323; forked = 187.858
+INFO: [Common 17-2834] synth_design peak Virtual Memory [VSS] (MB): overall = 3613.344; main = 2742.461; forked = 958.629
+Write ShapeDB Complete: Time (s): cpu = 00:00:00.03 ; elapsed = 00:00:00.01 . Memory (MB): peak = 2766.469 ; gain = 0.000 ; free physical = 176 ; free virtual = 23004
+INFO: [Common 17-1381] The checkpoint '/home/darchb/Projects/FPGA-GGX-Sampler/vivado/ggx_bd_2clk_btt20_b256/ggx_bd.runs/design_1_axi_dma_0_0_synth_1/design_1_axi_dma_0_0.dcp' has been generated.
+INFO: [Coretcl 2-1648] Added synthesis output to IP cache for IP design_1_axi_dma_0_0, cache-ID = 1445e324cbd9dcb9
+INFO: [Coretcl 2-1174] Renamed 100 cell refs.
+Write ShapeDB Complete: Time (s): cpu = 00:00:00.02 ; elapsed = 00:00:00.01 . Memory (MB): peak = 2766.469 ; gain = 0.000 ; free physical = 610 ; free virtual = 23701
+INFO: [Common 17-1381] The checkpoint '/home/darchb/Projects/FPGA-GGX-Sampler/vivado/ggx_bd_2clk_btt20_b256/ggx_bd.runs/design_1_axi_dma_0_0_synth_1/design_1_axi_dma_0_0.dcp' has been generated.
+INFO: [Vivado 12-24828] Executing command : report_utilization -file design_1_axi_dma_0_0_utilization_synth.rpt -pb design_1_axi_dma_0_0_utilization_synth.pb
+INFO: [Common 17-206] Exiting Vivado at Thu Aug  6 01:51:11 2026...
