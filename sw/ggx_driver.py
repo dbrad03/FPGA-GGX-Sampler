@@ -112,7 +112,17 @@ class GgxLane:
         self.bitfile = Path(bitfile)
         self.manifest = load_manifest(self.bitfile)
         self.max_transfer_bytes = int(self.manifest["max_transfer_bytes"])
-        cap_samples = self.max_transfer_bytes // self.BYTES_PER_SAMPLE
+        # TWO independent caps, and which one binds changes with the bitstream.
+        # At c_sg_length_width=14 the DMA's transfer cap (4,095 Samples) binds.
+        # At 20 it is 262,143 Samples and the Command's 16-bit burst_len field
+        # binds instead at 65,536. Taking only the DMA cap would ask for a Burst
+        # the Command layout cannot express.
+        from ggx_command import MAX_SAMPLES_PER_BURST
+
+        dma_cap = self.max_transfer_bytes // self.BYTES_PER_SAMPLE
+        cap_samples = min(dma_cap, MAX_SAMPLES_PER_BURST)
+        self.cap_reason = ("DMA transfer cap" if dma_cap <= MAX_SAMPLES_PER_BURST
+                           else "Command burst_len field (16-bit)")
         self.max_samples = min(max_samples or cap_samples, cap_samples)
 
         self.ol = overlay if overlay is not None else Overlay(str(self.bitfile))

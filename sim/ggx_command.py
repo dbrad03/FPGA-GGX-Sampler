@@ -27,6 +27,10 @@ from typing import NamedTuple
 import numpy as np
 
 Q31 = 2**31
+# burst_len occupies s00_axis_tdata[47:32] -- 16 bits, so a Burst tops out at
+# 65,536 Samples no matter how large the DMA's transfer cap is.
+BURST_LEN_MAX = 0xFFFF
+MAX_SAMPLES_PER_BURST = BURST_LEN_MAX + 1
 
 
 def u32(x):
@@ -122,11 +126,23 @@ def pack_command(burst_len, seed, view, alpha):
     Beat1: {view_y[31:0], view_x[31:0]}                       TLAST=0
     Beat2: {alpha[31:0], view_z[31:0]}                        TLAST=1
     """
+    # burst_len is SIXTEEN BITS in the Command layout, so it caps a Burst at
+    # 65,536 Samples independently of the DMA's c_sg_length_width. Masking here
+    # would silently issue a different Burst than the caller asked for and then
+    # hang waiting for bytes that never arrive -- which is exactly what happens
+    # at c_sg_length_width=20, where the transfer cap (262,143 Samples) is well
+    # ABOVE this limit and the binding constraint moves here. Raise instead.
+    if not 0 <= burst_len <= BURST_LEN_MAX:
+        raise ValueError(
+            f"burst_len {burst_len} does not fit the Command's 16-bit field "
+            f"(max {BURST_LEN_MAX} = {BURST_LEN_MAX + 1} Samples). Masking it "
+            f"would issue a shorter Burst than requested and stall the transfer."
+        )
     vx = float_to_q131(view[0])
     vy = float_to_q131(view[1])
     vz = float_to_q131(view[2])
     a = float_to_uq032(alpha)
-    beat0 = ((burst_len & 0xFFFF) << 32) | u32(seed)
+    beat0 = (burst_len << 32) | u32(seed)
     beat1 = (u32(vy) << 32) | u32(vx)
     beat2 = (u32(a) << 32) | u32(vz)
     return (beat0, beat1, beat2)
