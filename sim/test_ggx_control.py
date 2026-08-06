@@ -14,11 +14,23 @@ from cocotb_bus.drivers import BusDriver
 from cocotb_bus.monitors import BusMonitor
 from oct32_model import oct_decode, oct_encode
 from sources import sources_for
+# Command construction lives in ONE place, shared with the board host in sw/ --
+# see sim/ggx_command.py. These are re-exported here rather than redefined so
+# that sim/test_ggx_control_dma_wrapper.py's existing imports keep resolving.
+from ggx_command import (  # noqa: F401
+    GOLDEN_SEED,
+    Q31,
+    float_to_q131,
+    float_to_uq032,
+    golden_commands,
+    make_view,
+    normalize3,
+    u32,
+)
 
 test_file = os.path.basename(__file__).replace(".py", "")
 proj_path = Path(__file__).resolve().parent.parent
 
-Q31 = 2**31
 # Max tolerated |mean signed error| per component -- see the bias guard below.
 BIAS_TOL = 8e-06
 # Stream-integrity guard -- see the two-gate note in test_ggx_control(). This is
@@ -164,10 +176,6 @@ async def reset(clk, rst, cycles_held=3, polarity=0):
     rst.value = int(not polarity)
 
 
-def u32(x):
-    return x & 0xFFFF_FFFF
-
-
 def uq032_to_float(u):
     return float(u32(u)) / (2**32)
 
@@ -177,35 +185,6 @@ def q131_to_float(x):
     if x & 0x8000_0000:
         x -= 0x1_0000_0000
     return float(x) / Q31
-
-
-def float_to_uq032(f):
-    if f <= 0.0:
-        return 0
-    if f >= 1.0:
-        f = np.nextafter(1.0, 0.0)
-    return int(np.floor(f * (2**32))) & 0xFFFF_FFFF
-
-
-def float_to_q131(f):
-    if f >= 1.0:
-        f = np.nextafter(1.0, 0.0)
-    if f < -1.0:
-        f = -1.0
-    v = int(np.round(f * Q31))
-    if v > 0x7FFF_FFFF:
-        v = 0x7FFF_FFFF
-    if v < -0x8000_0000:
-        v = -0x8000_0000
-    return v & 0xFFFF_FFFF
-
-
-def normalize3(v):
-    v = np.asarray(v, dtype=np.float64)
-    n = np.linalg.norm(v)
-    if n < 1e-30:
-        return np.array([0.0, 0.0, 0.0], dtype=np.float64)
-    return (v / n).astype(np.float64)
 
 
 def unpack_vec96_q131_xyz(packed96):
@@ -440,12 +419,6 @@ def ensure_trig_rom(filename: Path):
             f.write(f"{packed:016x}\n")
 
 
-def make_view(rng):
-    v = rng.normal(size=3)
-    v[2] = abs(v[2]) + 1e-3
-    return normalize3(v)
-
-
 @cocotb.test()
 async def test_ggx_control(dut):
     # ------------------------------------------------------------------
@@ -658,13 +631,16 @@ async def test_ggx_control(dut):
     cocotb.start_soon(pre_encoder_bias_model())
     await reset(dut.s00_axis_aclk, dut.s00_axis_aresetn, cycles_held=5, polarity=0)
 
-    rng = np.random.default_rng(121)
+    # The Command set lives in sim/ggx_command.py so that the board host in sw/
+    # issues bit-identically the same Commands this baseline was captured from.
+    # Reproducing them there rather than sharing them here is how a hardware
+    # comparison quietly stops being a comparison.
+    # The rng is handed to golden_commands() and then reused below for the stall
+    # pattern, so Commands and stalls remain one reproducible sequence exactly as
+    # when this baseline was captured.
+    rng = np.random.default_rng(GOLDEN_SEED)
+    params = [(c.burst_len, c.seed, c.view, c.alpha) for c in golden_commands(rng)]
     cmds = []
-    params = [
-        (127, 0x1234_5678, make_view(rng), 0.35),
-        (191, 0x1020_3040, make_view(rng), 0.62),
-        (159, 0xA5A5_55AA, make_view(rng), 0.12),
-    ]
     # The stream-integrity gate's oracle: the entire expected Sample sequence,
     # built here from the Command list alone, before a single beat is driven.
     dir_table = sobol_direction_numbers_2d()
