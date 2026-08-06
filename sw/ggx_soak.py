@@ -12,12 +12,21 @@ the die has heated up and stayed hot?
 
 WHAT IS RECORDED, per iteration:
 - bit-exactness against `sim/baselines/ggx_control_oct32.txt`, the same 480
-  Samples and the same comparison `sw/ggx_correctness.py` uses;
-- the in-transfer rate, so a clock that quietly drops is visible as well as one
-  that corrupts;
+  Samples and the same comparison `sw/ggx_correctness.py` uses. This is the
+  instrument that matters: a marginal path fails by producing a wrong Sample.
 - die temperature from the XADC, because a failure at hour 4 and 68 C is a
   different finding from a failure at hour 4 and 42 C, and without the
-  temperature the run cannot distinguish them.
+  temperature the run cannot distinguish them;
+- the achieved datapath frequency, RE-READ FROM THE SLCR EVERY ITERATION rather
+  than cached at startup, so a divider that got reprogrammed underneath the run
+  is visible instead of being assumed away.
+
+`loop_msps` is NOT a rate measurement and must not be read as one. These are
+480-Sample Commands issued through PYNQ, so each iteration is dominated by ~450
+us of Python per transfer and the column sits near 0.3 MSample/s regardless of
+what the PL is doing. A 20% clock change would be entirely invisible in it. It is
+a liveness/regression check on the host loop, nothing more -- the datapath rate
+is `sw/ggx_c_bench.py`'s job, and the clock's own value is `dpath_mhz` above.
 
 Every iteration is a CSV row flushed and fsynced immediately. This board has
 already been rebooted twice by clock experiments; a soak whose results only exist
@@ -42,11 +51,12 @@ from pathlib import Path
 import numpy as np
 
 from ggx_common import banner, bitfile_from_argv, REPO
+import ggx_fclk
 from ggx_driver import GgxLane
 
 FIELDS = [
     "iter", "utc", "elapsed_s", "temp_c", "dpath_mhz", "infra_mhz",
-    "samples", "bit_exact", "n_diff", "first_diff", "rate_msps", "error",
+    "samples", "bit_exact", "n_diff", "first_diff", "loop_msps", "error",
 ]
 
 # Zynq XADC on-die temperature, exposed by the xilinx-xadc iio driver. Offsets
@@ -115,8 +125,11 @@ def main():
             it += 1
             row = {"iter": it, "utc": datetime.now(timezone.utc).isoformat(),
                    "elapsed_s": round(time.time() - start, 1),
-                   "temp_c": die_temp_c(), "dpath_mhz": round(dpath, 3),
-                   "infra_mhz": round(infra, 3), "error": ""}
+                   "temp_c": die_temp_c(), "error": ""}
+            # Re-read, not cached: the point is to catch a divider that moved.
+            now = ggx_fclk.achieved()
+            row["dpath_mhz"] = round(now[1], 3)
+            row["infra_mhz"] = round(now[0], 3)
             try:
                 samples, t_ns = [], 0
                 for burst, cmd in enumerate(commands):
@@ -131,7 +144,7 @@ def main():
                 row["bit_exact"] = int(not diffs)
                 row["n_diff"] = len(diffs)
                 row["first_diff"] = str(diffs[0])[:120] if diffs else ""
-                row["rate_msps"] = round(len(samples) * 1000.0 / t_ns, 2) if t_ns else ""
+                row["loop_msps"] = round(len(samples) * 1000.0 / t_ns, 2) if t_ns else ""
                 if diffs:
                     failures += 1
                     print(f"  [iter {it}, {row['elapsed_s']:.0f}s, "

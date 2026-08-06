@@ -58,6 +58,50 @@ proc hwh_param {text name} {
 set btt_width [hwh_param $hwh_text "C_SG_LENGTH_WIDTH"]
 set s2mm_w    [hwh_param $hwh_text "C_S_AXIS_S2MM_TDATA_WIDTH"]
 
+# --- Achieved FCLKs ----------------------------------------------------------
+#
+# These used to be the literals 150 and 200 in the JSON below, and they were
+# wrong on every bitstream this project has ever shipped. The board runs 125.000
+# and 166.667, the Lane is II=1, and the resulting "166.5 MSample/s ceiling" was
+# read as a 45% DMA inefficiency for days. A manifest field that is a constant
+# cannot disagree with the design, which is the whole point of having one.
+#
+# The frequency is PLL / (DIVISOR0 * DIVISOR1). The divisors come from the .hwh
+# and are what PYNQ actually programs at overlay load. The PLL does NOT: the PS7
+# PLLs are set once at boot by the SD card's FSBL, so the number that matters is
+# the one the PYNQ IMAGE boots with, not the one the .hwh models.
+set BOARD_IO_PLL_MHZ 1000.0   ;# PYNQ image, IO_PLL_CTRL fdiv 30 x 33.333333
+
+set xtal  [hwh_param $hwh_text "PCW_CRYSTAL_PERIPHERAL_FREQMHZ"]
+set fbdiv [hwh_param $hwh_text "PCW_IOPLL_CTRL_FBDIV"]
+if {$xtal eq "" || $fbdiv eq ""} {
+  error "the .hwh does not carry PCW_CRYSTAL_PERIPHERAL_FREQMHZ / PCW_IOPLL_CTRL_FBDIV.\
+         Refusing to guess the clocks -- a hardcoded frequency here is the bug this replaced."
+}
+set model_pll [expr {double($xtal) * $fbdiv}]
+
+foreach i {0 1} {
+  set d0 [hwh_param $hwh_text "PCW_FCLK${i}_PERIPHERAL_DIVISOR0"]
+  set d1 [hwh_param $hwh_text "PCW_FCLK${i}_PERIPHERAL_DIVISOR1"]
+  if {$d0 eq "" || $d1 eq "" || $d0 == 0 || $d1 == 0} {
+    error "FCLK$i divisors missing or zero in the .hwh (${d0}x${d1})."
+  }
+  set fclk($i) [expr {$BOARD_IO_PLL_MHZ / (double($d0) * $d1)}]
+  set fdiv($i) "${d0}x${d1}"
+}
+
+# If the design modelled a different PLL than the board boots with, then the
+# generated timing constraints describe a frequency the hardware will not run at,
+# and every slack number in this manifest belongs to the wrong clock. That is
+# survivable but must not be silent.
+if {abs($model_pll - $BOARD_IO_PLL_MHZ) > 1.0} {
+  puts "WARNING: the design models the IO PLL at $model_pll MHz but the PYNQ image\
+        boots it at $BOARD_IO_PLL_MHZ MHz. The timing constraints in this build\
+        are for [expr {$fclk(0) * $model_pll / $BOARD_IO_PLL_MHZ}] /\
+        [expr {$fclk(1) * $model_pll / $BOARD_IO_PLL_MHZ}] MHz, but the board will\
+        run $fclk(0) / $fclk(1) MHz. Pin PCW_IOPLL_CTRL_FBDIV to 30."
+}
+
 if {$argc > 2} {
   set tag [lindex $argv 2]
 } else {
@@ -158,8 +202,12 @@ puts $fh "  \"tns_ns\": \"$tns\","
 puts $fh "  \"failing_endpoints\": $failing,"
 puts $fh "  \"dsp\": $dsp,"
 puts $fh "  \"lut\": $luts,"
-puts $fh "  \"fclk0_mhz\": 150,"
-puts $fh "  \"fclk1_mhz\": 200,"
+puts $fh "  \"fclk0_mhz\": [format %.3f $fclk(0)],"
+puts $fh "  \"fclk1_mhz\": [format %.3f $fclk(1)],"
+puts $fh "  \"fclk0_divisors\": \"$fdiv(0)\","
+puts $fh "  \"fclk1_divisors\": \"$fdiv(1)\","
+puts $fh "  \"board_io_pll_mhz\": $BOARD_IO_PLL_MHZ,"
+puts $fh "  \"design_io_pll_mhz\": $model_pll,"
 puts $fh "  \"c_sg_length_width\": $btt_width,"
 puts $fh "  \"max_transfer_bytes\": [expr {int(pow(2,$btt_width)) - 1}],"
 puts $fh "  \"s2mm_stream_bits\": $s2mm_w,"
