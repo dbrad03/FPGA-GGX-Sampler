@@ -13,8 +13,8 @@ costs us 57% of the achievable rate, and it is neither the FPGA nor the OS.
 | PYNQ `transfer()` x2, before any waiting | **395-414 us** |
 | total per transfer (busy-poll) | 432-470 us |
 | PYNQ's own `wait()` instead of registers | +290 us **worse** |
-| in-transfer rate (btt20, by difference) | **>=175.5 MSample/s (702 MB/s)** |
-| sustained, btt14 / btt20 | 8.6 / **86.3** MSample/s |
+| in-transfer rate, sustained (see the degradation section) | **~167 MSample/s (669 MB/s)** |
+| sustained end-to-end, btt14 / btt20 | 8.6 / **86.3** MSample/s |
 
 Invariant to transfer size (flat from n=1 to n=4095) and to buffer size
 (16-word buffer costs the same as 4099-word). It is per-CALL cost.
@@ -22,20 +22,19 @@ Invariant to transfer size (flat from n=1 to n=4095) and to buffer size
 ## Two ceilings, and they are different things
 
 1. **The duty-cycle ceiling** is set by host cost. `duty = stream / (stream + fixed)`.
-   This is the one worth attacking.
-2. **The in-transfer ceiling is ~175 MSample/s**, measured with host cost
-   differenced out. No host change moves it. It is DDR/HP1 efficiency and/or the
-   DataMover's store-and-forward path: 702 MB/s against HP1's 1200 MB/s
-   theoretical, ~58%.
+   This is the one worth attacking, and it is worth ~2x.
+2. **The in-transfer ceiling is ~167 MSample/s sustained**, measured with host
+   cost differenced out. No host change moves it. 669 MB/s against HP1's
+   1200 MB/s theoretical (~56%) and the DDR3's ~4.26 GB/s (~16%) -- so the
+   memory is not the limit; the HP path, interconnect or DataMover write side is.
 
-**So the realistic target is ~170 MSample/s, not 200.** Any plan quoting 200 is
-quoting the Lane's output, not what can leave through this DMA.
+**So the realistic target is ~165 MSample/s, not 200.** Any plan quoting 200 is
+quoting the Lane's output, not what leaves through this DMA. (The Lane itself
+*is* verified at II=1 -- one Sample per clock exactly, `sim/test_lane_ii.py` --
+so the shortfall is entirely the DMA path's.)
 
-**Caveat on the 175, stated because it changes what "done" looks like:** it is a
-LOWER BOUND. Measured 373.4 us against 327.7 us theoretical, and the btt20
-receive buffer is 262 KB, so `nbytes`-proportional cache maintenance inside
-`transfer()` may be inflating it. The buffer-size control only ruled that out at
-16 KB. **First experiment below settles it.**
+**The cache-maintenance caveat that used to sit here is RESOLVED** -- see step 0
+below. There is nothing to subtract; the rate is genuine hardware.
 
 ## Is the OS the problem? No.
 

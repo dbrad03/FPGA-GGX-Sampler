@@ -1,0 +1,25 @@
+#-----------------------------------------------------------
+# Vivado v2025.1 (64-bit)
+# SW Build 6140274 on Wed May 21 22:58:25 MDT 2025
+# IP Build 6138677 on Thu May 22 03:10:11 MDT 2025
+# SharedData Build 6139179 on Tue May 20 17:58:58 MDT 2025
+# Start of session at: Thu Aug  6 02:13:44 2026
+# Process ID         : 534679
+# Current directory  : /home/darchb/Projects/FPGA-GGX-Sampler/vivado/ggx_bd_2clk_btt20_b64/ggx_bd.runs/design_1_axi_dma_0_0_synth_1
+# Command line       : vivado -log design_1_axi_dma_0_0.vds -product Vivado -mode batch -messageDb vivado.pb -notrace -source design_1_axi_dma_0_0.tcl
+# Log file           : /home/darchb/Projects/FPGA-GGX-Sampler/vivado/ggx_bd_2clk_btt20_b64/ggx_bd.runs/design_1_axi_dma_0_0_synth_1/design_1_axi_dma_0_0.vds
+# Journal file       : /home/darchb/Projects/FPGA-GGX-Sampler/vivado/ggx_bd_2clk_btt20_b64/ggx_bd.runs/design_1_axi_dma_0_0_synth_1/vivado.jou
+# Running On         : darchb
+# Platform           : Arch
+# Operating System   : Arch Linux
+# Processor Detail   : AMD Ryzen 9 4900HS with Radeon Graphics
+# CPU Frequency      : 3746.363 MHz
+# CPU Physical cores : 8
+# CPU Logical cores  : 16
+# Host memory        : 16143 MB
+# Swap memory        : 34359 MB
+# Total Virtual      : 50502 MB
+# Available Virtual  : 32531 MB
+#-----------------------------------------------------------
+Sourcing tcl script '/home/darchb/.Xilinx/Vivado/Vivado_init.tcl'
+source design_1_axi_dma_0_0.tcl -notrace
