@@ -224,12 +224,25 @@ Measured by reading the SLCR dividers directly (`sw/ggx_fclk.py`):
 | FCLK0 (infrastructure, DMA, HP1) | 150 MHz | **125.000 MHz** | 0.833 |
 | FCLK1 (the Lane) | 200 MHz | **166.667 MHz** | 0.833 |
 
-**Cause.** Zynq FCLKs are the IO PLL divided by a product of two 6-bit divisors,
-and Vivado's PCW will not exceed the requested frequency or use a divisor of 1.
-`IO_PLL_CTRL` fdiv is 30 and `PCW_CRYSTAL_PERIPHERAL_FREQMHZ` is 33.333333, so
-the IO PLL is **1000 MHz**; the `.hwh` records `PCW_FCLK0_PERIPHERAL_DIVISOR0/1`
-= 4x2 = 8 → 125.000 and `PCW_FCLK1_...` = 3x2 = 6 → 166.667. A 200 MHz FCLK
-needs a divisor of exactly 5, which PCW would have to write as 5x1, so it took 6.
+**Cause: the PS7 PLLs are programmed at BOOT, by the FSBL in the SD card's
+BOOT.BIN, and a bitstream cannot change them.** Loading an overlay only writes
+the FCLK *divisors* out of the `.hwh`. So the PLL belongs to the PYNQ image and
+the divisors belong to us — and the two disagree:
+
+| | Vivado's PS7 preset | the PYNQ image |
+|---|---|---|
+| IO PLL feedback divider | `PCW_IOPLL_CTRL_FBDIV` = **36** | `IO_PLL_CTRL` fdiv = **30** |
+| IO PLL | 33.333333 × 36 = **1200 MHz** | 33.333333 × 30 = **1000 MHz** |
+
+Same divisors, a PLL 1.2× slower, so every FCLK lands at 0.8333×. The `.hwh`
+records `PCW_FCLK0_PERIPHERAL_DIVISOR0/1` = 4x2 = 8 and `PCW_FCLK1_...` = 3x2 = 6;
+Vivado computes 150.000 and 200.000 from those and constrains the design there,
+while the board runs **125.000** and **166.667**.
+
+So this is *not* PCW rounding a request down — against its own 1200 MHz PLL,
+`{150}` and `{200}` are exact and PCW did nothing wrong. The error is entirely
+the PLL mismatch, and it is invisible in every artefact except the running
+`IO_PLL_CTRL` register.
 
 **This is the entire explanation of the "in-transfer ceiling".** The Lane is
 verified at II=1 — one Sample per datapath clock — so a 166.667 MHz datapath
@@ -262,12 +275,17 @@ DDR are both excluded directly rather than by elimination.
 ### An earlier revision of this section said the opposite. Here is why it was wrong.
 
 Commit `12935ff` recorded FCLK as **187.5/250 from a 1500 MHz PLL** — the Lane
-overclocked 25% rather than underclocked 17%. Those numbers are exactly **1.5x**
-the real ones, and they came from PYNQ's `pynq.ps.Clocks`, **which models this
-board's PS_CLK as 50 MHz instead of 33.333333**. Every frequency it reports is
-1.5x high and every frequency it sets is 1.5x wrong; asked for 200 MHz it
-reports "214.29" and programs 142.86. Back-solving a PLL from its readback
-yields a spurious 1500 MHz that is self-consistent and entirely fictional.
+overclocked 25% rather than underclocked 17%. **Its mechanism was right and is
+kept above**: the PLLs are programmed at boot by the image, not by our
+bitstream, so our divisors land on a PLL we did not choose. What it got wrong is
+the PLL's value, and therefore the direction and everything downstream.
+
+The 187.5 and 250 are exactly **1.5x** the real 125 and 166.667, and they came
+from PYNQ's `pynq.ps.Clocks`, **which models this board's PS_CLK as 50 MHz
+instead of 33.333333**. Every frequency it reports is 1.5x high and every
+frequency it sets is 1.5x wrong; asked for 200 MHz it reports "214.29" and
+programs 142.86. Back-solving a PLL from its readback yields a spurious 1500 MHz
+that is self-consistent and entirely fictional.
 
 Three things rule it out, and any future revision of this section has to clear
 all three:

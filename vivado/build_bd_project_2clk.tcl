@@ -141,31 +141,59 @@ apply_bd_automation -rule xilinx.com:bd_rule:processing_system7 \
 # what made the automation build axi_mem_intercon's crossbar, and that crossbar
 # held 1008 failing endpoints at -1.718.
 #
-# THE DATAPATH DIVISOR IS SET EXPLICITLY, AND THAT IS NOT COSMETIC.
+# CLOCKS ARE SET AS DIVISORS OFF THE PLL THE BOARD ACTUALLY BOOTS WITH.
 #
-# PCW turns a requested FREQUENCY into a pair of integer divisors off the IO PLL
-# (1000 MHz here: PCW_CRYSTAL 33.333333 x fdiv 30). It will not exceed the
-# request and it will not use a divisor of 1, so asking for 200 MHz gets 3x2=6
-# -> 166.667 MHz, silently. Asking for 150 gets 4x2=8 -> 125.000.
+# The PS7 PLLs are programmed ONCE AT BOOT, by the FSBL in the SD card's
+# BOOT.BIN. Loading a bitstream through the FPGA manager does not touch them --
+# PYNQ only writes the FCLK DIVISORS out of the .hwh. So the PLL belongs to the
+# PYNQ image, not to this design, and this design has to model the PLL the image
+# provides rather than the one it would like.
 #
-# That cost this project a whole investigation: the Lane is II=1, so a 166.667
+# It does not, by default. Vivado's PS7 preset assumes an IO PLL of 1200 MHz
+# (crystal 33.333333 x fbdiv 36); the PYNQ image boots it at 1000 MHz (fbdiv 30).
+# Same divisors, a PLL 1.2x slower, so every FCLK lands at 0.8333x:
+#
+#     FCLK0  divisors 4x2 = 8:  Vivado says 150.000, board runs 125.000 MHz
+#     FCLK1  divisors 3x2 = 6:  Vivado says 200.000, board runs 166.667 MHz
+#
+# That cost this project a whole investigation. The Lane is II=1, so a 166.667
 # MHz datapath sources 166.667 MSample/s, and the measured "in-transfer ceiling
 # of 166.5" was read as a 45% DMA/DDR inefficiency rather than as the clock.
 # See docs/handoff.md and sw/results/clock_sweep__*.csv.
 #
-# 200 MHz needs a divisor of exactly 5, which only 5x1 expresses. Setting it via
-# PCW_OVERRIDE_BASIC_CLOCK is measured worth 19.7% (166.5 -> 199.4 MSample/s)
-# and the design already closes at 200 MHz, so this asks for nothing new of P&R.
+# Two things are therefore pinned here:
 #
-# FCLK0 is deliberately LEFT at whatever PCW picks (125 MHz). The infra clock is
-# not binding on throughput -- halving it to 100 MHz moved the rate not at all --
-# and it is the DMA's AXI-Lite clock, where overclocking past closure wedges the
-# PS hard enough to reboot the board rather than merely corrupt Samples.
+# 1. PCW_IOPLL_CTRL_FBDIV 30, so Vivado's model matches the hardware and the
+#    generated clock CONSTRAINTS describe the frequency the design will really
+#    run at. Left at 36, the constraints are fiction in both directions -- they
+#    over-constrain the infra clock (150 analysed, 125 real) and, once the
+#    datapath divisor is fixed below, would demand 240 MHz for a 200 MHz clock.
+#    This only changes what Vivado BELIEVES and what an exported FSBL would
+#    program; we do not export one, and the board keeps its 1000 MHz either way.
+#
+# 2. Explicit DIVISORS rather than requested frequencies. PCW turns a frequency
+#    into divisors, never exceeds the request, and never uses a divisor of 1 --
+#    which is why asking for 200 got 3x2=6 instead of the 5 that 200 MHz needs.
+#
+#     FCLK0 infra  divisors 4x2 = 8  ->  1000/8 = 125.000 MHz
+#     FCLK1 dpath  divisors 5x1 = 5  ->  1000/5 = 200.000 MHz
+#
+# 200 MHz on the datapath is measured worth 19.7% (166.5 -> 199.4 MSample/s,
+# payload bit-identical) and is the frequency the design is ALREADY constrained
+# and closed at (+0.021 ns), so P&R is asked for nothing new.
+#
+# The infra clock is deliberately left at 125 MHz rather than pushed to match its
+# old 150 MHz constraint. It is not binding -- halving it to 100 MHz moved
+# throughput not at all -- and it is the DMA's AXI-Lite clock, where overclocking
+# past closure wedges the PS hard enough to reboot the board rather than merely
+# corrupt Samples. Constraining it at the 125 MHz it actually runs at is also
+# strictly easier for P&R than the 150 MHz fiction it used to carry.
 set_property -dict [list \
-  CONFIG.PCW_FPGA0_PERIPHERAL_FREQMHZ {150} \
   CONFIG.PCW_EN_CLK1_PORT {1} \
-  CONFIG.PCW_FPGA1_PERIPHERAL_FREQMHZ {200} \
   CONFIG.PCW_OVERRIDE_BASIC_CLOCK {1} \
+  CONFIG.PCW_IOPLL_CTRL_FBDIV {30} \
+  CONFIG.PCW_FCLK0_PERIPHERAL_DIVISOR0 {4} \
+  CONFIG.PCW_FCLK0_PERIPHERAL_DIVISOR1 {2} \
   CONFIG.PCW_FCLK1_PERIPHERAL_DIVISOR0 {5} \
   CONFIG.PCW_FCLK1_PERIPHERAL_DIVISOR1 {1} \
   CONFIG.PCW_USE_S_AXI_HP0 {1} \
@@ -358,24 +386,28 @@ if {$_xtal eq "" || $_fbdiv eq "" || $_fbdiv == 0} {
 }
 set _pll [expr {double($_xtal) * $_fbdiv}]
 puts "BD_IO_PLL_MHZ $_pll  (crystal $_xtal x fbdiv $_fbdiv)"
+
+# The frequency each FCLK is INTENDED to run at, and which the generated clock
+# constraints must therefore agree with. Not read from
+# PCW_FPGA*_PERIPHERAL_FREQMHZ -- with explicit divisors that property is stale
+# and reports whatever was last requested, which is how "150/200" ended up
+# stamped on bitstreams running 125/166.667.
+array set _want {0 125.0 1 200.0}
 foreach _i {0 1} {
   set _d0 [get_property CONFIG.PCW_FCLK${_i}_PERIPHERAL_DIVISOR0 $ps]
   set _d1 [get_property CONFIG.PCW_FCLK${_i}_PERIPHERAL_DIVISOR1 $ps]
-  set _req [get_property CONFIG.PCW_FPGA${_i}_PERIPHERAL_FREQMHZ $ps]
   set _got [expr {$_pll / (double($_d0) * $_d1)}]
-  puts [format "BD_ACHIEVED_FCLK%d_MHZ %.6f  (requested %s, divisors %sx%s)" \
-        $_i $_got $_req $_d0 $_d1]
-  if {abs($_got - $_req) > 0.5} {
-    puts "BD_WARN FCLK$_i requested $_req but divisors give $_got --\
-          every number taken on this bitstream belongs to $_got"
+  puts [format "BD_ACHIEVED_FCLK%d_MHZ %.6f  (divisors %sx%s, intended %s)" \
+        $_i $_got $_d0 $_d1 $_want($_i)]
+  if {abs($_got - $_want($_i)) > 0.5} {
+    error "FCLK$_i divisors ${_d0}x${_d1} on a $_pll MHz PLL give $_got MHz,\
+           intended $_want($_i). Refusing to build a bitstream whose clocks are\
+           not the ones its numbers will be attributed to."
   }
 }
-# The datapath divisor is the point of the override above; fail the build rather
-# than ship a bitstream that quietly reverted to 166.667.
-set _dd0 [get_property CONFIG.PCW_FCLK1_PERIPHERAL_DIVISOR0 $ps]
-set _dd1 [get_property CONFIG.PCW_FCLK1_PERIPHERAL_DIVISOR1 $ps]
-if {[expr {double($_dd0) * $_dd1}] != 5.0} {
-  error "FCLK1 divisors are ${_dd0}x${_dd1}, expected 5x1 for a true 200 MHz\
-         datapath. PCW_OVERRIDE_BASIC_CLOCK did not take."
+if {abs($_pll - 1000.0) > 1.0} {
+  error "IO PLL modelled at $_pll MHz. The PYNQ image boots it at 1000 MHz\
+         (fbdiv 30) and a bitstream cannot change that, so any other value makes\
+         every generated clock constraint fiction. Set PCW_IOPLL_CTRL_FBDIV 30."
 }
 puts "BD_PROJECT_CREATED $proj/ggx_bd.xpr"

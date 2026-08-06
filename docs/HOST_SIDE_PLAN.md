@@ -11,20 +11,24 @@ Written 2026-08-06, after first board bring-up. Measured numbers are in
 cause is not in the DMA, the interconnect, the HP port or DDR. The datapath clock
 was never 200 MHz.**
 
-Zynq FCLKs are integer-divided from the IO PLL and Vivado's PCW will not exceed
-the requested frequency. The bitstream's own `.hwh` records what it settled for:
+The PS7 PLLs are programmed at **boot**, by the FSBL in the SD card's BOOT.BIN.
+A bitstream cannot change them — loading an overlay only writes the FCLK
+*divisors* from the `.hwh`. So the PLL belongs to the PYNQ image and the divisors
+belong to us, and the two disagree:
 
 ```
-IO PLL      = PCW_CRYSTAL 33.333333 MHz x fdiv 30           = 1000 MHz
-FCLK0 infra : requested 150 -> PCW divisors 4 x 2 = 8       =  125.000 MHz
-FCLK1 dpath : requested 200 -> PCW divisors 3 x 2 = 6       =  166.667 MHz
+Vivado's PS7 preset : PCW_IOPLL_CTRL_FBDIV 36 -> 33.333333 x 36 = 1200 MHz
+the PYNQ image      : IO_PLL_CTRL     fdiv 30 -> 33.333333 x 30 = 1000 MHz
+
+FCLK0 infra : divisors 4 x 2 = 8   Vivado says 150.000, board runs 125.000 MHz
+FCLK1 dpath : divisors 3 x 2 = 6   Vivado says 200.000, board runs 166.667 MHz
 ```
 
-200 MHz needs a divisor of exactly 5, which PCW will not express as a product of
-two divisors both ≥ 2, so it silently took 6. The Lane is verified at II=1 — one
-Sample per datapath clock — so **a 166.667 MHz datapath produces 166.667
-MSample/s, and the measured 166.5 is 99.94% of it.** The "45% inefficiency"
-never existed; it was the ratio between a real clock and an assumed one.
+Same divisors, a PLL 1.2× slower, so every FCLK lands at 0.8333×. The Lane is
+verified at II=1 — one Sample per datapath clock — so **a 166.667 MHz datapath
+produces 166.667 MSample/s, and the measured 166.5 is 99.94% of it.** The "45%
+inefficiency" never existed; it was the ratio between a real clock and an
+assumed one.
 
 **Measured, `sw/ggx_clock_sweep.py` → `sw/results/clock_sweep__ggx_2clk_150_200_btt20.csv`:**
 

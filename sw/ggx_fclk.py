@@ -5,20 +5,27 @@ THE PROBLEM THIS EXISTS TO FIX. Every board number this project has taken was
 attributed to "150 MHz infra / 200 MHz datapath" because that is what the block
 design requested and what `deploy/<tag>.json` records. The hardware ran neither.
 
-Zynq-7000 FCLKs are integer-divided from a PLL by a product of two 6-bit
-divisors, and Vivado's PCW will not exceed the requested frequency. On this
-board, read directly out of the SLCR:
+The PS7 PLLs are programmed ONCE AT BOOT by the FSBL in the SD card's BOOT.BIN.
+A bitstream cannot change them; loading an overlay only writes the FCLK DIVISORS
+out of the .hwh. So the PLL belongs to the PYNQ image and the divisors belong to
+the block design -- and on this board they disagree:
 
-    IO PLL = PCW_CRYSTAL 33.333333 MHz x IO_PLL_CTRL fdiv 30 = 1000 MHz
-    FCLK0 requested 150 -> divisors 4 x 2 = 8 -> 125.000 MHz
-    FCLK1 requested 200 -> divisors 3 x 2 = 6 -> 166.667 MHz
+    Vivado's PS7 preset : PCW_IOPLL_CTRL_FBDIV 36 -> 33.333333 x 36 = 1200 MHz
+    the PYNQ image      : IO_PLL_CTRL     fdiv 30 -> 33.333333 x 30 = 1000 MHz
 
-200 MHz needs a divisor of exactly 5, which PCW will not express as a product of
-two divisors both >= 2, so it silently took 6 and gave 166.667 instead. The Lane
-is verified at II=1 -- one Sample per datapath clock -- so the "in-transfer
-ceiling of 166.5 MSample/s" that `docs/HOST_SIDE_PLAN.md` attributed to the HP
-path, the interconnect or the DataMover's write side was simply the datapath
-clock, delivered at 99.94% efficiency.
+Same divisors, a PLL 1.2x slower, so every FCLK lands at 0.8333x:
+
+    FCLK0  divisors 4 x 2 = 8:  Vivado says 150.000, board runs 125.000 MHz
+    FCLK1  divisors 3 x 2 = 6:  Vivado says 200.000, board runs 166.667 MHz
+
+This is not PCW rounding a request down -- against a 1200 MHz PLL, 150 and 200
+are exact. The error is the PLL mismatch alone, and it is invisible in every
+artefact except the running IO_PLL_CTRL register.
+
+The Lane is verified at II=1 -- one Sample per datapath clock -- so the
+"in-transfer ceiling of 166.5 MSample/s" that `docs/HOST_SIDE_PLAN.md`
+attributed to the HP path, the interconnect or the DataMover's write side was
+simply the datapath clock, delivered at 99.94% efficiency.
 
 Writing DIVISOR0 = 5, DIVISOR1 = 1 directly gives a true 200 MHz and measures
 199.4 MSample/s with a bit-identical payload. See
@@ -137,9 +144,9 @@ def achieved():
 def achievable(target_mhz, max_div=63):
     """Closest frequency the dividers can actually make, and the divisors.
 
-    Use this instead of writing a round number into a block design: asking PCW
-    for 200 MHz on a 1000 MHz PLL silently gets you 166.667, because PCW will
-    not exceed the request and will not use a divisor of 1.
+    Use this instead of writing a round number into a block design: PCW computes
+    divisors against ITS model of the PLL (1200 MHz), and those divisors then run
+    on the board's real 1000 MHz, so a request of 200 arrives as 166.667.
     """
     with Slcr() as s:
         pll = s.io_pll_mhz
