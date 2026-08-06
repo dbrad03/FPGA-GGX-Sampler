@@ -52,12 +52,30 @@ receive buffer is 262 KB, so `nbytes`-proportional cache maintenance inside
 
 ## Ranked work
 
-### 0. Settle the 175 caveat (30 min, no new code paths)
-Re-run `sw/ggx_breakdown.py` with the receive buffer sized to `nbytes` instead
-of to `max_samples`, and again with a 262 KB buffer but a small transfer. If the
-373.4 us shrinks toward 327.7, the excess was cache maintenance and the hardware
-rate is higher than 175. **Do this first: it sets the target every later step is
-measured against.**
+### 0. Settle the 175 caveat — DONE 2026-08-06, and it stands
+
+Held `nbytes` fixed and varied the buffer, then the reverse. **The cost does not
+track the buffer at all**: 64-byte buffer 451.6 us, 256 KB buffer 450.2 us, a
+-1.5 us difference. So there is no cache-maintenance term to subtract and the
+streaming difference is genuine.
+
+| configuration | difference | implied rate |
+|---|---|---|
+| shared 262 KB buffer | 361.1 us | 181.5 MSample/s |
+| buffer sized to transfer | 352.9 us | **185.7 MSample/s** |
+| theoretical | 327.7 us | 200 |
+
+**In-transfer ceiling ~183 MSample/s (~733 MB/s): 92% of the Lane's source,
+~61% of HP1's 1200 MB/s theoretical.** Target for everything below is **~180**.
+The missing ~39% of HP1 is DDR efficiency — step 1a.
+
+### 1a. Longer AXI bursts (the DDR lever, cheapest thing left)
+`c_s2mm_burst_size` is **16** beats. AXI DMA supports up to **256**; at 64 bits
+that is 2,048 B per burst, inside the AXI 4 KB boundary rule. Longer bursts
+amortise the address phase and keep DDR rows open, which is the standard lever
+for the ~61% efficiency measured above. `build_bd_project_2clk.tcl` now takes it
+as a third tclarg. **Re-sweep the strategy afterwards** — this is a BD edit.
+Measure with `sw/ggx_breakdown.py`; the in-transfer rate is what should move.
 
 ### 1. C userspace datapath (biggest win per hour)
 Rewrite the transfer loop in C against the same mmap'd registers the Python
@@ -85,10 +103,52 @@ Costs a descriptor-fetch engine and a second AXI master in the same clock
 domain, and timing must be re-swept afterwards (see below).
 
 ### 3. Bare-metal / Vitis
-Lowest latency and fully predictable, but loses Linux. Worth it only if step 1
-somehow does not reach the in-transfer ceiling. The user's instinct to start
-using Vitis is right about *why*; step 1 gets most of the benefit at a fraction
-of the cost.
+
+**What Vitis actually buys, stated plainly, because it is easy to over-credit:**
+
+- It is **not** a faster path by virtue of being Vitis. The win is *C instead of
+  Python*, and you can write C on the PYNQ image already on the SD card.
+- What it genuinely adds: (a) `xaxidma`, a ready-made driver library with both
+  Simple and SG APIs already written and tested — real time saved if you go SG;
+  (b) **bare-metal determinism** — no scheduler, no interrupt latency, no other
+  processes, so the tail of the distribution collapses.
+- What it costs: no Linux. No SSH, no filesystem, no on-board Python for the
+  correctness harness. The comparison against the golden baseline currently runs
+  *on the board*; under bare-metal that has to move to the host over a UART or
+  JTAG, which is a real loss for a project whose whole discipline is checking.
+
+**Verdict: not first.** Step 1 (C on Linux) is expected to reach ~180
+MSample/s, which is the in-transfer ceiling — there is nothing above it for
+bare-metal to win. Reach for Vitis if step 1 measurably falls short, or when
+determinism itself becomes the requirement.
+
+## Should we go SG?
+
+**Not for throughput. Possibly for timing.**
+
+For throughput the arithmetic is already decisive: with a C datapath at ~5 us
+per transfer, btt20 gives `327.7 / (327.7 + 5)` = **98.5% duty**, which is the
+in-transfer ceiling. SG removes the remaining ~1.5%. That is not worth adding a
+descriptor-fetch engine and a second AXI master to a design sitting at **+0.021
+ns** of slack.
+
+The *real* case for SG is different and worth keeping on the table:
+
+- `DM_SUPPORT_INDET_BTT = 1 - (STSCNTRL * APPLENGTH * C_INCLUDE_SG)`, so SG
+  **with** the status-control stream and app-length zeroes `indet_btt`. #46
+  already matched the stream and memory-map widths at 64/64, which zeroes
+  `gp_sf` once store-and-forward is off. DRE is already 0. **All three realigner
+  terms could go to zero**, and the realigner is what held the DMA's worst path
+  and what forces store-and-forward today.
+- It also removes software from the steady-state loop entirely rather than
+  merely making it small, which matters if the host ever has other work.
+
+**So: pursue SG as a TIMING and architecture play, measured against the
+realigner disappearing — not as a throughput fix.** If it is done, it must be
+re-swept for strategy and re-validated for correctness like any other bitstream.
+
+**Sequence: step 0 (done) → 1a burst size → 1 C datapath → measure → only then
+decide on SG.**
 
 ## What NOT to do
 

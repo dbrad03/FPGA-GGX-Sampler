@@ -90,6 +90,15 @@ set origin [file normalize [file join [file dirname [info script]] ..]]
 # Performance_Explore still wins.
 set btt_width [expr {$argc > 0 ? [lindex $argv 0] : 14}]
 set projname  [expr {$argc > 1 ? [lindex $argv 1] : "ggx_bd_2clk"}]
+# S2MM AXI burst length in beats. MEASURED on hardware: the S2MM path sustains
+# ~733 MB/s against HP1's 1200 MB/s theoretical, i.e. ~61% -- so DDR efficiency,
+# not stream width, is what is left on the table. Longer AXI bursts amortise the
+# address phase and keep DDR rows open, which is the standard lever for that.
+# 256 beats x 8 B = 2048 B, comfortably inside the AXI 4 KB boundary rule.
+set burst_size [expr {$argc > 2 ? [lindex $argv 2] : 16}]
+if {[lsearch -exact {2 4 8 16 32 64 128 256} $burst_size] < 0} {
+  error "c_s2mm_burst_size must be a power of two in 2..256, got $burst_size"
+}
 if {$btt_width < 8 || $btt_width > 26} {
   error "c_sg_length_width must be 8..26 (axi_dma_v7_1 range), got $btt_width"
 }
@@ -184,7 +193,7 @@ set_property -dict [list \
   CONFIG.c_m_axi_s2mm_data_width {64} \
   CONFIG.c_s_axis_s2mm_tdata_width {64} \
   CONFIG.c_mm2s_burst_size {16} \
-  CONFIG.c_s2mm_burst_size {16} \
+  CONFIG.c_s2mm_burst_size $burst_size \
   CONFIG.c_sg_length_width $btt_width \
 ] $dma
 puts "BD_SG_LENGTH_WIDTH $btt_width max_transfer_bytes [expr {2**$btt_width - 1}]"
