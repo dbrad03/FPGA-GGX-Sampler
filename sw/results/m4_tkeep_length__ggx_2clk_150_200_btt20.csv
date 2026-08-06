@@ -1,0 +1,15 @@
+burst_len,samples,partial_beat,expected_bytes,reported_bytes,sentinel_intact,word_checked,wall_us,tag,git_sha,strategy,wns_ns,timing_met,c_sg_length_width,captured
+0,1,True,4,4,True,True,724.044,ggx_2clk_150_200_btt20,c12eec05f,Performance_ExploreWithRemap,0.021,True,20,2022-10-26T13:46:34
+1,2,False,8,8,True,True,561.36,ggx_2clk_150_200_btt20,c12eec05f,Performance_ExploreWithRemap,0.021,True,20,2022-10-26T13:46:34
+2,3,True,12,12,True,True,545.082,ggx_2clk_150_200_btt20,c12eec05f,Performance_ExploreWithRemap,0.021,True,20,2022-10-26T13:46:34
+3,4,False,16,16,True,True,526.602,ggx_2clk_150_200_btt20,c12eec05f,Performance_ExploreWithRemap,0.021,True,20,2022-10-26T13:46:34
+4,5,True,20,20,True,True,527.688,ggx_2clk_150_200_btt20,c12eec05f,Performance_ExploreWithRemap,0.021,True,20,2022-10-26T13:46:34
+5,6,False,24,24,True,True,534.36,ggx_2clk_150_200_btt20,c12eec05f,Performance_ExploreWithRemap,0.021,True,20,2022-10-26T13:46:34
+10,11,True,44,44,True,True,537.306,ggx_2clk_150_200_btt20,c12eec05f,Performance_ExploreWithRemap,0.021,True,20,2022-10-26T13:46:34
+11,12,False,48,48,True,True,523.902,ggx_2clk_150_200_btt20,c12eec05f,Performance_ExploreWithRemap,0.021,True,20,2022-10-26T13:46:34
+100,101,True,404,404,True,False,532.212,ggx_2clk_150_200_btt20,c12eec05f,Performance_ExploreWithRemap,0.021,True,20,2022-10-26T13:46:34
+101,102,False,408,408,True,False,544.698,ggx_2clk_150_200_btt20,c12eec05f,Performance_ExploreWithRemap,0.021,True,20,2022-10-26T13:46:34
+1000,1001,True,4004,4004,True,False,539.82,ggx_2clk_150_200_btt20,c12eec05f,Performance_ExploreWithRemap,0.021,True,20,2022-10-26T13:46:34
+1001,1002,False,4008,4008,True,False,537.132,ggx_2clk_150_200_btt20,c12eec05f,Performance_ExploreWithRemap,0.021,True,20,2022-10-26T13:46:34
+4093,4094,False,16376,16376,True,False,534.408,ggx_2clk_150_200_btt20,c12eec05f,Performance_ExploreWithRemap,0.021,True,20,2022-10-26T13:46:34
+4094,4095,True,16380,16380,True,False,617.688,ggx_2clk_150_200_btt20,c12eec05f,Performance_ExploreWithRemap,0.021,True,20,2022-10-26T13:46:34

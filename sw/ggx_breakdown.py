@@ -132,14 +132,27 @@ def main():
         if delta > 0:
             print(f"      implied rate {n_delta / delta:.1f} MSample/s "
                   f"({n_delta * 4 / delta:.0f} MB/s)")
-        print(f"      NOTE: this is a difference of two ~{t_busy:.0f} us numbers, so its")
-        print(f"      uncertainty is several us. It is good enough to answer 'is the")
-        print(f"      S2MM path clipping the source?' and not much more.")
-        if delta <= theory * 1.5:
-            print("      => consistent with the source rate. The S2MM path, HP1 and DDR")
-            print("         are NOT clipping the Lane; the constraint is elsewhere.")
+        print(f"      NOTE: a difference of two ~{t_busy:.0f} us numbers, so its absolute")
+        print(f"      uncertainty is a few us. How much that matters depends entirely")
+        print(f"      on how big the streaming term is:")
+        # The same method is precise or useless depending on the transfer size,
+        # so say which regime this run is in rather than issuing the same
+        # verdict either way. At the btt14 cap the term is ~20 us and a few us
+        # of noise swamps it; at btt20 it is ~330 us and the ratio is real.
+        noise_frac = 5.0 / theory if theory > 0 else float("inf")
+        if noise_frac > 0.15:
+            print(f"      ~5 us of noise on a {theory:.0f} us term is {noise_frac:.0%} --")
+            print(f"      TOO COARSE to quantify the rate. It can only say the path is")
+            print(f"      not grossly clipping the source. Use a larger transfer cap.")
         else:
-            print("      => materially slower than the source. Worth chasing.")
+            ratio = theory / delta if delta > 0 else float("inf")
+            print(f"      ~5 us of noise on a {theory:.0f} us term is {noise_frac:.1%} --")
+            print(f"      precise enough to quantify.")
+            print(f"      => the S2MM path sustains {ratio:.0%} of the Lane's output")
+            print(f"         ({n_delta / delta:.1f} of {SRC_MSAMPLE_S:.0f} MSample/s).")
+            if ratio < 0.95:
+                print(f"         The Lane backpressures ~{1 - ratio:.0%} of the time, so this")
+                print(f"         rate -- not {SRC_MSAMPLE_S:.0f} -- is the ceiling any host can reach.")
 
         print(f"\nFIXED COST ATTRIBUTION:")
         print(f"      {t_calls:.0f} us of the {t_busy:.0f} us total is the two PYNQ")
