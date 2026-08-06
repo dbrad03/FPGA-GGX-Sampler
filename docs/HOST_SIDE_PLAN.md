@@ -3,6 +3,76 @@
 Written 2026-08-06, after first board bring-up. Measured numbers are in
 `docs/handoff.md` ("BOARD BRING-UP") and `sw/results/`.
 
+---
+
+## CORRECTION 2026-08-06: there is no DDR efficiency problem. The clock was 166.67 MHz.
+
+**Everything below that treats 166.5 MSample/s as a *shortfall* is wrong, and the
+cause is not in the DMA, the interconnect, the HP port or DDR. The datapath clock
+was never 200 MHz.**
+
+Zynq FCLKs are integer-divided from the IO PLL and Vivado's PCW will not exceed
+the requested frequency. The bitstream's own `.hwh` records what it settled for:
+
+```
+IO PLL      = PCW_CRYSTAL 33.333333 MHz x fdiv 30           = 1000 MHz
+FCLK0 infra : requested 150 -> PCW divisors 4 x 2 = 8       =  125.000 MHz
+FCLK1 dpath : requested 200 -> PCW divisors 3 x 2 = 6       =  166.667 MHz
+```
+
+200 MHz needs a divisor of exactly 5, which PCW will not express as a product of
+two divisors both ≥ 2, so it silently took 6. The Lane is verified at II=1 — one
+Sample per datapath clock — so **a 166.667 MHz datapath produces 166.667
+MSample/s, and the measured 166.5 is 99.94% of it.** The "45% inefficiency"
+never existed; it was the ratio between a real clock and an assumed one.
+
+**Measured, `sw/ggx_clock_sweep.py` → `sw/results/clock_sweep__ggx_2clk_150_200_btt20.csv`:**
+
+| datapath clock | in-transfer rate | Samples per datapath clock | payload |
+|---|---|---|---|
+| 100.000 MHz | 99.90 | 0.9990 | ok |
+| 125.000 MHz | 125.09 | 1.0007 | ok |
+| 142.857 MHz | 142.72 | 0.9990 | ok |
+| **166.667 MHz** (as-built) | **166.56** | 0.9994 | golden |
+| **200.000 MHz** (divisor 5) | **199.42** | 0.9971 | bit-identical |
+
+Two controls make this more than a correlation. Halving the **infra** clock from
+125 to 100 MHz changed the rate not at all (166.73 and 199.72), so the AXI side
+was never close to binding. And the **HP1 write-data FIFO** (`AFI_WRDATAFIFO_LEVEL`,
+sampled in `sw/c/ggx_bench2.c`) never exceeded 14 entries at any rate — DDR was
+never once backpressuring. Both suspects are excluded directly, not by elimination.
+
+**Correctness at a true 200 MHz is bit-identical to
+`sim/baselines/ggx_control_oct32.txt` across all 480 Samples, with the seed-flip
+negative control still failing.** The design was closed at 200 MHz all along
+(+0.021 ns); it was simply never clocked there.
+
+### What this costs and what it buys
+
+- **+19.7% throughput for a one-word register change**: 166.5 → 199.4 MSample/s,
+  no RTL, no rebuild. `GGX_FCLK1_DIV=5` (see `sw/ggx_fclk.py`) applies it to any
+  harness; the durable fix belongs in the block design.
+- **The interconnect and burst-size experiments were answering a question that
+  had no subject.** `c_s2mm_burst_size` 16 → 256 measured a 0.5% difference and
+  the `STRATEGY`-2 interconnect build lands at WNS 0.021, identical to baseline —
+  both null results, and now both explained rather than merely recorded.
+- **`deploy/<tag>.json` records requested frequencies, not achieved ones.** The
+  `fclk0_mhz: 150` / `fclk1_mhz: 200` fields have been wrong on every board
+  number this project has taken. `GgxLane` now prints a warning whenever the
+  dividers disagree with the manifest.
+- **PYNQ's `Clocks` cannot be used on this board.** It models PS_CLK as 50 MHz
+  rather than 33.333, so it is wrong by exactly 1.5× in both directions — asked
+  for 200 MHz it reports "214.29" and programs 142.86. Work in divisors.
+
+### What still stands
+
+The host-side work below is unaffected and remains correct: ~450 µs of Python
+per transfer was real, the C datapath at 5.18 µs was the fix, and duty cycle is
+now ~98%. What changes is only the ceiling that duty is measured against — and
+the ceiling is the datapath clock, which is a knob rather than a wall.
+
+---
+
 ## The finding, in one line
 
 The Lane and the DMA are fine. **~450 us of host software per transfer** was
@@ -85,20 +155,32 @@ Measured in C (0.4 us precision), `btt20`, n=65,536, `min` of 300 iterations:
 costs +70 LUT / +167 FF for nothing.
 
 **Ruled out as the cause of the 666 MB/s ceiling:** host overhead (fixed in C),
-cache maintenance (step 0), AXI burst length, interconnect register slices,
-HP1's clock (confirmed `FCLK_CLK0` = 150 MHz, so 1200 MB/s really is the
-theoretical), and the Lane itself (II=1 verified exactly, `sim/test_lane_ii.py`).
+cache maintenance (step 0), AXI burst length, interconnect register slices, and
+the Lane itself (II=1 verified exactly, `sim/test_lane_ii.py`).
 
-**What remains: the DataMover's realigner / store-and-forward path, or the HP
-port and DDR controller.** 666 MB/s is 4.44 bytes per 150 MHz cycle out of 8 --
-the S2MM accepts a beat on ~55% of cycles. Since the Lane produces faster than
-that (100 M beats/s against 83 M accepted), the CDC FIFO is backing up and the
-Lane is being backpressured, so the limit is downstream of the FIFO and inside
-the DMA or the PS.
+> **The line that used to sit here — "confirmed `FCLK_CLK0` = 150 MHz, so 1200
+> MB/s really is the theoretical" — was the error that made this whole section
+> necessary.** It confirmed the frequency the block design *requested*, by
+> reading `PCW_FPGA0_PERIPHERAL_FREQMHZ` back from the same property that set
+> it. That is not a measurement; it cannot disagree. The achieved frequency is
+> the PLL divided by `PCW_FCLK0_PERIPHERAL_DIVISOR0 x DIVISOR1`, which is
+> **125 MHz for infra and 166.667 MHz for the datapath**. See the correction at
+> the top of this file.
+>
+> So the reasoning that followed — 4.44 bytes per cycle, a 55%-occupied S2MM, a
+> backing-up CDC FIFO, and SG-to-remove-the-realigner as a ~22% throughput play —
+> was all downstream of a wrong denominator. **The S2MM accepts a beat on 100% of
+> the cycles the Lane offers one.** Two direct measurements close it: the rate
+> tracks the datapath divisor at 1.000 Samples per clock across 100–200 MHz, and
+> HP1's write-data FIFO never exceeds 14 entries at any of them.
 
-**That makes SG a throughput play after all** -- see the SG section, which is
-updated. Removing the realigner is now the only untested hypothesis with real
-upside (~22%, from 164 to ~200).
+**Nothing remains. The ceiling is the datapath clock**, and it moves by changing
+the divider: 199.4 MSample/s at a true 200 MHz, payload bit-identical.
+
+**SG is NOT a throughput play** — it is worth the ~1.5% of duty cycle the C
+datapath leaves, and nothing more. Its case is timing and architecture, as
+originally written. Do not spend a descriptor-fetch engine and a second AXI
+master on a ceiling that a register write already lifted.
 
 ### 1a-old. Longer AXI bursts (superseded by the table above)
 `c_s2mm_burst_size` is **16** beats. AXI DMA supports up to **256**; at 64 bits
@@ -210,6 +292,13 @@ decide on SG.**
   SHA, not CSV timestamps.
 
 ## The in-transfer ceiling is a CONSTANT ~166.5 MSample/s (measured in C)
+
+> **Superseded by the correction at the top of this file.** Everything measured
+> here is accurate; the *attribution* is not. 166.5 MSample/s is the datapath
+> clock (166.667 MHz at one Sample per clock), not a property of the DMA path.
+> It is constant across transfer size for the same reason. At divisor 5 the same
+> measurement gives 199.4.
+
 
 **Supersedes an earlier "degrading rate / ~24 KB buffer" reading, which was an
 artifact.** That model came from subtracting a ~433 us Python baseline with ~60

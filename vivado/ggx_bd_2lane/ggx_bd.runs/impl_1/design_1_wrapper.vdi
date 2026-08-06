@@ -2013,3 +2013,603 @@ INFO: [Route 35-254] Multithreading enabled for route_design using a maximum of 
 
 Phase 1 Build RT Design
 Checksum: PlaceDB: 157d13ee ConstDB: 0 ShapeSum: 480cdbe2 RouteDB: 15f972f0
+Post Restoration Checksum: NetGraph: 9e3d5268 | NumContArr: 706ce9a4 | Constraints: c2a8fa9d | Timing: c2a8fa9d
+Phase 1 Build RT Design | Checksum: 293fc3146
+
+Time (s): cpu = 00:00:46 ; elapsed = 00:00:25 . Memory (MB): peak = 3742.520 ; gain = 0.000 ; free physical = 2187 ; free virtual = 29647
+
+Phase 2 Router Initialization
+
+Phase 2.1 Fix Topology Constraints
+Phase 2.1 Fix Topology Constraints | Checksum: 293fc3146
+
+Time (s): cpu = 00:00:47 ; elapsed = 00:00:25 . Memory (MB): peak = 3742.520 ; gain = 0.000 ; free physical = 2189 ; free virtual = 29649
+
+Phase 2.2 Pre Route Cleanup
+Phase 2.2 Pre Route Cleanup | Checksum: 293fc3146
+
+Time (s): cpu = 00:00:47 ; elapsed = 00:00:25 . Memory (MB): peak = 3742.520 ; gain = 0.000 ; free physical = 2188 ; free virtual = 29648
+ Number of Nodes with overlaps = 0
+
+Phase 2.3 Update Timing
+Phase 2.3 Update Timing | Checksum: 22d7f44b6
+
+Time (s): cpu = 00:01:16 ; elapsed = 00:00:33 . Memory (MB): peak = 3812.379 ; gain = 69.859 ; free physical = 2088 ; free virtual = 29548
+INFO: [Route 35-416] Intermediate Timing Summary | WNS=-0.324 | TNS=-8.531 | WHS=-0.357 | THS=-1100.896|
+
+
+Phase 2.4 Update Timing for Bus Skew
+
+Phase 2.4.1 Update Timing
+Phase 2.4.1 Update Timing | Checksum: 1ee420b9e
+
+Time (s): cpu = 00:01:40 ; elapsed = 00:00:39 . Memory (MB): peak = 3831.379 ; gain = 88.859 ; free physical = 2098 ; free virtual = 29558
+INFO: [Route 35-416] Intermediate Timing Summary | WNS=-0.324 | TNS=-10.459| WHS=-0.252 | THS=-12.191|
+
+Phase 2.4 Update Timing for Bus Skew | Checksum: 28b3f29a4
+
+Time (s): cpu = 00:01:40 ; elapsed = 00:00:39 . Memory (MB): peak = 3847.379 ; gain = 104.859 ; free physical = 2098 ; free virtual = 29558
+
+Phase 2.5 Soft Constraint Pins - Fast Budgeting
+Phase 2.5 Soft Constraint Pins - Fast Budgeting | Checksum: 28b3f29a4
+
+Time (s): cpu = 00:01:41 ; elapsed = 00:00:40 . Memory (MB): peak = 3847.379 ; gain = 104.859 ; free physical = 2089 ; free virtual = 29550
+
+Router Utilization Summary
+  Global Vertical Routing Utilization    = 0 %
+  Global Horizontal Routing Utilization  = 0 %
+  Routable Net Status*
+  *Does not include unroutable nets such as driverless and loadless.
+  Run report_route_status for detailed report.
+  Number of Failed Nets               = 65249
+    (Failed Nets is the sum of unrouted and partially routed nets)
+  Number of Unrouted Nets             = 65248
+  Number of Partially Routed Nets     = 1
+  Number of Node Overlaps             = 0
+
+Phase 2 Router Initialization | Checksum: 1e2249997
+
+Time (s): cpu = 00:01:42 ; elapsed = 00:00:40 . Memory (MB): peak = 3847.379 ; gain = 104.859 ; free physical = 2086 ; free virtual = 29547
+
+Phase 3 Global Routing
+Phase 3 Global Routing | Checksum: 1e2249997
+
+Time (s): cpu = 00:01:42 ; elapsed = 00:00:40 . Memory (MB): peak = 3847.379 ; gain = 104.859 ; free physical = 2086 ; free virtual = 29547
+
+Phase 4 Initial Routing
+
+Phase 4.1 Initial Net Routing Pass
+Phase 4.1 Initial Net Routing Pass | Checksum: 243fae696
+
+Time (s): cpu = 00:02:00 ; elapsed = 00:00:46 . Memory (MB): peak = 3874.598 ; gain = 132.078 ; free physical = 2046 ; free virtual = 29507
+Phase 4 Initial Routing | Checksum: 243fae696
+
+Time (s): cpu = 00:02:01 ; elapsed = 00:00:46 . Memory (MB): peak = 3874.598 ; gain = 132.078 ; free physical = 2046 ; free virtual = 29507
+
+Phase 5 Rip-up And Reroute
+
+Phase 5.1 Global Iteration 0
+ Number of Nodes with overlaps = 4801
+ Number of Nodes with overlaps = 1161
+ Number of Nodes with overlaps = 564
+ Number of Nodes with overlaps = 280
+ Number of Nodes with overlaps = 101
+ Number of Nodes with overlaps = 60
+ Number of Nodes with overlaps = 32
+ Number of Nodes with overlaps = 14
+ Number of Nodes with overlaps = 7
+ Number of Nodes with overlaps = 2
+ Number of Nodes with overlaps = 2
+ Number of Nodes with overlaps = 0
+INFO: [Route 35-416] Intermediate Timing Summary | WNS=-0.431 | TNS=-45.019| WHS=N/A    | THS=N/A    |
+
+Phase 5.1 Global Iteration 0 | Checksum: 21f49ba76
+
+Time (s): cpu = 00:03:30 ; elapsed = 00:01:35 . Memory (MB): peak = 3874.598 ; gain = 132.078 ; free physical = 2045 ; free virtual = 29525
+
+Phase 5.2 Global Iteration 1
+ Number of Nodes with overlaps = 46
+ Number of Nodes with overlaps = 9
+ Number of Nodes with overlaps = 5
+ Number of Nodes with overlaps = 6
+ Number of Nodes with overlaps = 3
+ Number of Nodes with overlaps = 0
+INFO: [Route 35-416] Intermediate Timing Summary | WNS=-0.431 | TNS=-43.098| WHS=N/A    | THS=N/A    |
+
+Phase 5.2 Global Iteration 1 | Checksum: 1d7e412e3
+
+Time (s): cpu = 00:03:38 ; elapsed = 00:01:39 . Memory (MB): peak = 3874.598 ; gain = 132.078 ; free physical = 2046 ; free virtual = 29526
+Phase 5 Rip-up And Reroute | Checksum: 1d7e412e3
+
+Time (s): cpu = 00:03:39 ; elapsed = 00:01:39 . Memory (MB): peak = 3874.598 ; gain = 132.078 ; free physical = 2046 ; free virtual = 29526
+
+Phase 6 Delay and Skew Optimization
+
+Phase 6.1 TNS Cleanup
+
+Phase 6.1.1 Delay CleanUp
+
+Phase 6.1.1.1 Update Timing
+Phase 6.1.1.1 Update Timing | Checksum: 1a3c23d85
+
+Time (s): cpu = 00:03:44 ; elapsed = 00:01:40 . Memory (MB): peak = 3874.598 ; gain = 132.078 ; free physical = 2018 ; free virtual = 29498
+INFO: [Route 35-416] Intermediate Timing Summary | WNS=-0.417 | TNS=-17.905| WHS=N/A    | THS=N/A    |
+
+ Number of Nodes with overlaps = 0
+
+Phase 6.1.1.2 Update Timing
+Phase 6.1.1.2 Update Timing | Checksum: 18e67492e
+
+Time (s): cpu = 00:03:47 ; elapsed = 00:01:41 . Memory (MB): peak = 3874.598 ; gain = 132.078 ; free physical = 2014 ; free virtual = 29498
+INFO: [Route 35-416] Intermediate Timing Summary | WNS=-0.417 | TNS=-14.524| WHS=N/A    | THS=N/A    |
+
+ Number of Nodes with overlaps = 0
+
+Phase 6.1.1.3 Update Timing
+Phase 6.1.1.3 Update Timing | Checksum: 19a815382
+
+Time (s): cpu = 00:03:49 ; elapsed = 00:01:41 . Memory (MB): peak = 3874.598 ; gain = 132.078 ; free physical = 2010 ; free virtual = 29496
+INFO: [Route 35-416] Intermediate Timing Summary | WNS=-0.417 | TNS=-14.520| WHS=N/A    | THS=N/A    |
+
+Phase 6.1.1 Delay CleanUp | Checksum: 26446b05f
+
+Time (s): cpu = 00:03:50 ; elapsed = 00:01:42 . Memory (MB): peak = 3874.598 ; gain = 132.078 ; free physical = 2012 ; free virtual = 29498
+Phase 6.1 TNS Cleanup | Checksum: 26446b05f
+
+Time (s): cpu = 00:03:50 ; elapsed = 00:01:42 . Memory (MB): peak = 3874.598 ; gain = 132.078 ; free physical = 2012 ; free virtual = 29498
+
+Phase 6.2 Clock Skew Optimization
+Phase 6.2 Clock Skew Optimization | Checksum: 26446b05f
+
+Time (s): cpu = 00:03:50 ; elapsed = 00:01:42 . Memory (MB): peak = 3874.598 ; gain = 132.078 ; free physical = 2012 ; free virtual = 29498
+Phase 6 Delay and Skew Optimization | Checksum: 26446b05f
+
+Time (s): cpu = 00:03:50 ; elapsed = 00:01:42 . Memory (MB): peak = 3874.598 ; gain = 132.078 ; free physical = 2012 ; free virtual = 29498
+
+Phase 7 Post Hold Fix
+
+Phase 7.1 Hold Fix Iter
+INFO: [Route 35-416] Intermediate Timing Summary | WNS=-0.417 | TNS=-14.520| WHS=0.009  | THS=0.000  |
+
+Phase 7.1 Hold Fix Iter | Checksum: 2326daec9
+
+Time (s): cpu = 00:03:56 ; elapsed = 00:01:43 . Memory (MB): peak = 3874.598 ; gain = 132.078 ; free physical = 2013 ; free virtual = 29498
+Phase 7 Post Hold Fix | Checksum: 2326daec9
+
+Time (s): cpu = 00:03:56 ; elapsed = 00:01:43 . Memory (MB): peak = 3874.598 ; gain = 132.078 ; free physical = 2013 ; free virtual = 29498
+
+Phase 8 Timing Verification
+
+Phase 8.1 Update Timing
+Phase 8.1 Update Timing | Checksum: 2326daec9
+
+Time (s): cpu = 00:04:04 ; elapsed = 00:01:44 . Memory (MB): peak = 3874.598 ; gain = 132.078 ; free physical = 2019 ; free virtual = 29504
+INFO: [Route 35-416] Intermediate Timing Summary | WNS=-0.417 | TNS=-14.520| WHS=0.009  | THS=0.000  |
+
+Phase 8 Timing Verification | Checksum: 2326daec9
+
+Time (s): cpu = 00:04:04 ; elapsed = 00:01:44 . Memory (MB): peak = 3874.598 ; gain = 132.078 ; free physical = 2019 ; free virtual = 29504
+
+Phase 9 Route finalize
+
+Router Utilization Summary
+  Global Vertical Routing Utilization    = 16.5463 %
+  Global Horizontal Routing Utilization  = 20.4392 %
+  Routable Net Status*
+  *Does not include unroutable nets such as driverless and loadless.
+  Run report_route_status for detailed report.
+  Number of Failed Nets               = 0
+    (Failed Nets is the sum of unrouted and partially routed nets)
+  Number of Unrouted Nets             = 0
+  Number of Partially Routed Nets     = 0
+  Number of Node Overlaps             = 0
+
+
+--GLOBAL Congestion:
+Utilization threshold used for congestion level computation: 0.85
+Congestion Report
+North Dir 1x1 Area, Max Cong = 73.8739%, No Congested Regions.
+South Dir 1x1 Area, Max Cong = 77.4775%, No Congested Regions.
+East Dir 1x1 Area, Max Cong = 95.5882%, Congestion bounded by tiles (Lower Left Tile -> Upper Right Tile):
+   INT_R_X9Y29 -> INT_R_X9Y29
+   INT_R_X9Y21 -> INT_R_X9Y21
+   INT_R_X9Y20 -> INT_R_X9Y20
+   INT_L_X44Y10 -> INT_L_X44Y10
+   INT_R_X51Y9 -> INT_R_X51Y9
+West Dir 1x1 Area, Max Cong = 83.8235%, No Congested Regions.
+
+------------------------------
+Reporting congestion hotspots
+------------------------------
+Direction: North
+----------------
+Congested clusters found at Level 0
+Effective congestion level: 0 Aspect Ratio: 1 Sparse Ratio: 0
+Direction: South
+----------------
+Congested clusters found at Level 0
+Effective congestion level: 0 Aspect Ratio: 1 Sparse Ratio: 0
+Direction: East
+----------------
+Congested clusters found at Level 0
+Effective congestion level: 1 Aspect Ratio: 0.5 Sparse Ratio: 0.5
+Direction: West
+----------------
+Congested clusters found at Level 0
+Effective congestion level: 0 Aspect Ratio: 1 Sparse Ratio: 0
+
+Phase 9 Route finalize | Checksum: 2326daec9
+
+Time (s): cpu = 00:04:05 ; elapsed = 00:01:44 . Memory (MB): peak = 3874.598 ; gain = 132.078 ; free physical = 2019 ; free virtual = 29504
+
+Phase 10 Verifying routed nets
+
+ Verification completed successfully
+Phase 10 Verifying routed nets | Checksum: 2326daec9
+
+Time (s): cpu = 00:04:05 ; elapsed = 00:01:44 . Memory (MB): peak = 3874.598 ; gain = 132.078 ; free physical = 2019 ; free virtual = 29504
+
+Phase 11 Depositing Routes
+Phase 11 Depositing Routes | Checksum: 2caeb21ec
+
+Time (s): cpu = 00:04:10 ; elapsed = 00:01:47 . Memory (MB): peak = 3874.598 ; gain = 132.078 ; free physical = 2022 ; free virtual = 29507
+
+Phase 12 Incr Placement Change
+Netlist sorting complete. Time (s): cpu = 00:00:00.02 ; elapsed = 00:00:00.01 . Memory (MB): peak = 3874.598 ; gain = 0.000 ; free physical = 2020 ; free virtual = 29505
+INFO: [Place 30-746] Post Placement Timing Summary WNS=-0.299. For the most accurate timing information please run report_timing.
+Ending IncrPlace Task | Checksum: df4300b3
+
+Time (s): cpu = 00:01:35 ; elapsed = 00:01:13 . Memory (MB): peak = 3874.598 ; gain = 0.000 ; free physical = 2000 ; free virtual = 29486
+Phase 12 Incr Placement Change | Checksum: df4300b3
+
+Time (s): cpu = 00:05:47 ; elapsed = 00:03:01 . Memory (MB): peak = 3874.598 ; gain = 132.078 ; free physical = 2003 ; free virtual = 29490
+
+Phase 13 Build RT Design
+Checksum: PlaceDB: 4f6264fa ConstDB: 0 ShapeSum: 6014b9df RouteDB: 2fcbe1da
+Post Restoration Checksum: NetGraph: c43d4772 | NumContArr: f6a23169 | Constraints: c2a8fa9d | Timing: c2a8fa9d
+Phase 13 Build RT Design | Checksum: 340316e15
+
+Time (s): cpu = 00:06:11 ; elapsed = 00:03:06 . Memory (MB): peak = 3874.598 ; gain = 132.078 ; free physical = 2000 ; free virtual = 29486
+
+Phase 14 Router Initialization
+
+Phase 14.1 Fix Topology Constraints
+Phase 14.1 Fix Topology Constraints | Checksum: 340316e15
+
+Time (s): cpu = 00:06:11 ; elapsed = 00:03:07 . Memory (MB): peak = 3874.598 ; gain = 132.078 ; free physical = 2001 ; free virtual = 29487
+
+Phase 14.2 Pre Route Cleanup
+Phase 14.2 Pre Route Cleanup | Checksum: 2f9c2d1d9
+
+Time (s): cpu = 00:06:12 ; elapsed = 00:03:07 . Memory (MB): peak = 3874.598 ; gain = 132.078 ; free physical = 2005 ; free virtual = 29492
+ Number of Nodes with overlaps = 0
+
+Phase 14.3 Update Timing
+Phase 14.3 Update Timing | Checksum: 1c0a572ac
+
+Time (s): cpu = 00:06:43 ; elapsed = 00:03:15 . Memory (MB): peak = 3901.770 ; gain = 159.250 ; free physical = 1921 ; free virtual = 29408
+INFO: [Route 35-416] Intermediate Timing Summary | WNS=-0.315 | TNS=-17.840| WHS=-0.357 | THS=-1097.109|
+
+
+Phase 14.4 Update Timing for Bus Skew
+
+Phase 14.4.1 Update Timing
+Phase 14.4.1 Update Timing | Checksum: 24052696e
+
+Time (s): cpu = 00:07:02 ; elapsed = 00:03:20 . Memory (MB): peak = 3909.770 ; gain = 167.250 ; free physical = 1918 ; free virtual = 29405
+INFO: [Route 35-416] Intermediate Timing Summary | WNS=-0.315 | TNS=-4.515 | WHS=0.026  | THS=0.000  |
+
+Phase 14.4 Update Timing for Bus Skew | Checksum: 26d2bc667
+
+Time (s): cpu = 00:07:02 ; elapsed = 00:03:21 . Memory (MB): peak = 3909.770 ; gain = 167.250 ; free physical = 1918 ; free virtual = 29405
+
+Phase 14.5 Soft Constraint Pins - Fast Budgeting
+Phase 14.5 Soft Constraint Pins - Fast Budgeting | Checksum: 26d2bc667
+
+Time (s): cpu = 00:07:03 ; elapsed = 00:03:21 . Memory (MB): peak = 3917.770 ; gain = 175.250 ; free physical = 1920 ; free virtual = 29408
+
+Router Utilization Summary
+  Global Vertical Routing Utilization    = 16.4945 %
+  Global Horizontal Routing Utilization  = 20.3202 %
+  Routable Net Status*
+  *Does not include unroutable nets such as driverless and loadless.
+  Run report_route_status for detailed report.
+  Number of Failed Nets               = 420
+    (Failed Nets is the sum of unrouted and partially routed nets)
+  Number of Unrouted Nets             = 227
+  Number of Partially Routed Nets     = 193
+  Number of Node Overlaps             = 0
+
+Phase 14 Router Initialization | Checksum: 26d2bc667
+
+Time (s): cpu = 00:07:04 ; elapsed = 00:03:21 . Memory (MB): peak = 3917.770 ; gain = 175.250 ; free physical = 1912 ; free virtual = 29399
+
+Phase 15 Global Routing
+Phase 15 Global Routing | Checksum: 26d2bc667
+
+Time (s): cpu = 00:07:04 ; elapsed = 00:03:21 . Memory (MB): peak = 3917.770 ; gain = 175.250 ; free physical = 1912 ; free virtual = 29399
+
+Phase 16 Initial Routing
+
+Phase 16.1 Initial Net Routing Pass
+Phase 16.1 Initial Net Routing Pass | Checksum: 332edab88
+
+Time (s): cpu = 00:07:06 ; elapsed = 00:03:21 . Memory (MB): peak = 3917.770 ; gain = 175.250 ; free physical = 1910 ; free virtual = 29397
+Phase 16 Initial Routing | Checksum: 332edab88
+
+Time (s): cpu = 00:07:06 ; elapsed = 00:03:22 . Memory (MB): peak = 3917.770 ; gain = 175.250 ; free physical = 1910 ; free virtual = 29397
+
+Phase 17 Rip-up And Reroute
+
+Phase 17.1 Global Iteration 0
+ Number of Nodes with overlaps = 225
+ Number of Nodes with overlaps = 97
+ Number of Nodes with overlaps = 66
+ Number of Nodes with overlaps = 56
+ Number of Nodes with overlaps = 39
+ Number of Nodes with overlaps = 43
+ Number of Nodes with overlaps = 32
+ Number of Nodes with overlaps = 20
+ Number of Nodes with overlaps = 12
+ Number of Nodes with overlaps = 10
+ Number of Nodes with overlaps = 2
+ Number of Nodes with overlaps = 4
+ Number of Nodes with overlaps = 2
+ Number of Nodes with overlaps = 5
+ Number of Nodes with overlaps = 2
+ Number of Nodes with overlaps = 2
+ Number of Nodes with overlaps = 1
+ Number of Nodes with overlaps = 1
+ Number of Nodes with overlaps = 0
+INFO: [Route 35-416] Intermediate Timing Summary | WNS=-0.274 | TNS=-33.524| WHS=N/A    | THS=N/A    |
+
+Phase 17.1 Global Iteration 0 | Checksum: 22fd884ab
+
+Time (s): cpu = 00:07:53 ; elapsed = 00:03:45 . Memory (MB): peak = 3930.770 ; gain = 188.250 ; free physical = 1903 ; free virtual = 29391
+
+Phase 17.2 Global Iteration 1
+ Number of Nodes with overlaps = 44
+ Number of Nodes with overlaps = 22
+ Number of Nodes with overlaps = 18
+ Number of Nodes with overlaps = 15
+ Number of Nodes with overlaps = 10
+ Number of Nodes with overlaps = 9
+ Number of Nodes with overlaps = 4
+ Number of Nodes with overlaps = 3
+ Number of Nodes with overlaps = 0
+INFO: [Route 35-416] Intermediate Timing Summary | WNS=-0.219 | TNS=-16.117| WHS=N/A    | THS=N/A    |
+
+Phase 17.2 Global Iteration 1 | Checksum: 23cf16ecc
+
+Time (s): cpu = 00:08:10 ; elapsed = 00:03:53 . Memory (MB): peak = 3930.770 ; gain = 188.250 ; free physical = 1923 ; free virtual = 29411
+
+Phase 17.3 Global Iteration 2
+ Number of Nodes with overlaps = 30
+ Number of Nodes with overlaps = 18
+ Number of Nodes with overlaps = 10
+ Number of Nodes with overlaps = 8
+ Number of Nodes with overlaps = 5
+ Number of Nodes with overlaps = 2
+ Number of Nodes with overlaps = 0
+INFO: [Route 35-416] Intermediate Timing Summary | WNS=-0.225 | TNS=-13.691| WHS=N/A    | THS=N/A    |
+
+Phase 17.3 Global Iteration 2 | Checksum: 34821eff0
+
+Time (s): cpu = 00:08:19 ; elapsed = 00:03:58 . Memory (MB): peak = 3930.770 ; gain = 188.250 ; free physical = 1921 ; free virtual = 29409
+Phase 17 Rip-up And Reroute | Checksum: 34821eff0
+
+Time (s): cpu = 00:08:19 ; elapsed = 00:03:58 . Memory (MB): peak = 3930.770 ; gain = 188.250 ; free physical = 1921 ; free virtual = 29409
+
+Phase 18 Delay and Skew Optimization
+
+Phase 18.1 TNS Cleanup
+
+Phase 18.1.1 Delay CleanUp
+
+Phase 18.1.1.1 Update Timing
+Phase 18.1.1.1 Update Timing | Checksum: 313fa0666
+
+Time (s): cpu = 00:08:24 ; elapsed = 00:03:59 . Memory (MB): peak = 3930.770 ; gain = 188.250 ; free physical = 1912 ; free virtual = 29400
+INFO: [Route 35-416] Intermediate Timing Summary | WNS=-0.165 | TNS=-2.619 | WHS=N/A    | THS=N/A    |
+
+ Number of Nodes with overlaps = 0
+
+Phase 18.1.1.2 Update Timing
+Phase 18.1.1.2 Update Timing | Checksum: 2b05b5546
+
+Time (s): cpu = 00:08:27 ; elapsed = 00:04:00 . Memory (MB): peak = 3930.770 ; gain = 188.250 ; free physical = 1918 ; free virtual = 29406
+INFO: [Route 35-416] Intermediate Timing Summary | WNS=-0.165 | TNS=-2.477 | WHS=N/A    | THS=N/A    |
+
+ Number of Nodes with overlaps = 0
+
+Phase 18.1.1.3 Update Timing
+Phase 18.1.1.3 Update Timing | Checksum: 272f80e80
+
+Time (s): cpu = 00:08:29 ; elapsed = 00:04:01 . Memory (MB): peak = 3930.770 ; gain = 188.250 ; free physical = 1917 ; free virtual = 29405
+INFO: [Route 35-416] Intermediate Timing Summary | WNS=-0.165 | TNS=-2.425 | WHS=N/A    | THS=N/A    |
+
+Phase 18.1.1 Delay CleanUp | Checksum: 25010d3e4
+
+Time (s): cpu = 00:08:31 ; elapsed = 00:04:01 . Memory (MB): peak = 3930.770 ; gain = 188.250 ; free physical = 1913 ; free virtual = 29401
+Phase 18.1 TNS Cleanup | Checksum: 25010d3e4
+
+Time (s): cpu = 00:08:31 ; elapsed = 00:04:01 . Memory (MB): peak = 3930.770 ; gain = 188.250 ; free physical = 1913 ; free virtual = 29401
+
+Phase 18.2 Clock Skew Optimization
+Phase 18.2 Clock Skew Optimization | Checksum: 25010d3e4
+
+Time (s): cpu = 00:08:31 ; elapsed = 00:04:01 . Memory (MB): peak = 3930.770 ; gain = 188.250 ; free physical = 1913 ; free virtual = 29401
+Phase 18 Delay and Skew Optimization | Checksum: 25010d3e4
+
+Time (s): cpu = 00:08:31 ; elapsed = 00:04:01 . Memory (MB): peak = 3930.770 ; gain = 188.250 ; free physical = 1913 ; free virtual = 29401
+
+Phase 19 Post Hold Fix
+
+Phase 19.1 Hold Fix Iter
+INFO: [Route 35-416] Intermediate Timing Summary | WNS=-0.165 | TNS=-2.425 | WHS=0.016  | THS=0.000  |
+
+Phase 19.1 Hold Fix Iter | Checksum: 1de447253
+
+Time (s): cpu = 00:08:37 ; elapsed = 00:04:02 . Memory (MB): peak = 3930.770 ; gain = 188.250 ; free physical = 1916 ; free virtual = 29404
+Phase 19 Post Hold Fix | Checksum: 1de447253
+
+Time (s): cpu = 00:08:37 ; elapsed = 00:04:02 . Memory (MB): peak = 3930.770 ; gain = 188.250 ; free physical = 1916 ; free virtual = 29404
+
+Phase 20 Timing Verification
+
+Phase 20.1 Update Timing
+Phase 20.1 Update Timing | Checksum: 1de447253
+
+Time (s): cpu = 00:08:45 ; elapsed = 00:04:03 . Memory (MB): peak = 3930.770 ; gain = 188.250 ; free physical = 1917 ; free virtual = 29405
+INFO: [Route 35-416] Intermediate Timing Summary | WNS=-0.165 | TNS=-2.425 | WHS=0.016  | THS=0.000  |
+
+Phase 20 Timing Verification | Checksum: 1de447253
+
+Time (s): cpu = 00:08:45 ; elapsed = 00:04:03 . Memory (MB): peak = 3930.770 ; gain = 188.250 ; free physical = 1917 ; free virtual = 29405
+
+Phase 21 Route finalize
+
+Router Utilization Summary
+  Global Vertical Routing Utilization    = 16.5657 %
+  Global Horizontal Routing Utilization  = 20.4987 %
+  Routable Net Status*
+  *Does not include unroutable nets such as driverless and loadless.
+  Run report_route_status for detailed report.
+  Number of Failed Nets               = 0
+    (Failed Nets is the sum of unrouted and partially routed nets)
+  Number of Unrouted Nets             = 0
+  Number of Partially Routed Nets     = 0
+  Number of Node Overlaps             = 0
+
+
+--GLOBAL Congestion:
+Utilization threshold used for congestion level computation: 0.85
+Congestion Report
+North Dir 1x1 Area, Max Cong = 79.2793%, No Congested Regions.
+South Dir 1x1 Area, Max Cong = 77.4775%, No Congested Regions.
+East Dir 1x1 Area, Max Cong = 94.1176%, Congestion bounded by tiles (Lower Left Tile -> Upper Right Tile):
+   INT_R_X9Y29 -> INT_R_X9Y29
+   INT_R_X9Y21 -> INT_R_X9Y21
+   INT_R_X9Y20 -> INT_R_X9Y20
+   INT_R_X11Y12 -> INT_R_X11Y12
+   INT_L_X44Y10 -> INT_L_X44Y10
+West Dir 1x1 Area, Max Cong = 82.3529%, No Congested Regions.
+
+------------------------------
+Reporting congestion hotspots
+------------------------------
+Direction: North
+----------------
+Congested clusters found at Level 0
+Effective congestion level: 0 Aspect Ratio: 1 Sparse Ratio: 0
+Direction: South
+----------------
+Congested clusters found at Level 0
+Effective congestion level: 0 Aspect Ratio: 1 Sparse Ratio: 0
+Direction: East
+----------------
+Congested clusters found at Level 0
+Effective congestion level: 1 Aspect Ratio: 0.5 Sparse Ratio: 0.5
+Direction: West
+----------------
+Congested clusters found at Level 0
+Effective congestion level: 0 Aspect Ratio: 1 Sparse Ratio: 0
+
+Phase 21 Route finalize | Checksum: 1de447253
+
+Time (s): cpu = 00:08:45 ; elapsed = 00:04:03 . Memory (MB): peak = 3930.770 ; gain = 188.250 ; free physical = 1917 ; free virtual = 29405
+
+Phase 22 Verifying routed nets
+
+ Verification completed successfully
+Phase 22 Verifying routed nets | Checksum: 1de447253
+
+Time (s): cpu = 00:08:46 ; elapsed = 00:04:04 . Memory (MB): peak = 3930.770 ; gain = 188.250 ; free physical = 1916 ; free virtual = 29404
+
+Phase 23 Depositing Routes
+Phase 23 Depositing Routes | Checksum: 13325cc0a
+
+Time (s): cpu = 00:08:50 ; elapsed = 00:04:06 . Memory (MB): peak = 3930.770 ; gain = 188.250 ; free physical = 1919 ; free virtual = 29407
+
+Phase 24 Post Process Routing
+Phase 24 Post Process Routing | Checksum: 13325cc0a
+
+Time (s): cpu = 00:08:50 ; elapsed = 00:04:06 . Memory (MB): peak = 3930.770 ; gain = 188.250 ; free physical = 1918 ; free virtual = 29406
+
+Phase 25 Post Router Timing
+INFO: [Route 35-20] Post Routing Timing Summary | WNS=-0.164 | TNS=-2.277 | WHS=0.016  | THS=0.000  |
+
+Phase 25 Post Router Timing | Checksum: 17119f107
+
+Time (s): cpu = 00:09:15 ; elapsed = 00:04:10 . Memory (MB): peak = 3930.770 ; gain = 188.250 ; free physical = 1896 ; free virtual = 29385
+WARNING: [Route 35-39] The design did not meet timing requirements. Please run report_timing_summary for detailed reports.
+Resolution: Verify that the timing was met or had small violations at all previous steps (synthesis, placement, power_opt, and phys_opt). Run report_timing_summary and analyze individual timing paths.
+INFO: [Route 35-253] TNS is the sum of the worst slack violation on every endpoint in the design. Review the paths with the biggest WNS violations in the timing reports and modify your constraints or your design to improve both WNS and TNS.
+Total Elapsed time in route_design: 250.31 secs
+
+Phase 26 Post-Route Event Processing
+Phase 26 Post-Route Event Processing | Checksum: fc564e07
+
+Time (s): cpu = 00:09:16 ; elapsed = 00:04:11 . Memory (MB): peak = 3930.770 ; gain = 188.250 ; free physical = 1895 ; free virtual = 29384
+INFO: [Route 35-16] Router Completed Successfully
+Ending Routing Task | Checksum: fc564e07
+
+Time (s): cpu = 00:09:17 ; elapsed = 00:04:11 . Memory (MB): peak = 3930.770 ; gain = 188.250 ; free physical = 1891 ; free virtual = 29380
+
+Routing Is Done.
+INFO: [Common 17-83] Releasing license: Implementation
+1297 Infos, 24 Warnings, 0 Critical Warnings and 0 Errors encountered.
+route_design completed successfully
+route_design: Time (s): cpu = 00:09:20 ; elapsed = 00:04:12 . Memory (MB): peak = 3930.770 ; gain = 234.672 ; free physical = 1892 ; free virtual = 29380
+INFO: [Vivado 12-24828] Executing command : report_drc -file design_1_wrapper_drc_routed.rpt -pb design_1_wrapper_drc_routed.pb -rpx design_1_wrapper_drc_routed.rpx
+Command: report_drc -file design_1_wrapper_drc_routed.rpt -pb design_1_wrapper_drc_routed.pb -rpx design_1_wrapper_drc_routed.rpx
+INFO: [IP_Flow 19-1839] IP Catalog is up to date.
+INFO: [DRC 23-27] Running DRC with 8 threads
+INFO: [Vivado_Tcl 2-168] The results of DRC are in file /home/darchb/Projects/FPGA-GGX-Sampler/vivado/ggx_bd_2lane/ggx_bd.runs/impl_1/design_1_wrapper_drc_routed.rpt.
+report_drc completed successfully
+INFO: [Vivado 12-24828] Executing command : report_methodology -file design_1_wrapper_methodology_drc_routed.rpt -pb design_1_wrapper_methodology_drc_routed.pb -rpx design_1_wrapper_methodology_drc_routed.rpx
+Command: report_methodology -file design_1_wrapper_methodology_drc_routed.rpt -pb design_1_wrapper_methodology_drc_routed.pb -rpx design_1_wrapper_methodology_drc_routed.rpx
+INFO: [Timing 38-35] Done setting XDC timing constraints.
+INFO: [DRC 23-133] Running Methodology with 8 threads
+INFO: [Vivado_Tcl 2-1520] The results of Report Methodology are in file /home/darchb/Projects/FPGA-GGX-Sampler/vivado/ggx_bd_2lane/ggx_bd.runs/impl_1/design_1_wrapper_methodology_drc_routed.rpt.
+report_methodology completed successfully
+report_methodology: Time (s): cpu = 00:00:51 ; elapsed = 00:00:10 . Memory (MB): peak = 3930.770 ; gain = 0.000 ; free physical = 1867 ; free virtual = 29357
+INFO: [Vivado 12-24828] Executing command : report_timing_summary -max_paths 10 -routable_nets -report_unconstrained -file design_1_wrapper_timing_summary_routed.rpt -pb design_1_wrapper_timing_summary_routed.pb -rpx design_1_wrapper_timing_summary_routed.rpx
+INFO: [Timing 38-35] Done setting XDC timing constraints.
+INFO: [Timing 38-91] UpdateTimingParams: Speed grade: -1, Delay Type: min_max.
+INFO: [Timing 38-191] Multithreading enabled for timing update using a maximum of 8 CPUs
+WARNING: [Timing 38-436] There are set_bus_skew constraint(s) in this design. Please run report_bus_skew to ensure that bus skew requirements are met.
+INFO: [Vivado 12-24838] Running report commands "report_bus_skew, report_incremental_reuse, report_route_status" in parallel.
+Running report generation with 3 threads.
+INFO: [Vivado 12-24828] Executing command : report_incremental_reuse -file design_1_wrapper_incremental_reuse_routed.rpt
+INFO: [Vivado_Tcl 4-1062] Incremental flow is disabled. No incremental reuse Info to report.
+INFO: [Vivado 12-24828] Executing command : report_bus_skew -warn_on_violation -file design_1_wrapper_bus_skew_routed.rpt -pb design_1_wrapper_bus_skew_routed.pb -rpx design_1_wrapper_bus_skew_routed.rpx
+INFO: [Timing 38-91] UpdateTimingParams: Speed grade: -1, Delay Type: min_max.
+INFO: [Timing 38-191] Multithreading enabled for timing update using a maximum of 8 CPUs
+INFO: [Vivado 12-24828] Executing command : report_route_status -file design_1_wrapper_route_status.rpt -pb design_1_wrapper_route_status.pb
+INFO: [Vivado 12-24828] Executing command : report_power -file design_1_wrapper_power_routed.rpt -pb design_1_wrapper_power_summary_routed.pb -rpx design_1_wrapper_power_routed.rpx
+Command: report_power -file design_1_wrapper_power_routed.rpt -pb design_1_wrapper_power_summary_routed.pb -rpx design_1_wrapper_power_routed.rpx
+Running Vector-less Activity Propagation...
+
+Finished Running Vector-less Activity Propagation
+WARNING: [Power 33-332] Found switching activity that implies high-fanout reset nets being asserted for excessive periods of time which may result in inaccurate power analysis.
+Resolution: To review and fix problems, please run Power Constraints Advisor in the GUI from Tools > Power Constraints Advisor or run report_power with the -advisory option to generate a text report.
+1317 Infos, 26 Warnings, 0 Critical Warnings and 0 Errors encountered.
+report_power completed successfully
+report_power: Time (s): cpu = 00:00:18 ; elapsed = 00:00:07 . Memory (MB): peak = 4042.828 ; gain = 112.059 ; free physical = 1862 ; free virtual = 29363
+INFO: [Vivado 12-24828] Executing command : report_clock_utilization -file design_1_wrapper_clock_utilization_routed.rpt
+generate_parallel_reports: Time (s): cpu = 00:01:47 ; elapsed = 00:00:29 . Memory (MB): peak = 4042.828 ; gain = 112.059 ; free physical = 1869 ; free virtual = 29370
+INFO: [Timing 38-480] Writing timing data to binary archive.
+Write ShapeDB Complete: Time (s): cpu = 00:00:00.66 ; elapsed = 00:00:00.14 . Memory (MB): peak = 4042.828 ; gain = 0.000 ; free physical = 1861 ; free virtual = 29374
+Wrote PlaceDB: Time (s): cpu = 00:00:07 ; elapsed = 00:00:03 . Memory (MB): peak = 4042.828 ; gain = 0.000 ; free physical = 1791 ; free virtual = 29364
+Wrote PulsedLatchDB: Time (s): cpu = 00:00:00 ; elapsed = 00:00:00 . Memory (MB): peak = 4042.828 ; gain = 0.000 ; free physical = 1791 ; free virtual = 29364
+Writing XDEF routing.
+Writing XDEF routing logical nets.
+Writing XDEF routing special nets.
+Wrote RouteStorage: Time (s): cpu = 00:00:02 ; elapsed = 00:00:01 . Memory (MB): peak = 4042.828 ; gain = 0.000 ; free physical = 1784 ; free virtual = 29366
+Wrote Netlist Cache: Time (s): cpu = 00:00:00.06 ; elapsed = 00:00:00.06 . Memory (MB): peak = 4042.828 ; gain = 0.000 ; free physical = 1776 ; free virtual = 29363
+Wrote Device Cache: Time (s): cpu = 00:00:00.01 ; elapsed = 00:00:00.01 . Memory (MB): peak = 4042.828 ; gain = 0.000 ; free physical = 1776 ; free virtual = 29364
+Write Physdb Complete: Time (s): cpu = 00:00:09 ; elapsed = 00:00:04 . Memory (MB): peak = 4042.828 ; gain = 0.000 ; free physical = 1776 ; free virtual = 29364
+INFO: [Common 17-1381] The checkpoint '/home/darchb/Projects/FPGA-GGX-Sampler/vivado/ggx_bd_2lane/ggx_bd.runs/impl_1/design_1_wrapper_routed.dcp' has been generated.
+write_checkpoint: Time (s): cpu = 00:00:11 ; elapsed = 00:00:06 . Memory (MB): peak = 4042.828 ; gain = 0.000 ; free physical = 1855 ; free virtual = 29378
+INFO: [Common 17-206] Exiting Vivado at Thu Aug  6 02:48:56 2026...

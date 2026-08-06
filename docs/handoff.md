@@ -213,6 +213,57 @@ OOC harness and its rows have to stay comparable. In-context results live here.
 defines the PS-facing Command and Sample beat contract and nothing checks it, which is why a stale
 width survived an entire ADR. Ticket **#41**.
 
+## THE PL IS OVERCLOCKED 25%: FCLK is 187.5/250, not 150/200 (2026-08-06)
+
+**Read this before quoting any timing or throughput number in this file.**
+
+Measured on hardware (`sw/ggx_fclk.py`):
+
+| | requested by the BD | **achieved on the board** | ratio |
+|---|---|---|---|
+| FCLK0 (infrastructure, DMA, HP1) | 150 MHz | **187.5 MHz** | 1.25 |
+| FCLK1 (the Lane) | 200 MHz | **250.0 MHz** | 1.25 |
+
+**Cause.** The block design sets DIVISORS, not frequencies: FCLK0 = PLL/(4x2) =
+PLL/8, FCLK1 = PLL/(3x2) = PLL/6. Those give 150/200 only from a **1200 MHz** IO
+PLL, which is what the BD assumed. **The PS7 PLLs are programmed at BOOT by
+PYNQ's FSBL/u-boot, not by our bitstream**, and this image runs the IO PLL at
+**1500 MHz**. PYNQ applies our divisors to the real PLL, so everything lands
+1.25x high. `PCW_CRYSTAL_PERIPHERAL_FREQMHZ` is correct at 33.333 MHz; the
+mismatch is the PLL, not the crystal.
+
+**Consequences, in order of severity:**
+
+1. **The Lane is running 25% above the frequency it closes at.** It meets timing
+   at 5.000 ns with **+0.021 ns** of slack and is being clocked at **4.000 ns**.
+   Every "closes at 200 MHz" claim in this file describes an operating point the
+   hardware is not at. Bit-exact correctness WAS observed at 250 MHz, on this
+   chip, at this temperature -- that is an observation, not a margin.
+2. **200 MHz is not reachable on this board at all.** From a 1500 MHz PLL the
+   neighbours are **1500/8 = 187.5** and **1500/7 = 214.286**. There is no
+   divisor pair giving 200. Future constraints must name an achievable
+   frequency; a round number silently snaps.
+3. **Percentages computed against "200 MSample/s" used the wrong denominator.**
+   The measured wall-clock throughput figures stand -- they are physical -- but
+   the Lane sources **250** MSample/s, and HP1's ceiling is 8 B x 187.5 MHz =
+   **1500 MB/s**, not 1200. Corrected: the measured 666 MB/s in-transfer rate is
+   **44% of HP1**, not 55%, and 164.4 MSample/s is **66%** of the Lane, not 82%.
+4. **The "DMA is only 55% efficient" investigation was chasing a number built on
+   the wrong clock.** Burst size and interconnect strategy were still correctly
+   measured as null, but the size of the gap they were trying to explain was
+   wrong.
+
+**What this does NOT invalidate:** every wall-clock measurement (correctness,
+tkeep byte counts, the 5.18 us C fixed cost, 164.4 MSample/s end to end), and
+the null results for burst size and interconnect strategy. Ratios and
+percentages against a nominal clock are what moved.
+
+**To fix:** either constrain the design at an achievable frequency (187.5 for a
+safe datapath, 214.286 if it closes) and rebuild, or set the FCLKs explicitly
+after overlay download (`GGX_FCLK1_MHZ=187.5`, see `sw/ggx_fclk.py` -- ORDER
+MATTERS, the download reprograms the dividers). Until then the design is being
+run outside its analysed envelope.
+
 ## BOARD BRING-UP — it runs on silicon, and the bottleneck is the HOST (2026-08-06)
 
 **First light. The design works on a Zybo Z7-20 and is bit-identical to the simulator.**

@@ -33,6 +33,8 @@ from typing import NamedTuple
 
 import numpy as np
 
+import ggx_fclk
+
 try:
     from pynq import MMIO, Overlay, allocate
 except ImportError:  # allows import on a dev machine for linting/unit checks
@@ -126,6 +128,28 @@ class GgxLane:
         self.max_samples = min(max_samples or cap_samples, cap_samples)
 
         self.ol = overlay if overlay is not None else Overlay(str(self.bitfile))
+
+        # The overlay download reprograms the FCLK dividers from the .hwh, so any
+        # clock override has to be applied AFTER it and never before. The manifest
+        # records the frequencies the block design REQUESTED; `achieved` is what
+        # the dividers actually produce, and the two differ on this board -- see
+        # sw/ggx_fclk.py. Every timing number should be attributed to `achieved`.
+        ggx_fclk.apply_env_overrides()
+        self.fclk_achieved = ggx_fclk.achieved()
+
+        # Say so, loudly, on every run where they disagree. This project voided a
+        # measurement once by not knowing which bitstream was loaded; attributing
+        # a rate to a clock the PL was never running at is the same mistake with a
+        # quieter failure, and it cost the whole "the DMA is only 55% efficient"
+        # investigation before anyone read the dividers.
+        for i, key in ((0, "fclk0_mhz"), (1, "fclk1_mhz")):
+            requested = float(self.manifest.get(key, 0))
+            got = self.fclk_achieved[i]
+            if requested and abs(got - requested) > 0.5:
+                print(f"  *** FCLK{i}: manifest requests {requested:g} MHz, "
+                      f"dividers give {got:.3f} MHz -- numbers belong to "
+                      f"{got:.3f}, not {requested:g} ***")
+
         try:
             self.dma = self.ol.axi_dma_0
         except AttributeError:

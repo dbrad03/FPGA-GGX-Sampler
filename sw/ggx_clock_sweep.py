@@ -45,12 +45,26 @@ divisor one-for-one and is indifferent to the infra divisor:
 A rate that instead pins at 166.5 regardless would mean the DMA really is the
 limit and the original reading stands.
 
+RESULT. The prediction held exactly. `sw/results/clock_sweep__*.csv`:
+
+    dpath 100.000 MHz -> 99.90 MSample/s   (0.9990 Samples per datapath clock)
+    dpath 125.000 MHz -> 125.09            (1.0007)
+    dpath 142.857 MHz -> 142.72            (0.9990)
+    dpath 166.667 MHz -> 166.56            (0.9994)
+    dpath 200.000 MHz -> 199.42            (0.9971)  payload bit-identical
+
+and halving the INFRA clock from 125 to 100 MHz changed nothing (166.73, 199.72),
+while the HP write FIFO never exceeded 14 entries. So the DMA delivers one Sample
+per datapath clock, DDR never backpressures, and the "45% inefficiency" was the
+clock divider. `sw/ggx_correctness.py` at divisor 5 is bit-identical to the
+golden baseline across 480 Samples with the negative control still failing.
+
 SAFETY. Every configuration is content-checked against the payload captured at
 the design's own divisors; a mismatch discards the timing rather than reporting
 it. `sw/c/ggx_bench2.c` deadlines every wait. The design's divisors are restored
-in a `finally`. Divisor 4 (250 MHz) is included deliberately as a NEGATIVE
-CONTROL: it is far past closure and SHOULD corrupt. A sweep where nothing ever
-fails is not measuring the edge.
+in a `finally`, and rows are flushed to CSV as they are produced -- which is the
+only reason the numbers above survived, because the run that produced them was
+ended by the board rebooting. See `DANGEROUS` below for what did that.
 """
 import csv
 import mmap
@@ -67,13 +81,9 @@ from ggx_driver import GgxLane
 
 from pynq import allocate
 
-SLCR_BASE = 0xF8000000
-SLCR_UNLOCK = 0x008
-SLCR_UNLOCK_KEY = 0xDF0D
-FPGA0_CLK_CTRL = 0x170          # infra  (FCLK0)
-FPGA1_CLK_CTRL = 0x180          # dpath  (FCLK1) -- 0x174/8/C are THR regs, not FCLK1
-IO_PLL_CTRL = 0x108
-PS_CLK_MHZ = 33.333333
+from ggx_fclk import Slcr, PS_CLK_MHZ
+
+INFRA, DPATH = 0, 1             # FCLK indices; see sw/ggx_fclk.py
 
 # HP1 AFI block (UG585 Table 4-1). The S2MM writes go through here.
 AFI_HP1 = 0xF8009000
@@ -103,12 +113,27 @@ CONFIGS = [
     (8, 5,  "dpath 200.0  <-- the closed frequency"),
     (10, 6, "infra 100.0 (dpath as-built)"),
     (10, 5, "infra 100.0 + dpath 200.0"),
-    (8, 4,  "dpath 250.0  (NEGATIVE CONTROL, expect corruption)"),
-    # --- past the infra clock's closure: these are the ones that can wedge the
-    # --- PS, so they are last and their absence from the CSV is itself a result.
+]
+
+# MEASURED: divisor 4 (250 MHz datapath) HARD-RESETS THE BOARD. Not "corrupts
+# Samples" -- the PS wedges and the watchdog reboots it, losing the session. The
+# guess was that only an INFRA overclock could do that (it is the AXI-Lite clock,
+# so an unanswered register read locks the GP port), and that a datapath
+# overclock would merely corrupt. That was wrong: 250 MHz on the datapath takes
+# the board down before the infra configs are ever reached.
+#
+# It is kept, because knowing where the edge is has value and a sweep in which
+# nothing ever fails is not measuring one. It is opt-in, because the default run
+# has to be safe to leave unattended -- this cost two reboots to learn.
+#
+#   GGX_SWEEP_DANGEROUS=1  to include them. Expect to power-cycle.
+DANGEROUS = [
+    (8, 4,  "dpath 250.0  (REBOOTS THE BOARD)"),
     (7, 6,  "infra 142.9 (UNCLOSED INFRA)"),
     (6, 5,  "infra 166.7 + dpath 200.0 (UNCLOSED INFRA)"),
 ]
+if os.environ.get("GGX_SWEEP_DANGEROUS") == "1":
+    CONFIGS += DANGEROUS
 
 
 # Fixed, because rows are written as they are produced -- the header cannot be
@@ -119,48 +144,6 @@ FIELDS = [
     "payload", "length_ok", "fifo_mean", "fifo_max", "zero_frac",
     "wrissuingcap", "error",
 ]
-
-
-class Slcr:
-    """Direct SLCR access. PYNQ's Clocks abstraction is wrong on this board."""
-
-    def __init__(self):
-        self.fd = os.open("/dev/mem", os.O_RDWR | os.O_SYNC)
-        self.m = mmap.mmap(self.fd, 0x1000, offset=SLCR_BASE)
-
-    def rd(self, off):
-        return struct.unpack("<I", self.m[off:off + 4])[0]
-
-    def wr(self, off, val):
-        self.m[off:off + 4] = struct.pack("<I", val)
-
-    def unlock(self):
-        self.wr(SLCR_UNLOCK, SLCR_UNLOCK_KEY)
-
-    @property
-    def io_pll_mhz(self):
-        return PS_CLK_MHZ * ((self.rd(IO_PLL_CTRL) >> 12) & 0x7F)
-
-    def get_div(self, ctrl):
-        v = self.rd(ctrl)
-        return ((v >> 8) & 0x3F), ((v >> 20) & 0x3F)
-
-    def set_div(self, ctrl, d0, d1=1):
-        """DIVISOR0 is [13:8], DIVISOR1 is [25:20]; SRCSEL [5:4] left alone."""
-        v = self.rd(ctrl)
-        v &= ~((0x3F << 8) | (0x3F << 20))
-        v |= (d0 & 0x3F) << 8
-        v |= (d1 & 0x3F) << 20
-        self.unlock()
-        self.wr(ctrl, v)
-
-    def freq(self, ctrl):
-        d0, d1 = self.get_div(ctrl)
-        return self.io_pll_mhz / (d0 * d1) if d0 and d1 else 0.0
-
-    def close(self):
-        self.m.close()
-        os.close(self.fd)
 
 
 def dma_soft_reset(lane):
@@ -214,13 +197,13 @@ def main():
         banner("CLOCK SWEEP -- is the ceiling the datapath clock?", lane.manifest)
         n = min(n, lane.max_samples)
 
-        d0i, d1i = slcr.get_div(FPGA0_CLK_CTRL)
-        d0d, d1d = slcr.get_div(FPGA1_CLK_CTRL)
+        d0i, d1i = slcr.get_div(INFRA)
+        d0d, d1d = slcr.get_div(DPATH)
         print(f"  IO PLL              : {slcr.io_pll_mhz:.3f} MHz "
               f"(PS_CLK {PS_CLK_MHZ:.6f} x fdiv)")
-        print(f"  FCLK0 infra as-built: div {d0i}x{d1i} -> {slcr.freq(FPGA0_CLK_CTRL):.3f} MHz "
+        print(f"  FCLK0 infra as-built: div {d0i}x{d1i} -> {slcr.freq(INFRA):.3f} MHz "
               f"(manifest claims {lane.manifest['fclk0_mhz']})")
-        print(f"  FCLK1 dpath as-built: div {d0d}x{d1d} -> {slcr.freq(FPGA1_CLK_CTRL):.3f} MHz "
+        print(f"  FCLK1 dpath as-built: div {d0d}x{d1d} -> {slcr.freq(DPATH):.3f} MHz "
               f"(manifest claims {lane.manifest['fclk1_mhz']})")
         print()
 
@@ -262,13 +245,13 @@ def main():
                 # that wedges the PS, the log still says which it was.
                 print(f"  .. trying infra div {di}, dpath div {dd} ({label})", flush=True)
                 os.sync()
-                slcr.set_div(FPGA0_CLK_CTRL, di, 1)
-                slcr.set_div(FPGA1_CLK_CTRL, dd, 1)
+                slcr.set_div(INFRA, di, 1)
+                slcr.set_div(DPATH, dd, 1)
                 # Let the dividers settle and the proc_sys_reset blocks re-sequence
                 # before any AXI access. Touching the DMA through a glitching clock
                 # is the way this hangs.
                 time.sleep(0.30)
-                fi, fd_ = slcr.freq(FPGA0_CLK_CTRL), slcr.freq(FPGA1_CLK_CTRL)
+                fi, fd_ = slcr.freq(INFRA), slcr.freq(DPATH)
 
                 if not dma_soft_reset(lane):
                     print(f"{fi:>9.2f} {fd_:>9.2f}  {label:<32}  DMA reset did not clear", flush=True)
@@ -324,11 +307,11 @@ def main():
                       f"{in_xfer:>8.1f} {e2e:>8.1f} {per_mhz:>12.4f}  {payload:<8}"
                       f"  fifo~{full.get('fifo_mean','?')}", flush=True)
         finally:
-            slcr.set_div(FPGA0_CLK_CTRL, d0i, d1i)
-            slcr.set_div(FPGA1_CLK_CTRL, d0d, d1d)
+            slcr.set_div(INFRA, d0i, d1i)
+            slcr.set_div(DPATH, d0d, d1d)
             print(f"\nrestored as-built divisors: "
-                  f"infra {slcr.freq(FPGA0_CLK_CTRL):.3f} MHz, "
-                  f"dpath {slcr.freq(FPGA1_CLK_CTRL):.3f} MHz", flush=True)
+                  f"infra {slcr.freq(INFRA):.3f} MHz, "
+                  f"dpath {slcr.freq(DPATH):.3f} MHz", flush=True)
             fh.close()
             for b in (cmd_full, cmd_one, dst_one):
                 b.freebuffer()
