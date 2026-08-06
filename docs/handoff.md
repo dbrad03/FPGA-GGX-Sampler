@@ -213,6 +213,78 @@ OOC harness and its rows have to stay comparable. In-context results live here.
 defines the PS-facing Command and Sample beat contract and nothing checks it, which is why a stale
 width survived an entire ADR. Ticket **#41**.
 
+## BOARD BRING-UP — it runs on silicon, and the bottleneck is the HOST (2026-08-06)
+
+**First light. The design works on a Zybo Z7-20 and is bit-identical to the simulator.**
+
+- **Correctness: bit-identical to `sim/baselines/ggx_control_oct32.txt` across all 480 Samples**, on
+  both bitstreams, with a negative control (one bit of `seed_base` flipped) confirmed to fail. A
+  correctness script never shown to fail is not evidence, so it is shown.
+- **#46's partial-`tkeep` decision is CONFIRMED ON SILICON.** Every odd-Sample-count Burst reported
+  exactly `4*(burst_len+1)` bytes with sentinels intact, including `burst_len=0` → 1 Sample →
+  **4 bytes**, words matching `ggx_tkeep_oct32.txt`. That decision was made by reading Xilinx VHDL and
+  had never been executed. The transfer cap is **4,095** Samples, not 4,094.
+
+**Throughput is 43% of the Lane, and the cause is host software, not the FPGA.**
+
+| | max Burst | streaming | fixed cost | sustained |
+|---|---|---|---|---|
+| btt14 (`c_sg_length_width` 14) | 4,095 (DMA cap) | 20.5 µs | 455 µs | **8.6 MSample/s** (4.3%) |
+| btt20 (`c_sg_length_width` 20) | 65,536 (`burst_len`) | 327.7 µs | 432 µs | **86.3 MSample/s** (43.1%) |
+
+- **395–414 µs of the fixed cost is inside the two PYNQ `transfer()` calls**, before any waiting.
+  Invariant to transfer size (flat n=1→4095, R² 0.028) and to buffer size — a per-CALL cost.
+- **Two confounds tested and dismissed:** polling granularity (busy-poll and `sleep(20µs)` identical;
+  PYNQ's own `wait()` is 290 µs *worse* than reading registers) and buffer-size cache maintenance
+  (16-word buffer costs the same as 4099-word, at btt14 sizes).
+- **The in-transfer rate is ≥175.5 MSample/s (702 MB/s), measured with host cost differenced out** —
+  ~58% of HP1's 1200 MB/s theoretical. **So ~170, not 200, is the ceiling any host can reach through
+  this DMA.** It is a LOWER BOUND: measured 373.4 µs vs 327.7 µs theoretical with a 262 KB receive
+  buffer, so `nbytes`-proportional cache maintenance is not excluded. First experiment in
+  `docs/HOST_SIDE_PLAN.md` settles it.
+- At btt14 the same method could NOT resolve the rate (20 µs of signal under ~60 µs of spread). That
+  is a fact about the method at that transfer size, not a broken instrument, and `sw/ggx_breakdown.py`
+  now reports which regime it is in rather than issuing the same verdict either way.
+
+**#44 is solvable and priced: btt20 closes at +0.021 on `Performance_ExploreWithRemap`** — 0.055 ns of
+slack, best-of-sweep against best-of-sweep. **Fourth confirmation that the winning strategy belongs to
+the netlist, not the design:** `Performance_Explore` wins at btt14 (+0.076) and collapses at btt20
+(−0.735); `ExploreWithRemap` does the reverse.
+
+**Latent bug caught before it bit:** `pack_command` masked `burst_len` to 16 bits. Harmless at btt14
+(cap 4,095 ≪ 65,536); at btt20 a full-cap request would have issued a 65,534-Sample Burst and hung.
+Raises now.
+
+**Driver facts learned on hardware, for whoever writes the C version:** PYNQ 3.0.1's
+`recvchannel.transferred` reads **0** while `S2MM_LENGTH` (0x58) is correct — use the register.
+Completion is detected on the `DMASR` IOC_Irq edge (bit 12, write-1-to-clear), not by polling `idle`,
+which a not-yet-started transfer also reports. The Zybo's clock is wrong (stamps 2022): trust the
+manifest tag and git SHA, not CSV timestamps.
+
+Reproduce: `vivado/write_bitstream.tcl` → `sw/load_overlay.sh` → `sw/ggx_{smoke,correctness,
+tkeep_length,cap_probe,breakdown,sweep}.py`. Results in `sw/results/`, one file per (measurement,
+bitstream tag), every row stamped with its manifest.
+
+### STILL TO WRITE (deferred, needs no board)
+
+1. **`docs/BOARD_BRINGUP.md`** — the runbook. Exact commands; the `sudo` strips XRT trap
+   (`. /etc/profile.d/xrt_setup.sh`, `/usr/local/share/pynq-venv/bin/python3`); the even-`burst_len`
+   ⇒ odd-Sample-count ⇒ partial-beat note; the "source caps at 800 MB/s so HP1's ceiling is not
+   measurable here" framing.
+2. **`docs/validation/BOARD_VALIDATION_2026-08-06.md`** — the formal record of the above.
+3. **`docs/adr/0004-one-lane-and-a-bvh-engine-not-five-lanes.md`** — measured free resources
+   **141 DSP / ~41k LUT / 82k FF / 130 BRAM**; one Lane is 79 DSP / 10.6k LUT / 21.8k FF / 4 BRAM;
+   all AXI+PS+CDC infrastructure is 2.7k LUT and **0 DSP**. #19 already replaced 5 Lanes with 4
+   (5 × 79 = 395 > 220), but its winning mix is **220/220 DSP — nothing left for a BVH engine**, so
+   multi-Lane and BVH are competing plans for one die (the risk `roadmap.md:110` records). One Lane
+   **oversupplies** a traversal engine by ~40× (a pipelined unit at ~40 nodes/ray ≈ 5 Mray/s vs
+   175–200 MSample/s); 1080p60 at 1 spp needs 124 MSample/s, already covered. Recommend **one Lane
+   plus as many traversal units as fit**, and park the #21→#23→#29→#30 chain. Flag two real
+   constraints: slice occupancy is already **44.9%** at 22.9% LUT, and the BVH engine needs its own
+   HP port and bandwidth line that nothing has drawn.
+
+**Next work is host-side, not RTL: see `docs/HOST_SIDE_PLAN.md`.**
+
 ## #46 is DONE — the packer lands, route B still closes at +0.076, and the winning STRATEGY CHANGED (2026-08-04)
 
 **Route B is now bandwidth-complete and still closes at 200 MHz: WNS +0.076, TNS 0.000, zero failing
