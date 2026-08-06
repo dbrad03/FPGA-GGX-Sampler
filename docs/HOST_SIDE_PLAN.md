@@ -171,38 +171,40 @@ decide on SG.**
 - **The Zybo's clock is wrong** (stamps 2022). Trust the manifest tag and git
   SHA, not CSV timestamps.
 
-## The in-transfer ceiling is not one number — it DEGRADES with transfer length
+## The in-transfer ceiling is a CONSTANT ~166.5 MSample/s (measured in C)
 
-Measured 2026-08-06 on `ggx_2clk_150_200_btt20` (`sw/ggx_rate_vs_size.py`), rate
-implied against a 1-Sample baseline so host cost cancels:
+**Supersedes an earlier "degrading rate / ~24 KB buffer" reading, which was an
+artifact.** That model came from subtracting a ~433 us Python baseline with ~60
+us of spread; at small transfers the residual was mostly noise and the implied
+rate came out as high as 5,594 MSample/s, which is physically impossible. The C
+benchmark has a p50-to-p99 spread of **0.4 us** and shows no degradation at all.
 
-| Samples | streaming | implied |
+`sw/c/ggx_bench.c`, driven by `sw/ggx_c_bench.py`, on `btt20`:
+
+| n | total | minus 5.18 us fixed | implied rate |
+|---|---|---|---|
+| 1 | **5.18 us** | - | (this IS the fixed cost) |
+| 8,192 | 54.55 us | 49.4 us | 165.9 MSample/s |
+| 32,768 | 202.00 us | 196.8 us | 166.5 MSample/s |
+| 65,536 | 398.56 us | 393.4 us | **166.6 MSample/s** |
+
+**Flat. So: in-transfer ceiling 166.5 MSample/s = 666 MB/s**, and a per-transfer
+fixed cost of **5.18 us** in C against ~450 us in Python -- an **87x** reduction,
+and it lands where the plan projected.
+
+**End-to-end at n=65,536: 164.4 MSample/s, which is 98.7% of the hardware
+ceiling.** The host problem is solved; what remains is the DMA path.
+
+666 MB/s is **55% of HP1's 1200 MB/s** and **16% of DDR3's 4.26 GB/s**, so the
+memory is nowhere near saturated. The limit is the HP path, the interconnect, or
+the DataMover's write side.
+
+**Where that leaves the numbers:**
+
+| host | fixed cost | sustained @ n=65,536 |
 |---|---|---|
-| 8,192 | 19.4 us | 422 MSample/s |
-| 16,384 | 57.4 us | 285 MSample/s |
-| 32,768 | 159.4 us | 205 MSample/s |
-| 65,536 | 355.3 us | **184 MSample/s** |
+| PYNQ Python | ~433 us | 86.3 MSample/s (43%) |
+| **C** | **5.18 us** | **164.4 MSample/s (82%)** |
+| ceiling (DMA path) | - | 166.5 MSample/s (83%) |
+| Lane itself (verified II=1) | - | 200 MSample/s |
 
-Ignore n <= 4,096: the streaming term there is under the noise and the method
-returns physically impossible rates (5,594 MSample/s at n=4,096). Same limitation
-as the length sweep, and for the same reason.
-
-**A rate that FALLS with length is a buffer draining, not a bandwidth limit.**
-Fitting the two largest points: an effective buffer of **~6,100 Samples (~24 KB)**
-absorbing the start at full speed, behind a sustained sink of
-**~167 MSample/s (~669 MB/s)**.
-
-**So the honest steady-state ceiling is ~167 MSample/s, not 183.** The 183 figure
-is what a 65,536-Sample transfer averages *including* the buffer's head start;
-anything longer converges downward. Quote 167 for sustained streaming and 184
-only for transfers of exactly this size.
-
-Context for how much is left on the table: 669 MB/s is **56% of HP1's 1200 MB/s**
-and only **16% of the DDR3's ~4.26 GB/s**. So DDR itself is nowhere near
-saturated -- the limit is in the HP port path, the interconnect, or the
-DataMover's write side. That is where a further DDR experiment should look, not
-at the memory.
-
-**Diminishing returns, stated plainly:** the host fix (Python -> C) is worth
-~2x, from 86 to ~165 MSample/s. Everything on the DDR side is worth at most a
-further ~20% and may not be reachable at all. **Do the host fix first.**
