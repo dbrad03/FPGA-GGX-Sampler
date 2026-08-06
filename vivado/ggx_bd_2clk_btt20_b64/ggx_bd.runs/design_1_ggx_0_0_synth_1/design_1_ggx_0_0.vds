@@ -1742,3 +1742,4 @@ INFO: [Coretcl 2-1174] Renamed 33 cell refs.
 Write ShapeDB Complete: Time (s): cpu = 00:00:00.18 ; elapsed = 00:00:00.06 . Memory (MB): peak = 2910.102 ; gain = 0.000 ; free physical = 5627 ; free virtual = 30287
 INFO: [Common 17-1381] The checkpoint '/home/darchb/Projects/FPGA-GGX-Sampler/vivado/ggx_bd_2clk_btt20_b64/ggx_bd.runs/design_1_ggx_0_0_synth_1/design_1_ggx_0_0.dcp' has been generated.
 INFO: [Vivado 12-24828] Executing command : report_utilization -file design_1_ggx_0_0_utilization_synth.rpt -pb design_1_ggx_0_0_utilization_synth.pb
+INFO: [Common 17-206] Exiting Vivado at Thu Aug  6 02:17:43 2026...

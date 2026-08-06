@@ -286,10 +286,23 @@ if {$smp_bytes ne "8" || $s2mm_w ne "64"} {
 }
 puts "BD_S2MM_STREAM_BITS $s2mm_w TKEEP $smp_keep"
 
-# Note: interconnect CONFIG.STRATEGY is deliberately left at its default (0,
-# minimum area, no register slices). Raise it to 2 (maximum performance) only if
-# a measured run still shows an interconnect path worse than ggx_0's -- register
-# slices cost LUT/FF and should not be spent on a guess.
+# Interconnect CONFIG.STRATEGY defaults to 0 (minimum area, no register slices).
+# The original note said to raise it to 2 only if an interconnect path measured
+# worse than ggx_0's -- i.e. treat it as a TIMING lever. It is now also a
+# THROUGHPUT candidate: the S2MM path was measured on hardware sustaining
+# 666 MB/s, only 55% of HP1's 1200 MB/s, and AXI burst length was ruled out as
+# the cause (16 vs 256 beats differ by 0.5%). Register slices in the write path
+# are the next plausible explanation.
+#
+# 4th tclarg, default 0 so the shipping build is unchanged. Costs LUT/FF, so it
+# has to earn its place with a measurement either way.
+set icon_strategy [expr {$argc > 3 ? [lindex $argv 3] : 0}]
+if {$icon_strategy != 0} {
+  foreach ic [get_bd_cells -quiet -hier -filter {VLNV =~ *axi_interconnect*}] {
+    set_property CONFIG.STRATEGY $icon_strategy $ic
+    puts "BD_INTERCONNECT_STRATEGY [get_property NAME $ic] -> $icon_strategy"
+  }
+}
 
 save_bd_design
 
