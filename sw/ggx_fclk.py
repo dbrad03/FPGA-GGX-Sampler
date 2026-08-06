@@ -1,97 +1,200 @@
 #!/usr/bin/env python3
-"""What the PL is ACTUALLY clocked at, which is not what the block design asked for.
+"""What frequency is the PL ACTUALLY running at? Not what the manifest says.
 
-MEASURED 2026-08-06 on this board:
+THE PROBLEM THIS EXISTS TO FIX. Every board number this project has taken was
+attributed to "150 MHz infra / 200 MHz datapath" because that is what the block
+design requested and what `deploy/<tag>.json` records. The hardware ran neither.
 
-    FCLK0  requested 150 MHz  ->  achieved 187.5 MHz   (x1.25)
-    FCLK1  requested 200 MHz  ->  achieved 250.0 MHz   (x1.25)
+Zynq-7000 FCLKs are integer-divided from a PLL by a product of two 6-bit
+divisors, and Vivado's PCW will not exceed the requested frequency. On this
+board, read directly out of the SLCR:
 
-The block design sets FCLK divisors, not frequencies: FCLK0 = PLL/(4*2) = PLL/8
-and FCLK1 = PLL/(3*2) = PLL/6. Those divisors produce 150/200 only if the IO PLL
-runs at 1200 MHz, which is what the BD assumed. **The PS7 PLLs are programmed at
-BOOT -- by PYNQ's FSBL/u-boot -- not by our bitstream**, and this image runs the
-IO PLL at 1500 MHz. PYNQ then applies our divisors to the real PLL, so every FCLK
-lands 1.25x high.
+    IO PLL = PCW_CRYSTAL 33.333333 MHz x IO_PLL_CTRL fdiv 30 = 1000 MHz
+    FCLK0 requested 150 -> divisors 4 x 2 = 8 -> 125.000 MHz
+    FCLK1 requested 200 -> divisors 3 x 2 = 6 -> 166.667 MHz
 
-WHY THIS MATTERS, in order of severity:
+200 MHz needs a divisor of exactly 5, which PCW will not express as a product of
+two divisors both >= 2, so it silently took 6 and gave 166.667 instead. The Lane
+is verified at II=1 -- one Sample per datapath clock -- so the "in-transfer
+ceiling of 166.5 MSample/s" that `docs/HOST_SIDE_PLAN.md` attributed to the HP
+path, the interconnect or the DataMover's write side was simply the datapath
+clock, delivered at 99.94% efficiency.
 
-1. **The Lane is overclocked by 25%.** It closes timing at 5.000 ns (200 MHz)
-   with +0.021 ns of slack. It is running at 4.000 ns. Bit-exact correctness has
-   been observed at 250 MHz on this chip at this temperature, and that is NOT
-   the same as it being met.
-2. **Every rate compared against "200 MSample/s" used the wrong denominator.**
-   The Lane sources 250 MSample/s at 250 MHz. Measured throughput figures are
-   wall-clock and remain valid; the PERCENTAGES computed from them do not.
-3. **200 MHz is not reachable from a 1500 MHz PLL at all.** 1500/7 = 214.29 and
-   1500/8 = 187.5; there is no integer divisor pair giving 200. Any future
-   constraint must be one of the achievable frequencies, not a round number.
+Writing DIVISOR0 = 5, DIVISOR1 = 1 directly gives a true 200 MHz and measures
+199.4 MSample/s with a bit-identical payload. See
+`sw/results/clock_sweep__*.csv`.
 
-Achievable FCLKs on this board (PLL 1500 MHz, divisors 1..63 each):
-    1500/6 = 250.0   1500/7 = 214.29   1500/8 = 187.5
-    1500/9 = 166.67  1500/10 = 150.0   1500/12 = 125.0
+=============================================================================
+DO NOT "CORRECT" THIS TO A 1500 MHz PLL. That reading has been tried and it is
+wrong. It comes from trusting PYNQ's `Clocks`, which models this board's PS_CLK
+as 50 MHz rather than 33.333333 and is therefore high by exactly 1.5x. It
+reports FCLK0 as 187.5 (= 1.5 x 125) and FCLK1 as 250 (= 1.5 x 166.667), and
+back-solving a PLL from those numbers gives a spurious 1500 MHz and the
+conclusion that the Lane is being overclocked by 25%.
+
+Three independent things rule it out:
+
+1. THROUGHPUT. At the as-built divisors the Lane delivers 166.56 MSample/s at
+   II=1. A 250 MHz datapath would deliver 250. Setting the divisor to 5 gives
+   199.42, which is 1000/5; under a 1500 MHz PLL it would be 300.
+2. THE CRYSTAL IS DOCUMENTED. `PCW_CRYSTAL_PERIPHERAL_FREQMHZ` is 33.333333 in
+   the .hwh, and 33.333333 x 30 = 1000.
+3. THE CPU. ARM_PLL_CTRL fdiv is 40 and ARM_CLK_CTRL divides by 2, giving
+   666.67 MHz -- which is `PCW_APU_PERIPHERAL_FREQMHZ` exactly, and what Linux
+   reports. A 50 MHz PS_CLK would put the APU at 1000 MHz, which no XC7Z020
+   speed grade supports.
+
+So this module works in DIVISORS and derives frequency from the PLL register.
+Divisors are exact and need no model of the crystal. PYNQ's `Clocks` is not used
+here and should not be used on this board.
+=============================================================================
+
+USAGE. Any existing harness can be run at a different PL clock without changing
+it, because `GgxLane` applies these after the overlay is downloaded (the
+download resets the FCLKs, so it has to be after):
+
+    GGX_FCLK1_DIV=5 sudo -E .../python3 sw/ggx_correctness.py <bit>
+
+Run standalone, it just reports what is programmed:
+
+    sudo .../python3 sw/ggx_fclk.py
 """
+import mmap
 import os
+import struct
 
-try:
-    from pynq.ps import Clocks
-except ImportError:
-    Clocks = None
+SLCR_BASE = 0xF8000000
+SLCR_UNLOCK = 0x008
+SLCR_UNLOCK_KEY = 0xDF0D
+IO_PLL_CTRL = 0x108
+# FPGA0_CLK_CTRL is 0x170 and the blocks are 0x10 apart -- 0x174/8/C are the
+# THR (throttle) registers, NOT FCLK1. Reading 0x174 as FCLK1 reports divisors
+# of zero and a stopped clock, which is what it looks like when you get it wrong.
+FPGA_CLK_CTRL = {0: 0x170, 1: 0x180, 2: 0x190, 3: 0x1A0}
 
-# The IO PLL this board's boot actually programs, inferred from the achieved
-# FCLKs and the .hwh divisors and confirmed by both clocks agreeing.
-MEASURED_IO_PLL_MHZ = 1500.0
+PS_CLK_MHZ = 33.333333          # PCW_CRYSTAL_PERIPHERAL_FREQMHZ, Zybo Z7-20
+
+ENV_DIV = {0: "GGX_FCLK0_DIV", 1: "GGX_FCLK1_DIV"}
+
+
+class Slcr:
+    """Direct SLCR access, as a context manager."""
+
+    def __init__(self):
+        self.fd = os.open("/dev/mem", os.O_RDWR | os.O_SYNC)
+        self.m = mmap.mmap(self.fd, 0x1000, offset=SLCR_BASE)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+    def rd(self, off):
+        return struct.unpack("<I", self.m[off:off + 4])[0]
+
+    def wr(self, off, val):
+        self.m[off:off + 4] = struct.pack("<I", val)
+
+    def unlock(self):
+        self.wr(SLCR_UNLOCK, SLCR_UNLOCK_KEY)
+
+    @property
+    def io_pll_mhz(self):
+        return PS_CLK_MHZ * ((self.rd(IO_PLL_CTRL) >> 12) & 0x7F)
+
+    def get_div(self, fclk):
+        v = self.rd(FPGA_CLK_CTRL[fclk])
+        return ((v >> 8) & 0x3F), ((v >> 20) & 0x3F)
+
+    def set_div(self, fclk, d0, d1=1):
+        """DIVISOR0 is [13:8], DIVISOR1 is [25:20]. SRCSEL [5:4] is left alone."""
+        if not (1 <= d0 <= 63 and 1 <= d1 <= 63):
+            raise ValueError(f"divisors out of range: {d0} x {d1}")
+        ctrl = FPGA_CLK_CTRL[fclk]
+        v = self.rd(ctrl)
+        v &= ~((0x3F << 8) | (0x3F << 20))
+        v |= (d0 & 0x3F) << 8
+        v |= (d1 & 0x3F) << 20
+        self.unlock()
+        self.wr(ctrl, v)
+
+    def freq(self, fclk):
+        d0, d1 = self.get_div(fclk)
+        return self.io_pll_mhz / (d0 * d1) if d0 and d1 else 0.0
+
+    def close(self):
+        self.m.close()
+        os.close(self.fd)
 
 
 def achieved():
-    """(fclk0_mhz, fclk1_mhz) as the dividers actually produce them."""
-    if Clocks is None:
-        return (float("nan"), float("nan"))
-    return (float(Clocks.fclk0_mhz), float(Clocks.fclk1_mhz))
+    """{fclk_index: MHz} as actually programmed right now."""
+    with Slcr() as s:
+        return {i: s.freq(i) for i in (0, 1)}
 
 
-def achievable(target_mhz, pll_mhz=MEASURED_IO_PLL_MHZ, max_div=63):
-    """Closest frequency the PS7 dividers can actually make, and the divisors.
+def achievable(target_mhz, max_div=63):
+    """Closest frequency the dividers can actually make, and the divisors.
 
-    Returns (freq_mhz, d0, d1). Use this instead of writing a round number into
-    a constraint: asking for 200 MHz on a 1500 MHz PLL silently gets you 250.
+    Use this instead of writing a round number into a block design: asking PCW
+    for 200 MHz on a 1000 MHz PLL silently gets you 166.667, because PCW will
+    not exceed the request and will not use a divisor of 1.
     """
+    with Slcr() as s:
+        pll = s.io_pll_mhz
     best = None
     for d0 in range(1, max_div + 1):
         for d1 in range(1, max_div + 1):
-            f = pll_mhz / (d0 * d1)
+            f = pll / (d0 * d1)
             err = abs(f - target_mhz)
             if best is None or err < best[0]:
                 best = (err, f, d0, d1)
     return (best[1], best[2], best[3])
 
 
-def apply_env_overrides():
-    """Optionally re-set the FCLKs after the overlay download.
+def apply_env_overrides(verbose=True):
+    """Honour GGX_FCLK{0,1}_DIV, if set. Call AFTER the overlay is downloaded.
 
-        GGX_FCLK0_MHZ=150 GGX_FCLK1_MHZ=187.5 <script>
-
-    ORDER MATTERS: the overlay download reprograms the dividers from the .hwh,
-    so an override applied before it is silently undone. This is called from
-    GgxLane after Overlay(), never before.
-
-    PYNQ snaps a requested frequency to what the dividers can make, so ask for
-    an achievable value -- see achievable().
+    Returns {fclk: (mhz_before, mhz_after)} for whatever was changed. Overriding
+    FCLK1 (datapath) past closure corrupts Samples, which the correctness harness
+    catches. Overriding FCLK0 (infra) is far more dangerous: it is the DMA's
+    AXI-Lite clock, so an unanswered register read locks the GP port and the
+    board hard-resets. MEASURED: a datapath divisor of 4 (250 MHz) also resets
+    the board rather than merely corrupting -- see sw/ggx_clock_sweep.py.
     """
-    if Clocks is None:
-        return
-    for idx, var in ((0, "GGX_FCLK0_MHZ"), (1, "GGX_FCLK1_MHZ")):
-        val = os.getenv(var)
-        if val:
-            setattr(Clocks, f"fclk{idx}_mhz", float(val))
-            print(f"  [fclk] {var}={val} -> FCLK{idx} now "
-                  f"{getattr(Clocks, f'fclk{idx}_mhz'):.4f} MHz")
+    changed = {}
+    with Slcr() as s:
+        for fclk, var in ENV_DIV.items():
+            raw = os.environ.get(var)
+            if not raw:
+                continue
+            before = s.freq(fclk)
+            parts = [int(x) for x in raw.replace("x", ",").split(",")]
+            d0 = parts[0]
+            d1 = parts[1] if len(parts) > 1 else 1
+            s.set_div(fclk, d0, d1)
+            after = s.freq(fclk)
+            changed[fclk] = (before, after)
+            if verbose:
+                print(f"  {var}={raw}: FCLK{fclk} {before:.3f} -> {after:.3f} MHz "
+                      f"(divisors {d0}x{d1}, IO PLL {s.io_pll_mhz:.1f} MHz)")
+    return changed
+
+
+def describe():
+    with Slcr() as s:
+        out = [f"IO PLL {s.io_pll_mhz:.3f} MHz (PS_CLK {PS_CLK_MHZ} x fdiv)"]
+        for i, name in ((0, "infra"), (1, "dpath")):
+            d0, d1 = s.get_div(i)
+            out.append(f"FCLK{i} {name}: divisors {d0}x{d1} -> {s.freq(i):.3f} MHz")
+        return "\n".join(out)
 
 
 if __name__ == "__main__":
-    f0, f1 = achieved()
-    print(f"FCLK0 {f0:.4f} MHz   FCLK1 {f1:.4f} MHz")
-    print(f"implied IO PLL: {f0 * 8:.1f} / {f1 * 6:.1f} MHz")
-    for t in (150, 187.5, 200, 214.29, 250):
+    print(describe())
+    print()
+    for t in (125, 150, 166.667, 200, 250):
         f, d0, d1 = achievable(t)
-        flag = "" if abs(f - t) < 0.01 else "   <-- NOT achievable, snaps here"
-        print(f"  target {t:>7}: {f:8.3f} MHz (divisors {d0} x {d1}){flag}")
+        flag = "" if abs(f - t) < 0.01 else "   <-- NOT achievable, nearest shown"
+        print(f"  target {t:>9}: {f:8.3f} MHz (divisors {d0} x {d1}){flag}")
