@@ -71,7 +71,34 @@
 #
 
 set origin [file normalize [file join [file dirname [info script]] ..]]
-set proj   $origin/vivado/ggx_bd_2clk
+# Optional args: <c_sg_length_width> <project-dir-name>. Both default to the
+# shipping configuration, so the documented invocation above is unchanged.
+#
+#   vivado -mode batch -source vivado/build_bd_project_2clk.tcl
+#   vivado -mode batch -source vivado/build_bd_project_2clk.tcl -tclargs 20 ggx_bd_2clk_btt20
+#
+# c_sg_length_width caps a single transfer at 2^w - 1 bytes. At the default 14
+# that is 16,383 B = 4,094 packed Samples = ~13.6 us of stream at 200 MSample/s,
+# and Simple DMA has ONE transfer in flight, so software re-arm latency lands in
+# that gap and throttles the Lane. See #44 and docs/handoff.md. A WIDER build
+# exists to measure what the cap costs -- build it into its OWN project dir and
+# never into ggx_bd_2clk, whose checkpoint is the measured +0.076 result.
+#
+# The BTT counter width is a TIMING lever with a measured, counterintuitive
+# sign: narrowing it to 12 made WNS worse (-0.671 -> -0.999). Widening may go
+# either way, so re-sweep the strategy after changing it rather than assuming
+# Performance_Explore still wins.
+set btt_width [expr {$argc > 0 ? [lindex $argv 0] : 14}]
+set projname  [expr {$argc > 1 ? [lindex $argv 1] : "ggx_bd_2clk"}]
+if {$btt_width < 8 || $btt_width > 26} {
+  error "c_sg_length_width must be 8..26 (axi_dma_v7_1 range), got $btt_width"
+}
+if {$btt_width != 14 && $projname eq "ggx_bd_2clk"} {
+  error "refusing to build c_sg_length_width=$btt_width into ggx_bd_2clk --\
+         that project holds the measured +0.076 checkpoint. Pass a second\
+         tclarg naming a different project dir."
+}
+set proj   $origin/vivado/$projname
 
 create_project ggx_bd $proj -part xc7z020clg400-1 -force
 
@@ -158,7 +185,9 @@ set_property -dict [list \
   CONFIG.c_s_axis_s2mm_tdata_width {64} \
   CONFIG.c_mm2s_burst_size {16} \
   CONFIG.c_s2mm_burst_size {16} \
+  CONFIG.c_sg_length_width $btt_width \
 ] $dma
+puts "BD_SG_LENGTH_WIDTH $btt_width max_transfer_bytes [expr {2**$btt_width - 1}]"
 
 # The design under test, as an RTL module. Its port names (aclk, aresetn,
 # s_axis_*, m_axis_*) follow the standard conventions, so IP Integrator infers

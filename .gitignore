@@ -50,3 +50,7 @@ vivado/ggx_bd_2clk/
 vivado/ggx_bd_mdma/
 # (their .rpt output is covered by the *.rpt rule above -- run_bd_impl.tcl names
 #  reports <variant>_<strategy>_*.rpt so two results can coexist on disk)
+
+# --- Deployed bitstreams (regenerate: vivado/write_bitstream.tcl) ---
+deploy/*.bit
+deploy/*.hwh
