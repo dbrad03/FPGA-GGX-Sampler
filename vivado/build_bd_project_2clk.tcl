@@ -140,10 +140,34 @@ apply_bd_automation -rule xilinx.com:bd_rule:processing_system7 \
 # HP1 as well as HP0: MM2S and S2MM get a slave port each. Sharing one port is
 # what made the automation build axi_mem_intercon's crossbar, and that crossbar
 # held 1008 failing endpoints at -1.718.
+#
+# THE DATAPATH DIVISOR IS SET EXPLICITLY, AND THAT IS NOT COSMETIC.
+#
+# PCW turns a requested FREQUENCY into a pair of integer divisors off the IO PLL
+# (1000 MHz here: PCW_CRYSTAL 33.333333 x fdiv 30). It will not exceed the
+# request and it will not use a divisor of 1, so asking for 200 MHz gets 3x2=6
+# -> 166.667 MHz, silently. Asking for 150 gets 4x2=8 -> 125.000.
+#
+# That cost this project a whole investigation: the Lane is II=1, so a 166.667
+# MHz datapath sources 166.667 MSample/s, and the measured "in-transfer ceiling
+# of 166.5" was read as a 45% DMA/DDR inefficiency rather than as the clock.
+# See docs/handoff.md and sw/results/clock_sweep__*.csv.
+#
+# 200 MHz needs a divisor of exactly 5, which only 5x1 expresses. Setting it via
+# PCW_OVERRIDE_BASIC_CLOCK is measured worth 19.7% (166.5 -> 199.4 MSample/s)
+# and the design already closes at 200 MHz, so this asks for nothing new of P&R.
+#
+# FCLK0 is deliberately LEFT at whatever PCW picks (125 MHz). The infra clock is
+# not binding on throughput -- halving it to 100 MHz moved the rate not at all --
+# and it is the DMA's AXI-Lite clock, where overclocking past closure wedges the
+# PS hard enough to reboot the board rather than merely corrupt Samples.
 set_property -dict [list \
   CONFIG.PCW_FPGA0_PERIPHERAL_FREQMHZ {150} \
   CONFIG.PCW_EN_CLK1_PORT {1} \
   CONFIG.PCW_FPGA1_PERIPHERAL_FREQMHZ {200} \
+  CONFIG.PCW_OVERRIDE_BASIC_CLOCK {1} \
+  CONFIG.PCW_FCLK1_PERIPHERAL_DIVISOR0 {5} \
+  CONFIG.PCW_FCLK1_PERIPHERAL_DIVISOR1 {1} \
   CONFIG.PCW_USE_S_AXI_HP0 {1} \
   CONFIG.PCW_USE_S_AXI_HP1 {1} \
 ] $ps
@@ -319,6 +343,39 @@ set_property top design_1_wrapper [current_fileset]
 add_files -fileset constrs_1 -norecurse $origin/vivado/ggx_bd_pblocks.xdc
 update_compile_order -fileset sources_1
 
-puts "BD_ACHIEVED_FCLK0_MHZ [get_property CONFIG.PCW_FPGA0_PERIPHERAL_FREQMHZ $ps]"
-puts "BD_ACHIEVED_FCLK1_MHZ [get_property CONFIG.PCW_FPGA1_PERIPHERAL_FREQMHZ $ps]"
+# ACHIEVED frequencies, computed from the DIVISORS.
+#
+# These two lines used to read PCW_FPGA{0,1}_PERIPHERAL_FREQMHZ -- the same
+# properties set above -- and label the result "ACHIEVED". A readback of your own
+# request cannot disagree with you, so it reported 150/200 no matter what the
+# hardware did, and that value went into deploy/<tag>.json and got attached to
+# every board measurement. The real frequency is PLL / (DIVISOR0 * DIVISOR1).
+set _xtal [get_property CONFIG.PCW_CRYSTAL_PERIPHERAL_FREQMHZ $ps]
+set _fbdiv [get_property CONFIG.PCW_IOPLL_CTRL_FBDIV $ps]
+if {$_xtal eq "" || $_fbdiv eq "" || $_fbdiv == 0} {
+  error "cannot compute achieved FCLKs: crystal='$_xtal' iopll_fbdiv='$_fbdiv'.\
+         Do NOT fall back to the requested frequency -- that is the bug this replaced."
+}
+set _pll [expr {double($_xtal) * $_fbdiv}]
+puts "BD_IO_PLL_MHZ $_pll  (crystal $_xtal x fbdiv $_fbdiv)"
+foreach _i {0 1} {
+  set _d0 [get_property CONFIG.PCW_FCLK${_i}_PERIPHERAL_DIVISOR0 $ps]
+  set _d1 [get_property CONFIG.PCW_FCLK${_i}_PERIPHERAL_DIVISOR1 $ps]
+  set _req [get_property CONFIG.PCW_FPGA${_i}_PERIPHERAL_FREQMHZ $ps]
+  set _got [expr {$_pll / (double($_d0) * $_d1)}]
+  puts [format "BD_ACHIEVED_FCLK%d_MHZ %.6f  (requested %s, divisors %sx%s)" \
+        $_i $_got $_req $_d0 $_d1]
+  if {abs($_got - $_req) > 0.5} {
+    puts "BD_WARN FCLK$_i requested $_req but divisors give $_got --\
+          every number taken on this bitstream belongs to $_got"
+  }
+}
+# The datapath divisor is the point of the override above; fail the build rather
+# than ship a bitstream that quietly reverted to 166.667.
+set _dd0 [get_property CONFIG.PCW_FCLK1_PERIPHERAL_DIVISOR0 $ps]
+set _dd1 [get_property CONFIG.PCW_FCLK1_PERIPHERAL_DIVISOR1 $ps]
+if {[expr {double($_dd0) * $_dd1}] != 5.0} {
+  error "FCLK1 divisors are ${_dd0}x${_dd1}, expected 5x1 for a true 200 MHz\
+         datapath. PCW_OVERRIDE_BASIC_CLOCK did not take."
+}
 puts "BD_PROJECT_CREATED $proj/ggx_bd.xpr"

@@ -295,6 +295,40 @@ frequencies. `deploy/<tag>.json` also records *requested* frequencies and should
 record achieved ones; until it does, `GgxLane` prints a warning on every run
 where the dividers and the manifest disagree.
 
+## TWO LANES: measured, not estimated — 158 DSP, and SLICE is the wall at 86.9% (2026-08-06)
+
+`docs/adr/0004` parks multi-Lane partly on #19's **resource estimates**. Here is
+the two-Lane point built for real (`vivado/build_bd_project_2lane.tcl`, each Lane
+with its own DMA and its own HP port pair, because sharing a port is what forced
+the crossbar that once held 1008 failing endpoints at −1.718):
+
+| | one Lane (`ic2`) | **two Lanes** | device | two-Lane fill |
+|---|---|---|---|---|
+| WNS | **+0.021** | **−0.164** ❌ | — | — |
+| DSP | 79 | **158** | 220 | 71.8% |
+| LUT | 12,254 | 24,345 | 53,200 | 45.8% |
+| FF | 24,565 | 48,793 | 106,400 | 45.9% |
+| BRAM | 10 | 20 | 140 | 14.3% |
+| **Slice** | 6,193 (46.6%) | **11,556** | 13,300 | **86.9%** |
+
+**Two Lanes does not close**, and the worst path is inside `ggx_0`'s
+`u_projected_area` (11 levels, logic 2.532 / datapath 4.916) — the same block
+that holds the single-Lane WNS, not anything about the second Lane's plumbing.
+
+**Caveat, per the standing rule: this is ONE strategy** (`Performance_ExploreWithRemap`).
+The winner belongs to the netlist, not the design, and a single-strategy number
+on this project carries a ±0.14 ns artefact — comfortably larger than the 0.185
+ns gap here. **−0.164 is not yet evidence that two Lanes cannot close**; it is
+one cell of a sweep that has not been run.
+
+**What is solid regardless of strategy is the resource wall, and it is SLICE, not
+DSP.** At 86.9% slice occupancy the placer has almost no freedom left, while DSP
+sits at 71.8% and BRAM at 14.3%. ADR 0004's bin-pack reasons over DSP/LUT/BRAM
+and does not model slice occupancy at all — and slice is what runs out first.
+That strengthens the ADR's conclusion (one Lane plus traversal units) while
+invalidating the axis it argued on: **62 spare DSPs are not the constraint on a
+BVH engine; 1,744 spare slices are.**
+
 ## BOARD BRING-UP — it runs on silicon, and the bottleneck is the HOST (2026-08-06)
 
 **First light. The design works on a Zybo Z7-20 and is bit-identical to the simulator.**
