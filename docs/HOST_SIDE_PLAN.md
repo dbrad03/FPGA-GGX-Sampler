@@ -53,9 +53,13 @@ negative control still failing.** The design was closed at 200 MHz all along
 
 ### What this costs and what it buys
 
-- **+19.7% throughput for a one-word register change**: 166.5 → 199.4 MSample/s,
-  no RTL, no rebuild. `GGX_FCLK1_DIV=5` (see `sw/ggx_fclk.py`) applies it to any
-  harness; the durable fix belongs in the block design.
+- **+19.8% throughput, and it is now in the bitstream.** `ggx_2clk_125_200_f200`
+  boots at a true 125/200 MHz from its own divisors and measures **332.68 µs →
+  197.0 MSample/s end to end** at n=65,536, against 398.66 µs → 164.4 before,
+  bit-identical to the golden baseline with the negative control still failing.
+  Best-of-sweep WNS improved too, +0.021 → **+0.107**. No RTL changed.
+  (`GGX_FCLK1_DIV=5` in `sw/ggx_fclk.py` still applies the same thing at runtime
+  to any older bitstream.)
 - **The interconnect and burst-size experiments were answering a question that
   had no subject.** `c_s2mm_burst_size` 16 → 256 measured a 0.5% difference and
   the `STRATEGY`-2 interconnect build lands at WNS 0.021, identical to baseline —

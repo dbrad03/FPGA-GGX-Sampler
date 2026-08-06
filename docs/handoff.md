@@ -307,11 +307,55 @@ achieved frequency lives in the *divisors*, and PYNQ's abstraction over them is
 broken on this board, so **work in divisors and derive the frequency from
 `IO_PLL_CTRL`.**
 
-**Still to do:** the durable fix belongs in the block design — either explicit
-divisors via `PCW_OVERRIDE_BASIC_CLOCK`, or constraints named at achievable
-frequencies. `deploy/<tag>.json` also records *requested* frequencies and should
-record achieved ones; until it does, `GgxLane` prints a warning on every run
-where the dividers and the manifest disagree.
+### DONE — the fix is in the block design and validated on silicon
+
+`ggx_2clk_125_200_f200` (tag now names the ACHIEVED clocks, not the requested
+ones). The BD pins `PCW_IOPLL_CTRL_FBDIV` to 30 so Vivado models the PLL the
+board boots with, and sets both FCLKs as explicit divisors: infra 4x2 = 125.000,
+datapath 5x1 = 200.000. `write_bitstream.tcl` computes the manifest's `fclk*_mhz`
+from those divisors instead of the literals `150` and `200` it used to print.
+
+| | before (`btt20`) | **after (`f200`)** |
+|---|---|---|
+| infra clock, constrained / real | 150 / **125** ❌ | 125 / **125** ✅ |
+| datapath clock, constrained / real | 200 / **166.667** ❌ | 200 / **200.000** ✅ |
+| WNS (best of sweep) | +0.021 | **+0.107** |
+| strategy | `ExploreWithRemap` | `Performance_Explore` |
+| DSP / LUT | 79 / 12,652 | 79 / 12,679 |
+| end-to-end, C, n=65,536 | 398.66 us → 164.4 MSample/s | **332.68 us → 197.0 MSample/s** |
+| correctness | bit-identical | **bit-identical**, negative control fails |
+
+**+19.8% end-to-end, and the clocks now come from the bitstream** — no
+`GGX_FCLK1_DIV` override. Duty cycle is 98.5% against a denominator that is
+finally the real clock.
+
+**The strategy re-sweep was not optional, and it changed the answer.** On the new
+netlist `Performance_ExploreWithRemap` — the strategy that won before — gives
+**−0.200**, which read alone looks like the clock fix cost 0.221 ns of slack. It
+did not; it is the same netlist×strategy artefact this project has now measured
+five times:
+
+| strategy | WNS on the `f200` netlist |
+|---|---|
+| **`Performance_Explore`** | **+0.107** ✅ |
+| `Performance_Retiming` | +0.057 |
+| `Performance_NetDelay_high` | −0.096 |
+| `Performance_ExtraTimingOpt` | −0.164 |
+| `Performance_ExploreWithRemap` | −0.200 |
+
+Best-of-sweep against best-of-sweep: **+0.021 → +0.107, an improvement of 0.086
+ns.** The winner flipped again, so the rule holds: it belongs to the netlist.
+
+**Soak.** 45,795 iterations (57 min) on the *old* netlist at a runtime-overridden
+200 MHz — the thin-margin case at +0.021 ns — with **0 mismatches**, 47.1–48.6 C.
+A 24 h soak on the shipping bitstream is running; results in
+`sw/results/soak__ggx_2clk_125_200_f200__200MHz.csv`.
+
+**One gotcha worth keeping:** `write_bitstream.tcl` refused to emit at first,
+because the routed checkpoint was from the *last* strategy swept
+(`Retiming`, 0.057) while the report said `Explore` (0.107). Re-run the winning
+strategy before writing a bitstream — a sweep leaves the checkpoint on whatever
+ran last, and the cross-check is what stops that becoming a mislabelled artefact.
 
 ## TWO LANES: measured, not estimated — 158 DSP, and SLICE is the wall at 86.9% (2026-08-06)
 
