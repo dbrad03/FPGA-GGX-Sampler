@@ -1,0 +1,23 @@
+{
+  "tag": "ggx_2clk_150_200_btt20_ic2",
+  "project": "ggx_bd_2clk_btt20_ic2",
+  "strategy": "Performance_ExploreWithRemap",
+  "git_sha": "00fd77c841628ae0c2a2a92758eae4872fe8690f",
+  "git_dirty": true,
+  "timing_met": true,
+  "wns_ns": 0.021,
+  "tns_ns": "0.000",
+  "failing_endpoints": 0,
+  "dsp": 79,
+  "lut": 12652,
+  "fclk0_mhz": 150,
+  "fclk1_mhz": 200,
+  "c_sg_length_width": 20,
+  "max_transfer_bytes": 1048575,
+  "s2mm_stream_bits": 64,
+  "bytes_per_sample": 4,
+  "bit_sha256": "787c422ed1042a60f2084f189f6ebcefd9d3dc053d4186c0d88b8394ef061893",
+  "hwh_sha256": "99e2acf3e996e4c125a38d8b5e14a83a77638b12d0a40e8beebf45d09f2180a0",
+  "checkpoint": "design_1_wrapper_routed.dcp",
+  "checkpoint_mtime": "2026-08-06T02:40:13"
+}

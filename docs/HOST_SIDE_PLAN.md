@@ -71,7 +71,36 @@ streaming difference is genuine.
 This settled the cache question. The *rate* it implied (~183) was later
 superseded by the far more precise C measurement (166.5, flat) -- see below.
 
-### 1a. Longer AXI bursts (the DDR lever, cheapest thing left)
+### 1a. DDR levers — ALL TESTED, ALL NULL (2026-08-06)
+
+Measured in C (0.4 us precision), `btt20`, n=65,536, `min` of 300 iterations:
+
+| build | min | rate | delta |
+|---|---|---|---|
+| baseline (burst 16, interconnect strategy 0) | 398.60 us | 164.4 MSample/s | - |
+| `c_s2mm_burst_size` 256 | 400.58 us | 163.6 MSample/s | -0.5% |
+| interconnect `STRATEGY` 2 (register slices) | 398.60 us | 164.4 MSample/s | **0.00%** |
+
+**Neither lever moves it.** Both builds close at the same +0.021; strategy 2
+costs +70 LUT / +167 FF for nothing.
+
+**Ruled out as the cause of the 666 MB/s ceiling:** host overhead (fixed in C),
+cache maintenance (step 0), AXI burst length, interconnect register slices,
+HP1's clock (confirmed `FCLK_CLK0` = 150 MHz, so 1200 MB/s really is the
+theoretical), and the Lane itself (II=1 verified exactly, `sim/test_lane_ii.py`).
+
+**What remains: the DataMover's realigner / store-and-forward path, or the HP
+port and DDR controller.** 666 MB/s is 4.44 bytes per 150 MHz cycle out of 8 --
+the S2MM accepts a beat on ~55% of cycles. Since the Lane produces faster than
+that (100 M beats/s against 83 M accepted), the CDC FIFO is backing up and the
+Lane is being backpressured, so the limit is downstream of the FIFO and inside
+the DMA or the PS.
+
+**That makes SG a throughput play after all** -- see the SG section, which is
+updated. Removing the realigner is now the only untested hypothesis with real
+upside (~22%, from 164 to ~200).
+
+### 1a-old. Longer AXI bursts (superseded by the table above)
 `c_s2mm_burst_size` is **16** beats. AXI DMA supports up to **256**; at 64 bits
 that is 2,048 B per burst, inside the AXI 4 KB boundary rule. Longer bursts
 amortise the address phase and keep DDR rows open, which is the standard lever
@@ -126,13 +155,19 @@ determinism itself becomes the requirement.
 
 ## Should we go SG?
 
-**Not for throughput. Possibly for timing.**
+**UPDATED 2026-08-06: for BOTH, and throughput is now the stronger case.**
 
-For throughput the arithmetic is already decisive: with a C datapath at ~5 us
-per transfer, btt20 gives `327.7 / (327.7 + 5)` = **98.5% duty**, which is the
-in-transfer ceiling. SG removes the remaining ~1.5%. That is not worth adding a
-descriptor-fetch engine and a second AXI master to a design sitting at **+0.021
-ns** of slack.
+The earlier reasoning here was that a C datapath reaches the in-transfer ceiling
+so SG only buys the last ~1.5%. The C datapath does reach it -- 98.7% duty,
+measured. But that argument assumed the CEILING was fixed at ~166 MSample/s.
+Every other candidate for that ceiling has since been tested and ruled out
+(burst length, interconnect slices, HP clock, cache, the Lane), leaving the
+DataMover's realigner as the last untested explanation.
+
+If the realigner is what caps the path at 666 MB/s, SG does not buy 1.5% -- it
+buys up to **22%**, from 164 to ~200 MSample/s. That is worth the descriptor
+engine even at +0.021 ns of slack, PROVIDED the realigner removal also relieves
+the timing pressure it currently causes, which it should.
 
 The *real* case for SG is different and worth keeping on the table:
 
