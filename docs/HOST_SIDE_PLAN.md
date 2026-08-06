@@ -5,16 +5,19 @@ Written 2026-08-06, after first board bring-up. Measured numbers are in
 
 ## The finding, in one line
 
-The Lane and the DMA are fine. **~400 us of host software per transfer** is what
-costs us 57% of the achievable rate, and it is neither the FPGA nor the OS.
+The Lane and the DMA are fine. **~450 us of host software per transfer** was
+costing 57% of the achievable rate. **A C datapath fixes it: 5.18 us, and
+164.4 MSample/s end to end -- 98.7% of the hardware ceiling.** SOLVED; what
+remains is the DMA path, worth at most a further 20%.
 
 | | measured |
 |---|---|
 | PYNQ `transfer()` x2, before any waiting | **395-414 us** |
 | total per transfer (busy-poll) | 432-470 us |
 | PYNQ's own `wait()` instead of registers | +290 us **worse** |
-| in-transfer rate, sustained (see the degradation section) | **~167 MSample/s (669 MB/s)** |
-| sustained end-to-end, btt14 / btt20 | 8.6 / **86.3** MSample/s |
+| **C** fixed cost per transfer | **5.18 us** (87x better) |
+| in-transfer ceiling, flat across sizes | **166.5 MSample/s (666 MB/s)** |
+| end-to-end, Python btt14 / btt20 / **C btt20** | 8.6 / 86.3 / **164.4** MSample/s |
 
 Invariant to transfer size (flat from n=1 to n=4095) and to buffer size
 (16-word buffer costs the same as 4099-word). It is per-CALL cost.
@@ -23,12 +26,13 @@ Invariant to transfer size (flat from n=1 to n=4095) and to buffer size
 
 1. **The duty-cycle ceiling** is set by host cost. `duty = stream / (stream + fixed)`.
    This is the one worth attacking, and it is worth ~2x.
-2. **The in-transfer ceiling is ~167 MSample/s sustained**, measured with host
-   cost differenced out. No host change moves it. 669 MB/s against HP1's
-   1200 MB/s theoretical (~56%) and the DDR3's ~4.26 GB/s (~16%) -- so the
+   **DONE in C: 5.18 us fixed, 98.7% duty.**
+2. **The in-transfer ceiling is 166.5 MSample/s**, flat across transfer size and
+   measured in C to 0.4 us. No host change moves it. 666 MB/s against HP1's
+   1200 MB/s theoretical (~55%) and the DDR3's ~4.26 GB/s (~16%) -- so the
    memory is not the limit; the HP path, interconnect or DataMover write side is.
 
-**So the realistic target is ~165 MSample/s, not 200.** Any plan quoting 200 is
+**So the realistic target is ~166 MSample/s, not 200, and C already reaches it.** Any plan quoting 200 is
 quoting the Lane's output, not what leaves through this DMA. (The Lane itself
 *is* verified at II=1 -- one Sample per clock exactly, `sim/test_lane_ii.py` --
 so the shortfall is entirely the DMA path's.)
@@ -64,9 +68,8 @@ streaming difference is genuine.
 | buffer sized to transfer | 352.9 us | **185.7 MSample/s** |
 | theoretical | 327.7 us | 200 |
 
-**In-transfer ceiling ~183 MSample/s (~733 MB/s): 92% of the Lane's source,
-~61% of HP1's 1200 MB/s theoretical.** Target for everything below is **~180**.
-The missing ~39% of HP1 is DDR efficiency — step 1a.
+This settled the cache question. The *rate* it implied (~183) was later
+superseded by the far more precise C measurement (166.5, flat) -- see below.
 
 ### 1a. Longer AXI bursts (the DDR lever, cheapest thing left)
 `c_s2mm_burst_size` is **16** beats. AXI DMA supports up to **256**; at 64 bits
@@ -76,14 +79,14 @@ for the ~61% efficiency measured above. `build_bd_project_2clk.tcl` now takes it
 as a third tclarg. **Re-sweep the strategy afterwards** — this is a BD edit.
 Measure with `sw/ggx_breakdown.py`; the in-transfer rate is what should move.
 
-### 1. C userspace datapath (biggest win per hour)
+### 1. C userspace datapath — DONE 2026-08-06, and it worked
 Rewrite the transfer loop in C against the same mmap'd registers the Python
 driver already uses -- `sw/ggx_driver.py` documents every offset and the arming
 order. No kernel work, no new image, runs on the current PYNQ SD card.
 - Expect the per-transfer cost to fall from ~400 us to single-digit us: the real
   work is a handful of 32-bit register writes.
-- At btt20: `327.7 / (327.7 + ~5)` = ~98% duty -> **~172 MSample/s**, i.e. the
-  in-transfer ceiling. This step alone is expected to finish the job.
+- **Measured: 5.18 us fixed, 98.7% duty, 164.4 MSample/s.** The projection was
+  right and this step alone finished the host side. `sw/c/ggx_bench.c`.
 - Keep the Python scripts as the correctness harness -- they are already proven
   against the golden baseline and they are not on the hot path.
 

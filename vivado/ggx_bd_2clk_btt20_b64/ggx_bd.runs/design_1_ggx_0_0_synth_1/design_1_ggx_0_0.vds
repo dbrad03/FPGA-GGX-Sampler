@@ -1389,3 +1389,356 @@ Start Technology Mapping
 ---------------------------------------------------------------------------------
 INFO: [Synth 8-7052] The timing for the instance u_axis_ggx_controli_4/u_projected_area/meta2_vhz_reg (implemented as a Block RAM) might be sub-optimal as no optional output register could be merged into the ram block. Providing additional output register may help in improving timing.
 INFO: [Synth 8-7052] The timing for the instance u_axis_ggx_controli_4/u_projected_area/meta0_vhz_reg (implemented as a Block RAM) might be sub-optimal as no optional output register could be merged into the ram block. Providing additional output register may help in improving timing.
+INFO: [Synth 8-7067] Removed DRAM instance u_reproject_normalizei_2/inst/u_axis_ggx_control/u_reproject_normalize/u_sqrt_fifo/mem_reg_0_1_186_191 from module axis_ggx_reproject_normalize__GC0_tempName due to constant propagation
+INFO: [Synth 8-7067] Removed DRAM instance u_reproject_normalizei_2/inst/u_axis_ggx_control/u_reproject_normalize/meta0_data_reg_64_127_156_158 from module axis_ggx_reproject_normalize__GC0_tempName due to constant propagation
+INFO: [Synth 8-7067] Removed DRAM instance u_reproject_normalizei_2/inst/u_axis_ggx_control/u_reproject_normalize/meta0_data_reg_0_63_156_158 from module axis_ggx_reproject_normalize__GC0_tempName due to constant propagation
+INFO: [Synth 8-7067] Removed DRAM instance u_reproject_normalizei_2/inst/u_axis_ggx_control/u_reproject_normalize/meta0_data_reg_64_127_153_155 from module axis_ggx_reproject_normalize__GC0_tempName due to constant propagation
+INFO: [Synth 8-7067] Removed DRAM instance u_reproject_normalizei_2/inst/u_axis_ggx_control/u_reproject_normalize/meta0_data_reg_0_63_153_155 from module axis_ggx_reproject_normalize__GC0_tempName due to constant propagation
+INFO: [Synth 8-7067] Removed DRAM instance u_reproject_normalizei_2/inst/u_axis_ggx_control/u_reproject_normalize/meta0_data_reg_64_127_129_131 from module axis_ggx_reproject_normalize__GC0_tempName due to constant propagation
+INFO: [Synth 8-7067] Removed DRAM instance u_reproject_normalizei_2/inst/u_axis_ggx_control/u_reproject_normalize/meta0_data_reg_0_63_129_131 from module axis_ggx_reproject_normalize__GC0_tempName due to constant propagation
+INFO: [Synth 8-7067] Removed DRAM instance u_reproject_normalizei_2/inst/u_axis_ggx_control/u_reproject_normalize/meta0_data_reg_0_63_156_158 from module axis_ggx_reproject_normalize__GC0_tempName due to constant propagation
+---------------------------------------------------------------------------------
+Finished Technology Mapping : Time (s): cpu = 00:01:52 ; elapsed = 00:03:11 . Memory (MB): peak = 2648.520 ; gain = 943.289 ; free physical = 2455 ; free virtual = 25230
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start IO Insertion
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start Flattening Before IO Insertion
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Finished Flattening Before IO Insertion
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start Final Netlist Cleanup
+---------------------------------------------------------------------------------
+INFO: [Synth 8-7052] The timing for the instance inst/u_axis_ggx_control/u_projected_area/meta2_vhz_reg (implemented as a Block RAM) might be sub-optimal as no optional output register could be merged into the ram block. Providing additional output register may help in improving timing.
+INFO: [Synth 8-7052] The timing for the instance inst/u_axis_ggx_control/u_projected_area/meta0_vhz_reg (implemented as a Block RAM) might be sub-optimal as no optional output register could be merged into the ram block. Providing additional output register may help in improving timing.
+---------------------------------------------------------------------------------
+Finished Final Netlist Cleanup
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Finished IO Insertion : Time (s): cpu = 00:01:58 ; elapsed = 00:03:19 . Memory (MB): peak = 2816.910 ; gain = 1111.680 ; free physical = 1823 ; free virtual = 24612
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start Renaming Generated Instances
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Finished Renaming Generated Instances : Time (s): cpu = 00:01:58 ; elapsed = 00:03:19 . Memory (MB): peak = 2816.910 ; gain = 1111.680 ; free physical = 1820 ; free virtual = 24609
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start Rebuilding User Hierarchy
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Finished Rebuilding User Hierarchy : Time (s): cpu = 00:01:59 ; elapsed = 00:03:20 . Memory (MB): peak = 2823.191 ; gain = 1117.961 ; free physical = 1776 ; free virtual = 24573
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start Renaming Generated Ports
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Finished Renaming Generated Ports : Time (s): cpu = 00:01:59 ; elapsed = 00:03:20 . Memory (MB): peak = 2823.191 ; gain = 1117.961 ; free physical = 1776 ; free virtual = 24573
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start Handling Custom Attributes
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Finished Handling Custom Attributes : Time (s): cpu = 00:02:00 ; elapsed = 00:03:21 . Memory (MB): peak = 2838.066 ; gain = 1132.836 ; free physical = 1776 ; free virtual = 24573
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start Renaming Generated Nets
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Finished Renaming Generated Nets : Time (s): cpu = 00:02:00 ; elapsed = 00:03:21 . Memory (MB): peak = 2838.066 ; gain = 1132.836 ; free physical = 1779 ; free virtual = 24575
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start ROM, RAM, DSP, Shift Register and Retiming Reporting
+---------------------------------------------------------------------------------
+
+Static Shift Register Report:
++-----------------+--------------------------------------------------------------------------------------------+--------+-------+--------------+--------------------+-------------------+--------+---------+
+|Module Name      | RTL Name                                                                                   | Length | Width | Reset Signal | Pull out first Reg | Pull out last Reg | SRL16E | SRLC32E | 
++-----------------+--------------------------------------------------------------------------------------------+--------+-------+--------------+--------------------+-------------------+--------+---------+
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/valid_reg[76]                | 77     | 1     | YES          | NO                 | YES               | 0      | 3       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/dividend_reg[4][37]          | 5      | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/dividend_reg[6][37]          | 7      | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/dividend_reg[8][37]          | 9      | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/dividend_reg[10][37]         | 11     | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/dividend_reg[12][37]         | 13     | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/dividend_reg[14][37]         | 15     | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/dividend_reg[16][37]         | 17     | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/dividend_reg[18][37]         | 19     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/dividend_reg[20][37]         | 21     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/dividend_reg[22][37]         | 23     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/dividend_reg[24][37]         | 25     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/dividend_reg[26][37]         | 27     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/dividend_reg[28][37]         | 29     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/dividend_reg[30][37]         | 31     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/dividend_reg[32][37]         | 33     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/dividend_reg[34][37]         | 35     | 1     | YES          | NO                 | YES               | 0      | 2       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/dividend_reg[36][37]         | 37     | 1     | YES          | NO                 | YES               | 0      | 2       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/dividend_reg[38][37]         | 39     | 1     | YES          | NO                 | YES               | 0      | 2       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/q_reg[76][19]                | 39     | 1     | YES          | NO                 | YES               | 0      | 2       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/q_reg[76][18]                | 37     | 1     | YES          | NO                 | YES               | 0      | 2       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/q_reg[76][17]                | 35     | 1     | YES          | NO                 | YES               | 0      | 2       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/q_reg[76][16]                | 33     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/q_reg[76][15]                | 31     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/q_reg[76][14]                | 29     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/q_reg[76][13]                | 27     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/q_reg[76][12]                | 25     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/q_reg[76][11]                | 23     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/q_reg[76][10]                | 21     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/q_reg[76][9]                 | 19     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/q_reg[76][8]                 | 17     | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/q_reg[76][7]                 | 15     | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/q_reg[76][6]                 | 13     | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/q_reg[76][5]                 | 11     | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/q_reg[76][4]                 | 9      | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/q_reg[76][3]                 | 7      | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/q_reg[76][2]                 | 5      | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_x/g_rigid.user_pipe_reg[76][2] | 77     | 3     | YES          | NO                 | YES               | 0      | 9       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/valid_reg[76]                | 77     | 1     | YES          | NO                 | YES               | 0      | 3       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/dividend_reg[4][37]          | 4      | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/dividend_reg[6][37]          | 6      | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/dividend_reg[8][37]          | 8      | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/dividend_reg[10][37]         | 10     | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/dividend_reg[12][37]         | 12     | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/dividend_reg[14][37]         | 14     | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/dividend_reg[16][37]         | 16     | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/dividend_reg[18][37]         | 18     | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/dividend_reg[20][37]         | 20     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/dividend_reg[22][37]         | 22     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/dividend_reg[24][37]         | 24     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/dividend_reg[26][37]         | 26     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/dividend_reg[28][37]         | 28     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/dividend_reg[30][37]         | 30     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/dividend_reg[32][37]         | 32     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/dividend_reg[34][37]         | 34     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/dividend_reg[36][37]         | 36     | 1     | YES          | NO                 | YES               | 0      | 2       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/dividend_reg[38][37]         | 38     | 1     | YES          | NO                 | YES               | 0      | 2       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/q_reg[76][19]                | 39     | 1     | YES          | NO                 | YES               | 0      | 2       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/q_reg[76][18]                | 37     | 1     | YES          | NO                 | YES               | 0      | 2       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/q_reg[76][17]                | 35     | 1     | YES          | NO                 | YES               | 0      | 2       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/q_reg[76][16]                | 33     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/q_reg[76][15]                | 31     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/q_reg[76][14]                | 29     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/q_reg[76][13]                | 27     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/q_reg[76][12]                | 25     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/q_reg[76][11]                | 23     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/q_reg[76][10]                | 21     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/q_reg[76][9]                 | 19     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/q_reg[76][8]                 | 17     | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/q_reg[76][7]                 | 15     | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/q_reg[76][6]                 | 13     | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/q_reg[76][5]                 | 11     | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/q_reg[76][4]                 | 9      | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/q_reg[76][3]                 | 7      | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_oct32/u_div_y/q_reg[76][2]                 | 5      | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_sqrt_t3/valid_reg[24]                      | 25     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_sqrt_t3/rad_reg[3][47]                     | 4      | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_sqrt_t3/rad_reg[4][47]                     | 5      | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_sqrt_t3/rad_reg[5][47]                     | 6      | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_sqrt_t3/rad_reg[6][47]                     | 7      | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_sqrt_t3/rad_reg[7][47]                     | 8      | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_sqrt_t3/rad_reg[8][47]                     | 9      | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_sqrt_t3/rad_reg[9][47]                     | 10     | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_sqrt_t3/rad_reg[10][47]                    | 11     | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_sqrt_t3/rad_reg[11][47]                    | 12     | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_sqrt_t3/rad_reg[12][47]                    | 13     | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_sqrt_t3/rad_reg[13][47]                    | 14     | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_sqrt_t3/rad_reg[14][47]                    | 15     | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_reproject_normalize/u_sqrt_t3/rad_reg[15][47]                    | 16     | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_sampler/scram0/valid_pipeline_reg[18]                            | 19     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_sampler/scram0/last_pipeline_reg[18]                             | 19     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_sampler/scram0/yt4_reg[31]                                       | 6      | 32    | YES          | NO                 | YES               | 32     | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_sampler/scram1/valid_pipeline_reg[18]                            | 19     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_sampler/scram1/yt4_reg[31]                                       | 6      | 32    | YES          | NO                 | YES               | 32     | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_sampler/hash0/last_pipeline_reg[17]                              | 18     | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_sampler/delay_index_reg[15][15]                                  | 16     | 16    | YES          | NO                 | YES               | 16     | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_sampler/hash0/valid_pipeline_reg[15]                             | 16     | 1     | YES          | NO                 | YES               | 1      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_projected_area/u_sqrt_r/valid_reg[24]                            | 25     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_projected_area/u_sqrt_r/rad_reg[3][47]                           | 4      | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_projected_area/u_sqrt_r/rad_reg[4][47]                           | 5      | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_projected_area/u_sqrt_r/rad_reg[5][47]                           | 6      | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_projected_area/u_sqrt_r/rad_reg[6][47]                           | 7      | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_projected_area/u_sqrt_r/rad_reg[7][47]                           | 8      | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_projected_area/u_sqrt_r/rad_reg[8][47]                           | 9      | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_projected_area/u_sqrt_r/rad_reg[9][47]                           | 10     | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_projected_area/u_sqrt_r/rad_reg[10][47]                          | 11     | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_projected_area/u_sqrt_r/rad_reg[11][47]                          | 12     | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_projected_area/u_sqrt_r/rad_reg[12][47]                          | 13     | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_projected_area/u_sqrt_r/rad_reg[13][47]                          | 14     | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_projected_area/u_sqrt_r/rad_reg[14][47]                          | 15     | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_projected_area/u_sqrt_r/rad_reg[15][47]                          | 16     | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_projected_area/u_sqrt_r/root_reg[24][23]                         | 8      | 17    | YES          | NO                 | YES               | 17     | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_projected_area/u_sqrt_t/valid_reg[24]                            | 25     | 1     | YES          | NO                 | YES               | 0      | 1       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_projected_area/u_sqrt_t/rad_reg[3][47]                           | 4      | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_projected_area/u_sqrt_t/rad_reg[4][47]                           | 5      | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_projected_area/u_sqrt_t/rad_reg[5][47]                           | 6      | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_projected_area/u_sqrt_t/rad_reg[6][47]                           | 7      | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_projected_area/u_sqrt_t/rad_reg[7][47]                           | 8      | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_projected_area/u_sqrt_t/rad_reg[8][47]                           | 9      | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_projected_area/u_sqrt_t/rad_reg[9][47]                           | 10     | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_projected_area/u_sqrt_t/rad_reg[10][47]                          | 11     | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_projected_area/u_sqrt_t/rad_reg[11][47]                          | 12     | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_projected_area/u_sqrt_t/rad_reg[12][47]                          | 13     | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_projected_area/u_sqrt_t/rad_reg[13][47]                          | 14     | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_projected_area/u_sqrt_t/rad_reg[14][47]                          | 15     | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_projected_area/u_sqrt_t/rad_reg[15][47]                          | 16     | 2     | YES          | NO                 | YES               | 2      | 0       | 
+|design_1_ggx_0_0 | inst/u_axis_ggx_control/u_projected_area/u_sqrt_t/root_reg[24][23]                         | 8      | 17    | YES          | NO                 | YES               | 17     | 0       | 
++-----------------+--------------------------------------------------------------------------------------------+--------+-------+--------------+--------------------+-------------------+--------+---------+
+
+---------------------------------------------------------------------------------
+Finished ROM, RAM, DSP, Shift Register and Retiming Reporting
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start Writing Synthesis Report
+---------------------------------------------------------------------------------
+
+DSP Final Report (the ' indicates corresponding REG is set)
++-----------------------------+---------------------+--------+--------+--------+--------+--------+------+------+------+------+-------+------+------+
+|Module Name                  | DSP Mapping         | A Size | B Size | C Size | D Size | P Size | AREG | BREG | CREG | DREG | ADREG | MREG | PREG | 
++-----------------------------+---------------------+--------+--------+--------+--------+--------+------+------+------+------+-------+------+------+
+|axis_ggx_event_basis         | (A'*B')'            | 30     | 18     | -      | -      | 43     | 1    | 1    | -    | -    | -     | 0    | 1    | 
+|axis_ggx_event_basis         | (A'*B')'            | 30     | 18     | -      | -      | 43     | 1    | 1    | -    | -    | -     | 0    | 1    | 
+|axis_ggx_event_basis         | (A'*B'')'           | 30     | 18     | -      | -      | 43     | 1    | 2    | -    | -    | -     | 0    | 1    | 
+|axis_ggx_event_basis         | ((A'*B')')'         | 30     | 0      | -      | -      | 43     | 1    | 1    | -    | -    | -     | 1    | 1    | 
+|axis_ggx_event_basis         | (A'*B'')'           | 30     | 18     | -      | -      | 0      | 1    | 2    | -    | -    | -     | 0    | 1    | 
+|axis_ggx_event_basis         | (PCIN-((A'*B'')'))' | 30     | 18     | -      | -      | 44     | 1    | 2    | -    | -    | -     | 1    | 1    | 
+|axis_ggx_event_basis         | (C+A'*B')'          | 30     | 18     | 10     | -      | 42     | 1    | 1    | 0    | -    | -     | 0    | 1    | 
+|axis_ggx_event_basis         | (C+A'*B')'          | 30     | 18     | 10     | -      | 42     | 1    | 1    | 0    | -    | -     | 0    | 1    | 
+|axis_ggx_event_basis         | (A'*B')'            | 30     | 18     | -      | -      | 43     | 1    | 1    | -    | -    | -     | 0    | 1    | 
+|axis_fixed_norm3             | (A'*B')'            | 30     | 18     | -      | -      | 43     | 1    | 1    | -    | -    | -     | 0    | 1    | 
+|axis_fixed_norm3             | (A'*B')'            | 30     | 18     | -      | -      | 43     | 1    | 1    | -    | -    | -     | 0    | 1    | 
+|axis_fixed_norm3             | (A'*B')'            | 30     | 18     | -      | -      | 43     | 1    | 1    | -    | -    | -     | 0    | 1    | 
+|axis_fixed_norm3             | ((A'*B')')'         | 30     | 18     | -      | -      | 36     | 1    | 1    | -    | -    | -     | 1    | 1    | 
+|axis_fixed_norm3             | (A'*B')'            | 30     | 18     | -      | -      | 36     | 1    | 1    | -    | -    | -     | 0    | 1    | 
+|axis_fixed_norm3             | (A'*B')'            | 30     | 18     | -      | -      | 36     | 1    | 1    | -    | -    | -     | 0    | 1    | 
+|axis_ggx_control__GCB1       | (A''*B')'           | 30     | 17     | -      | -      | 42     | 2    | 1    | -    | -    | -     | 0    | 1    | 
+|axis_ggx_projected_area      | (A'*B'')'           | 23     | 17     | -      | -      | 40     | 1    | 2    | -    | -    | -     | 0    | 1    | 
+|axis_ggx_projected_area      | A''*B''             | 30     | 17     | -      | -      | 42     | 2    | 2    | -    | -    | -     | 0    | 0    | 
+|axis_ggx_projected_area      | (A''*B'')'          | 30     | 18     | -      | -      | 42     | 2    | 2    | -    | -    | -     | 0    | 1    | 
+|axis_ggx_projected_area      | ((A''*B'')')'       | 30     | 17     | -      | -      | 41     | 2    | 2    | -    | -    | -     | 1    | 1    | 
+|axis_ggx_reproject_normalize | (A'*B')'            | 30     | 18     | -      | -      | 43     | 1    | 1    | -    | -    | -     | 0    | 1    | 
+|axis_ggx_reproject_normalize | (A'*B')'            | 30     | 18     | -      | -      | 43     | 1    | 1    | -    | -    | -     | 0    | 1    | 
+|axis_ggx_reproject_normalize | ((A'*B')')'         | 30     | 18     | -      | -      | 43     | 1    | 1    | -    | -    | -     | 1    | 1    | 
+|axis_ggx_reproject_normalize | ((A'*B')')'         | 30     | 18     | -      | -      | 43     | 1    | 1    | -    | -    | -     | 1    | 1    | 
+|axis_ggx_reproject_normalize | ((A'*B')')'         | 30     | 18     | -      | -      | 43     | 1    | 1    | -    | -    | -     | 1    | 1    | 
+|axis_ggx_reproject_normalize | ((A'*B')')'         | 30     | 18     | -      | -      | 43     | 1    | 1    | -    | -    | -     | 1    | 1    | 
+|axis_ggx_reproject_normalize | ((A'*B')')'         | 30     | 18     | -      | -      | 43     | 1    | 1    | -    | -    | -     | 1    | 1    | 
+|axis_ggx_reproject_normalize | ((A'*B')')'         | 30     | 18     | -      | -      | 43     | 1    | 1    | -    | -    | -     | 1    | 1    | 
+|axis_ggx_reproject_normalize | ((A'*B')')'         | 30     | 18     | -      | -      | 43     | 1    | 1    | -    | -    | -     | 1    | 1    | 
+|axis_ggx_reproject_normalize | ((A'*B')')'         | 30     | 18     | -      | -      | 43     | 1    | 1    | -    | -    | -     | 1    | 1    | 
+|axis_ggx_reproject_normalize | ((A'*B')')'         | 30     | 18     | -      | -      | 43     | 1    | 1    | -    | -    | -     | 1    | 1    | 
+|axis_hash_combine_2d         | (A''*B)'            | 16     | 14     | -      | -      | 30     | 2    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_hash_combine_2d         | (A''*B)'            | 16     | 16     | -      | -      | 32     | 2    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_hash_combine_2d         | (A''*B)'            | 16     | 14     | -      | -      | 30     | 2    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_pre_ggx_sampler         | (A''*B)'            | 16     | 14     | -      | -      | 30     | 2    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_pre_ggx_sampler         | (A''*B)'            | 16     | 13     | -      | -      | 29     | 2    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_pre_ggx_sampler         | (A''*B)'            | 16     | 14     | -      | -      | 30     | 2    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_hash_combine_2d         | (A'*B)'             | 16     | 16     | -      | -      | 32     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_hash_combine_2d         | (A'*B)'             | 16     | 16     | -      | -      | 32     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_hash_combine_2d         | (A'*B)'             | 16     | 16     | -      | -      | 32     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_hash_combine_2d         | (A'*B)'             | 16     | 16     | -      | -      | 32     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_hash_combine_2d         | (A'*B)'             | 16     | 16     | -      | -      | 32     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_hash_combine_2d         | (A'*B)'             | 16     | 16     | -      | -      | 32     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_hash_combine_2d         | (A''*B)'            | 16     | 14     | -      | -      | 30     | 2    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_hash_combine_2d         | (A''*B)'            | 16     | 16     | -      | -      | 32     | 2    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_hash_combine_2d         | (A''*B)'            | 16     | 14     | -      | -      | 30     | 2    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_pre_ggx_sampler         | (A''*B)'            | 16     | 14     | -      | -      | 30     | 2    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_pre_ggx_sampler         | (A''*B)'            | 16     | 13     | -      | -      | 29     | 2    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_pre_ggx_sampler         | (A''*B)'            | 16     | 14     | -      | -      | 30     | 2    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_hash_combine_2d         | (A'*B)'             | 16     | 16     | -      | -      | 32     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_hash_combine_2d         | (A'*B)'             | 16     | 16     | -      | -      | 32     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_hash_combine_2d         | (A'*B)'             | 16     | 16     | -      | -      | 32     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_hash_combine_2d         | (A'*B)'             | 16     | 16     | -      | -      | 32     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_hash_combine_2d         | (A'*B)'             | 16     | 16     | -      | -      | 32     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_hash_combine_2d         | (A'*B)'             | 16     | 16     | -      | -      | 32     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_nested_uniform_scramble | (A'*B)'             | 16     | 16     | -      | -      | 32     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_nested_uniform_scramble | (A'*B)'             | 16     | 15     | -      | -      | 31     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_nested_uniform_scramble | (A'*B)'             | 16     | 16     | -      | -      | 32     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_nested_uniform_scramble | (A'*B)'             | 16     | 13     | -      | -      | 29     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_nested_uniform_scramble | (A'*B)'             | 16     | 16     | -      | -      | 32     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_nested_uniform_scramble | (A'*B)'             | 16     | 13     | -      | -      | 29     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_nested_uniform_scramble | (A'*B)'             | 16     | 16     | -      | -      | 32     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_nested_uniform_scramble | (A'*B)'             | 16     | 16     | -      | -      | 32     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_nested_uniform_scramble | (A'*B)'             | 16     | 16     | -      | -      | 32     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_nested_uniform_scramble | (A'*B)'             | 16     | 16     | -      | -      | 32     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_nested_uniform_scramble | (A'*B)'             | 16     | 16     | -      | -      | 32     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_nested_uniform_scramble | (A'*B)'             | 16     | 16     | -      | -      | 32     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_nested_uniform_scramble | (A'*B)'             | 16     | 16     | -      | -      | 32     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_nested_uniform_scramble | (A'*B)'             | 16     | 15     | -      | -      | 31     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_nested_uniform_scramble | (A'*B)'             | 16     | 16     | -      | -      | 32     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_nested_uniform_scramble | (A'*B)'             | 16     | 13     | -      | -      | 29     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_nested_uniform_scramble | (A'*B)'             | 16     | 16     | -      | -      | 32     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_nested_uniform_scramble | (A'*B)'             | 16     | 13     | -      | -      | 29     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_nested_uniform_scramble | (A'*B)'             | 16     | 16     | -      | -      | 32     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_nested_uniform_scramble | (A'*B)'             | 16     | 16     | -      | -      | 32     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_nested_uniform_scramble | (A'*B)'             | 16     | 16     | -      | -      | 32     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_nested_uniform_scramble | (A'*B)'             | 16     | 16     | -      | -      | 32     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_nested_uniform_scramble | (A'*B)'             | 16     | 16     | -      | -      | 32     | 1    | 0    | -    | -    | -     | 0    | 1    | 
+|axis_nested_uniform_scramble | (A'*B)'             | 16     | 16     | -      | -      | 32     | 1    | 0    | -    | -    | -     | 0    | 1    | 
++-----------------------------+---------------------+--------+--------+--------+--------+--------+------+------+------+------+-------+------+------+
+
+
+Report BlackBoxes: 
++-+--------------+----------+
+| |BlackBox name |Instances |
++-+--------------+----------+
++-+--------------+----------+
+
+Report Cell Usage: 
++------+----------+------+
+|      |Cell      |Count |
++------+----------+------+
+|1     |CARRY4    |  1346|
+|2     |DSP48E1   |    79|
+|15    |LUT1      |   572|
+|16    |LUT2      |  3921|
+|17    |LUT3      |  3241|
+|18    |LUT4      |  1025|
+|19    |LUT5      |   860|
+|20    |LUT6      |   642|
+|21    |RAM128X1D |     9|
+|22    |RAM16X1D  |     4|
+|23    |RAM32M    |   127|
+|24    |RAM32X1D  |     2|
+|25    |RAM64M    |   348|
+|26    |RAMB18E1  |     4|
+|28    |RAMB36E1  |     2|
+|30    |SRL16E    |   223|
+|31    |SRLC32E   |    75|
+|32    |FDRE      | 21599|
+|33    |FDSE      |   199|
++------+----------+------+
+---------------------------------------------------------------------------------
+Finished Writing Synthesis Report : Time (s): cpu = 00:02:00 ; elapsed = 00:03:21 . Memory (MB): peak = 2838.066 ; gain = 1132.836 ; free physical = 1777 ; free virtual = 24574
+---------------------------------------------------------------------------------
+Synthesis finished with 0 errors, 0 critical warnings and 140 warnings.
+Synthesis Optimization Runtime : Time (s): cpu = 00:01:48 ; elapsed = 00:03:09 . Memory (MB): peak = 2841.980 ; gain = 991.945 ; free physical = 5655 ; free virtual = 30296
+Synthesis Optimization Complete : Time (s): cpu = 00:02:00 ; elapsed = 00:03:24 . Memory (MB): peak = 2841.980 ; gain = 1136.750 ; free physical = 5665 ; free virtual = 30298
+INFO: [Project 1-571] Translating synthesized netlist
+Netlist sorting complete. Time (s): cpu = 00:00:00.24 ; elapsed = 00:00:00.24 . Memory (MB): peak = 2841.980 ; gain = 0.000 ; free physical = 5694 ; free virtual = 30329
+INFO: [Netlist 29-17] Analyzing 1921 Unisim elements for replacement
+INFO: [Netlist 29-28] Unisim Transformation completed in 0 CPU seconds
+INFO: [Project 1-570] Preparing netlist for logic optimization
+INFO: [Opt 31-138] Pushed 0 inverter(s) to 0 load pin(s).
+Netlist sorting complete. Time (s): cpu = 00:00:00.01 ; elapsed = 00:00:00.01 . Memory (MB): peak = 2886.090 ; gain = 0.000 ; free physical = 5693 ; free virtual = 30348
+INFO: [Project 1-111] Unisim Transformation Summary:
+  A total of 490 instances were transformed.
+  RAM128X1D => RAM128X1D (MUXF7(x2), RAMD64E(x4)): 9 instances
+  RAM16X1D => RAM32X1D (RAMD32(x2)): 4 instances
+  RAM32M => RAM32M (RAMD32(x6), RAMS32(x2)): 127 instances
+  RAM32X1D => RAM32X1D (RAMD32(x2)): 2 instances
+  RAM64M => RAM64M (RAMD64E(x4)): 348 instances
+
+Synth Design complete | Checksum: fe660d7d
+INFO: [Common 17-83] Releasing license: Synthesis
+353 Infos, 200 Warnings, 0 Critical Warnings and 0 Errors encountered.
+synth_design completed successfully
+synth_design: Time (s): cpu = 00:02:14 ; elapsed = 00:03:43 . Memory (MB): peak = 2886.125 ; gain = 1333.785 ; free physical = 5633 ; free virtual = 30289
+INFO: [Common 17-2834] synth_design peak Physical Memory [PSS] (MB): overall = 3675.351; main = 1285.910; forked = 3594.008
+INFO: [Common 17-2834] synth_design peak Virtual Memory [VSS] (MB): overall = 12833.070; main = 2886.094; forked = 10309.492
+INFO: [Coretcl 2-1174] Renamed 33 cell refs.
+Write ShapeDB Complete: Time (s): cpu = 00:00:00.18 ; elapsed = 00:00:00.06 . Memory (MB): peak = 2910.102 ; gain = 0.000 ; free physical = 5627 ; free virtual = 30287
+INFO: [Common 17-1381] The checkpoint '/home/darchb/Projects/FPGA-GGX-Sampler/vivado/ggx_bd_2clk_btt20_b64/ggx_bd.runs/design_1_ggx_0_0_synth_1/design_1_ggx_0_0.dcp' has been generated.
+INFO: [Vivado 12-24828] Executing command : report_utilization -file design_1_ggx_0_0_utilization_synth.rpt -pb design_1_ggx_0_0_utilization_synth.pb
