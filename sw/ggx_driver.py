@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+"""PYNQ driver for the GGX Lane on a Zybo Z7-20.
+
+Thinner than the usual PYNQ core driver, because `ggx_0` has NO AXI-Lite
+interface at all: every parameter -- seed, view, roughness, Burst length --
+arrives in the Command stream itself. There is no "start" register. Writing the
+Command IS starting the Lane.
+
+TRANSFER ORDERING IS NOT A STYLE CHOICE. recvchannel is armed FIRST, then
+sendchannel. If the Command goes out before S2MM is ready the Lane starts
+producing Samples with nowhere to put them, the stream backpressures, and
+sendchannel.wait() never returns -- a hang with no diagnostic, over SSH. Same
+order as sw/xchacha_driver.py in the xchacha20-poly1305 repo, for the same reason.
+
+EVERY WAIT HAS A DEADLINE. PYNQ's wait() spins forever. A first-light deadlock
+that hangs the session and prints nothing is the single most likely way to lose
+an hour of scarce board time.
+
+EVERY TRANSFER IS CONTENT-CHECKED, and that is what makes the timing numbers
+mean anything: a DMA that writes nothing is arbitrarily fast. The receive buffer
+is zero-filled before each run (so a dead DMA cannot pass by returning the
+previous run's correct answer) and a poison sentinel is written past the expected
+end (so a tkeep path that writes four bytes too many is visible in software).
+
+Configuration comes from the bitstream's JSON manifest, never from constants
+here. The manifest is how this repo keeps numbers from being spliced across
+builds; a driver with its own idea of the transfer cap would defeat it.
+"""
+import json
+import time
+from pathlib import Path
+from typing import NamedTuple
+
+import numpy as np
+
+try:
+    from pynq import MMIO, Overlay, allocate
+except ImportError:  # allows import on a dev machine for linting/unit checks
+    MMIO = Overlay = allocate = None
+
+SENTINEL = 0xDEADBEEF
+# uint32 slots of sentinel written past the payload. Four is enough to catch the
+# realistic failure -- a full 8-byte beat written where a 4-byte partial one was
+# expected -- with margin.
+SENTINEL_SLOTS = 4
+
+# S2MM_LENGTH, the byte count the DMA reports for the completed transfer
+# (PG021 register map, S2MM channel at offset 0x30 within the DMA).
+S2MM_LENGTH_OFF = 0x58
+DMA_REG_SPAN = 0x100
+
+
+class BurstResult(NamedTuple):
+    """One Command's worth of Samples, plus everything needed to trust them."""
+
+    words: np.ndarray          # uint32 Oct32 words, unpacked, in Sample order
+    reported_bytes: int        # what the DMA says it wrote
+    expected_bytes: int        # 4 * (burst_len + 1)
+    wall_ns: int               # arm -> both-waits-returned, one full cycle
+    sentinel_intact: bool
+
+    @property
+    def length_ok(self):
+        return self.reported_bytes == self.expected_bytes
+
+    def require_ok(self, what=""):
+        """Raise unless this Burst is trustworthy. Call before using `words`."""
+        prefix = f"{what}: " if what else ""
+        if not self.length_ok:
+            extra = self.reported_bytes - self.expected_bytes
+            hint = ""
+            if extra == 4:
+                hint = (
+                    " -- exactly 4 bytes over, which is what a LOST TKEEP looks"
+                    " like: the DMA saw all-ones on a partial final beat and"
+                    " wrote the unused half. Check HAS_TKEEP on axis_smp_cdc."
+                )
+            raise RuntimeError(
+                f"{prefix}DMA reported {self.reported_bytes} bytes, expected "
+                f"{self.expected_bytes} ({extra:+d}){hint}"
+            )
+        if not self.sentinel_intact:
+            raise RuntimeError(
+                f"{prefix}the poison sentinel past the end of the payload was "
+                f"overwritten -- the DMA wrote beyond the transfer it reported"
+            )
+
+
+class GgxLane:
+    BYTES_PER_SAMPLE = 4
+    CMD_BYTES = 24                     # 3 beats x 64 bits
+
+    def __init__(self, bitfile, max_samples=None, overlay=None):
+        """Load the overlay (or adopt one) and size the buffers once.
+
+        `max_samples` defaults to whatever the manifest's transfer cap allows,
+        so the driver is correct on both the width-14 and width-20 bitstreams
+        without editing anything here.
+        """
+        self.bitfile = Path(bitfile)
+        self.manifest = load_manifest(self.bitfile)
+        self.max_transfer_bytes = int(self.manifest["max_transfer_bytes"])
+        cap_samples = self.max_transfer_bytes // self.BYTES_PER_SAMPLE
+        self.max_samples = min(max_samples or cap_samples, cap_samples)
+
+        self.ol = overlay if overlay is not None else Overlay(str(self.bitfile))
+        try:
+            self.dma = self.ol.axi_dma_0
+        except AttributeError:
+            raise RuntimeError(
+                f"axi_dma_0 not in the overlay (found: {list(self.ol.ip_dict)}). "
+                f"Wrong bitstream?"
+            )
+
+        self._cmd = allocate(shape=(self.CMD_BYTES,), dtype=np.uint8)
+        self._out = allocate(shape=(self.max_samples + SENTINEL_SLOTS,), dtype=np.uint32)
+
+        # recvchannel.transferred is the clean way to read the completed byte
+        # count; older PYNQ lacks it, so fall back to S2MM_LENGTH over MMIO.
+        self._mmio = None
+        if not hasattr(self.dma.recvchannel, "transferred"):
+            phys = self.ol.ip_dict["axi_dma_0"]["phys_addr"]
+            self._mmio = MMIO(phys, DMA_REG_SPAN)
+
+    # -- lifecycle -----------------------------------------------------------
+    def close(self):
+        for buf in ("_cmd", "_out"):
+            b = getattr(self, buf, None)
+            if b is not None:
+                b.freebuffer()
+                setattr(self, buf, None)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+    # -- the transfer --------------------------------------------------------
+    def _reported_bytes(self):
+        if self._mmio is not None:
+            return int(self._mmio.read(S2MM_LENGTH_OFF))
+        return int(self.dma.recvchannel.transferred)
+
+    def _wait(self, channel, name, timeout_s):
+        """wait() with a deadline. PYNQ's own wait() never gives up."""
+        deadline = time.monotonic() + timeout_s
+        while not channel.idle:
+            if time.monotonic() > deadline:
+                raise TimeoutError(
+                    f"{name} did not complete within {timeout_s:.1f}s. If this is "
+                    f"the FIRST transfer, suspect the arming order (recv must be "
+                    f"armed before send) or a stalled stream; the Lane will "
+                    f"backpressure forever with nowhere to put Samples."
+                )
+            time.sleep(0.0002)
+
+    def run_beats(self, beats, n_samples, timeout_s=10.0):
+        """DMA three pre-packed Command beats; return the Burst.
+
+        Takes beats rather than a Command so the sweep can hoist packing out of
+        the timed region -- what is being timed is the DMA cycle, not numpy.
+        """
+        if n_samples > self.max_samples:
+            raise ValueError(
+                f"{n_samples} Samples exceeds this bitstream's cap of "
+                f"{self.max_samples} (c_sg_length_width="
+                f"{self.manifest['c_sg_length_width']}, "
+                f"{self.max_transfer_bytes} bytes)"
+            )
+        expected_bytes = n_samples * self.BYTES_PER_SAMPLE
+
+        self._cmd[:] = np.frombuffer(
+            np.array(beats, dtype="<u8").tobytes(), dtype=np.uint8
+        )
+        # Zero the payload and poison past it. Without the zero-fill a DMA that
+        # does nothing returns the previous run's correct data and passes.
+        self._out[:n_samples] = 0
+        self._out[n_samples:n_samples + SENTINEL_SLOTS] = SENTINEL
+
+        t0 = time.perf_counter_ns()
+        self.dma.recvchannel.transfer(self._out, nbytes=expected_bytes)
+        self.dma.sendchannel.transfer(self._cmd, nbytes=self.CMD_BYTES)
+        self._wait(self.dma.sendchannel, "sendchannel (MM2S, the Command)", timeout_s)
+        self._wait(self.dma.recvchannel, "recvchannel (S2MM, the Samples)", timeout_s)
+        wall_ns = time.perf_counter_ns() - t0
+
+        reported = self._reported_bytes()
+        sentinel_ok = bool(
+            np.all(self._out[n_samples:n_samples + SENTINEL_SLOTS] == SENTINEL)
+        )
+        return BurstResult(
+            words=np.array(self._out[:n_samples]),   # copy: the buffer is reused
+            reported_bytes=reported,
+            expected_bytes=expected_bytes,
+            wall_ns=wall_ns,
+            sentinel_intact=sentinel_ok,
+        )
+
+    def run_command(self, cmd, timeout_s=10.0):
+        """Run a ggx_command.Command."""
+        return self.run_beats(cmd.beats(), cmd.samples, timeout_s=timeout_s)
+
+
+def load_manifest(bitfile):
+    """The JSON sidecar for a bitstream. Required, not optional.
+
+    A measurement that cannot say which bitstream produced it is not admissible
+    in this repo, and the manifest is the only thing that can say so.
+    """
+    path = Path(bitfile).with_suffix(".json")
+    if not path.exists():
+        raise FileNotFoundError(
+            f"no manifest at {path}. Every .bit emitted by vivado/write_bitstream.tcl "
+            f"has one; a .bit without it cannot be attributed to a configuration, "
+            f"so it must not be measured from."
+        )
+    m = json.loads(path.read_text())
+    if not m.get("timing_met", False):
+        print(
+            f"*** WARNING: {m['tag']} DID NOT MEET TIMING "
+            f"(WNS {m['wns_ns']}, {m['failing_endpoints']} failing endpoints).\n"
+            f"*** Every measurement from this bitstream must be labelled TIMING NOT MET."
+        )
+    return m
+
+
+def describe(manifest):
+    return (
+        f"{manifest['tag']}  git {manifest['git_sha'][:9]}"
+        f"{'+dirty' if manifest.get('git_dirty') else ''}  "
+        f"{manifest['strategy']}  WNS {manifest['wns_ns']}  "
+        f"DSP {manifest['dsp']}  btt{manifest['c_sg_length_width']} "
+        f"(<= {manifest['max_transfer_bytes']} B)  "
+        f"fclk {manifest['fclk0_mhz']}/{manifest['fclk1_mhz']} MHz"
+    )
