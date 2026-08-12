@@ -1,8 +1,32 @@
 # Roadmap — parked work
 
-Long-term intent for the project. **None of this is current work.** The current plan is
-[REFACTOR_PLAN.md](./REFACTOR_PLAN.md): close one Lane at 200 MHz. Everything here is premised on that
-Lane existing, and the numbers below should be re-derived once it does.
+Long-term intent for the project. **None of this is current work.**
+
+> ## RECONCILED 2026-08-12 — the Lane exists, the numbers were re-derived, and they do not support five Lanes.
+>
+> This file said its numbers should be re-derived once a closed Lane existed. It
+> does now (+0.107 ns in context, 197.0 MSample/s on silicon), so they were.
+>
+> **The multi-lane section below is superseded by
+> [ADR-0004](./adr/0004-one-lane-and-a-bvh-engine-not-five-lanes.md).** Two
+> corrections in particular:
+>
+> - **A Lane is 79 DSP, not 85.** Five is 395 against 220 available. Four does
+>   fit on DSP, but its winning mix uses 220/220 — nothing left for a BVH engine.
+> - **The binding resource is SLICE, not DSP, and this file never modelled it.**
+>   The measured two-Lane build sits at **86.9% slice occupancy** while DSP is at
+>   71.8% and BRAM at 14.3%. The design is spread: 23% of LUTs occupy 48% of
+>   slices at one Lane. The "3-way bin-pack over DSP/LUT/BRAM" framing below is
+>   the wrong axis set.
+>
+> The deeper reason multi-Lane is parked is not resource fit at all: one Lane
+> already oversupplies a BVH traversal unit by 20-60x, so a second Lane doubles a
+> supply that is not scarce. See [BVH_SCOPING.md](./BVH_SCOPING.md) section 3.
+>
+> The bandwidth and BVH sections below still stand, and `BVH_SCOPING.md`
+> supersedes the BVH section with measured free-resource numbers.
+
+The plan that got here was [REFACTOR_PLAN.md](./REFACTOR_PLAN.md): close one Lane at 200 MHz.
 
 Octahedral encoding used to live here as a bandwidth feature. It has moved into the current plan as a
 timing lever — see [ADR-0001](./adr/0001-octahedral-output-deletes-the-per-sample-normalize.md).
@@ -42,7 +66,7 @@ graph TD
 
 ---
 
-## Multi-lane expansion
+## Multi-lane expansion — SUPERSEDED by ADR-0004, see the banner at the top
 
 Target: **5 Lanes at 200 MHz = 1.0 Gsample/s.**
 
@@ -76,10 +100,11 @@ engine is also reading DDR3. If bandwidth turns out to be the binding constraint
 the options are to revisit the field width with measured distribution data, to consume Samples
 directly in the PL rather than round-tripping through DDR3, or to run fewer Lanes.
 
-## Zybo Z7-20 bring-up
+## Zybo Z7-20 bring-up — DONE, see `docs/BOARD_BRINGUP.md` and `docs/validation/`
 
 The tracked `vivado/design_1_wrapper.bit` is the **old pre-refactor design** and is not evidence of
-anything current. The block design **is** scripted now: `vivado/build_bd_project.tcl` (added
+anything current. *(It has since been deleted; `deploy/<tag>.bit` plus its `.json` manifest replaced
+it, and the `.bit`/`.hwh` are gitignored — regenerate with `vivado/write_bitstream.tcl`.)* The block design **is** scripted now: `vivado/build_bd_project.tcl` (added
 `0fd8f6e`) creates the PS7 + AXI DMA + wrapper system on `xc7z020clg400-1` at 200 MHz and has been
 built and implemented.
 

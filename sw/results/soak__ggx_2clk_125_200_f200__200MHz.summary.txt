@@ -1,0 +1,27 @@
+Soak verification -- ggx_2clk_125_200_f200
+==========================================
+Every row of the full log was checked. The full log is 93.7 MB and is NOT tracked
+(see .gitignore); soak__...decimated100.csv is every 100th row of it, kept for the
+temperature trace. THESE COUNTS ARE OVER ALL 1,149,427 ROWS, not over the decimation.
+
+bitstream        ggx_2clk_125_200_f200   (deploy/ggx_2clk_125_200_f200.json)
+clocks           datapath 200.000 MHz / infra 125.000 MHz, from the BITSTREAM
+                 (no GGX_FCLK1_DIV override); re-read every iteration, and every
+                 one of the 1,149,427 rows reported exactly ("200.0", "125.0")
+duration         86,400.0 s = 24.00 h
+iterations       1,149,427 Bursts of 480 Samples
+Samples verified 551,724,960
+
+bit_exact != 1   0
+n_diff != 0      0
+error rows       0
+
+die temperature  min 46.51 C / mean 47.79 C / max 49.46 C
+
+Each iteration compares the full 480-Sample Burst against
+sim/baselines/ggx_control_oct32.txt. The design closes at WNS +0.107 ns on a
+5 ns period -- 2.1% margin against a static-timing MODEL -- so this is the
+empirical counterpart to that number, taken at the temperature the part
+actually runs at.
+
+Reproduce: sw/ggx_soak.py <bitfile> <hours>   (see docs/BOARD_BRINGUP.md)

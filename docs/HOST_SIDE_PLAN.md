@@ -3,6 +3,27 @@
 Written 2026-08-06, after first board bring-up. Measured numbers are in
 `docs/handoff.md` ("BOARD BRING-UP") and `sw/results/`.
 
+> ## STATUS: COMPLETE (2026-08-12). Kept for the reasoning, not as a work list.
+>
+> Every ranked item below is DONE or measured NULL:
+>
+> - **step 0** (cache maintenance) — settled, no term to subtract
+> - **step 1a** (AXI burst size 256, interconnect `STRATEGY` 2) — **both null**
+> - **step 1** (C userspace datapath) — **done, and it was the whole win**:
+>   ~450 us -> **5.18 us** per transfer, 87x, duty cycle 43% -> 98.5%
+> - **step 2** (SG descriptor ring) — **not pursued.** Its throughput case
+>   evaporated with the clock discovery; see below. It remains a *timing and
+>   architecture* play worth about 1.5% of duty cycle, not a throughput fix.
+> - **step 3** (bare-metal / Vitis) — not pursued, and the plan already argued
+>   it should not be first.
+>
+> The conclusion is at the top of the file: **the ceiling was the datapath
+> clock**, which is a register write rather than a wall. End-to-end is now
+> **197.0 MSample/s** at a true 200 MHz.
+>
+> Successor plan: `docs/adr/0004-one-lane-and-a-bvh-engine-not-five-lanes.md`
+> and `docs/BVH_SCOPING.md` section 5 — software cache-hit-rate study first.
+
 ---
 
 ## CORRECTION 2026-08-06: there is no DDR efficiency problem. The clock was 166.67 MHz.

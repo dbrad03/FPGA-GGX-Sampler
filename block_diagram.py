@@ -93,8 +93,8 @@ def divider(ax, y, label="", color="#BDC3C7"):
 txt(ax, 11, 11.65, "FPGA GGX VNDF Sampler — RTL Pipeline Architecture",
     size=15, color=DARK)
 txt(ax, 11, 11.25,
-    "Zynq-7020  ·  100 MHz  ·  1 GGX VNDF sample per clock cycle  ·  "
-    "WNS = +0.060 ns  ·  0 failing timing endpoints",
+    "Zynq-7020  ·  200 MHz  ·  1 GGX VNDF Sample per clock (II=1)  ·  "
+    "WNS = +0.107 ns in context  ·  0 failing endpoints  ·  197.0 MSample/s on silicon",
     size=9, color=MID, weight="normal")
 ax.plot([0.5, 21.5], [11.0, 11.0], color="#BDC3C7", lw=1.0)
 
@@ -133,8 +133,8 @@ txt(ax, 9.2, 9.90,
     "Stretch:  Vhx = α·vx,  Vhy = α·vy,  Vhz = vz", size=8, weight="normal")
 txt(ax, 9.2, 9.52,
     "Normalize Vh  →  build ONB:  T1 ⊥ Vh,   T2 = Vh × T1", size=8, weight="normal")
-pill(ax, 6.35, 8.98, 2.2, 0.72, "axis_fixed_inv_sqrt", "3 instances · 9-stage", ec="#F0B27A")
-pill(ax, 8.7,  8.98, 2.0, 0.72, "axis_fixed_norm3",    "10-stage pipeline",      ec="#F0B27A")
+pill(ax, 6.35, 8.98, 2.2, 0.72, "axis_fixed_inv_sqrt", "FOLDED · sequential", ec="#F0B27A")
+pill(ax, 8.7,  8.98, 2.0, 0.72, "axis_fixed_norm3",    "FOLD_INVSQRT = 1",   ec="#F0B27A")
 pill(ax, 10.85,8.98, 1.2, 0.72, "axis_skid\n_buffer",                             ec="#F0B27A")
 
 arr(ax, 5.9, 9.82, 6.2, 9.82, color=A_BURST, lw=2.0,
@@ -143,35 +143,34 @@ arr(ax, 5.9, 9.82, 6.2, 9.82, color=A_BURST, lw=2.0,
 # A4 — Post-implementation results (right of event_basis, same row)
 rx, ry, rw, rh = 12.6, 8.9, 4.15, 1.85
 box(ax, rx, ry, rw, rh, WHITE, ec="#5D6D7E", lw=1.2)
-txt(ax, rx+rw/2, ry+rh-0.28, "Post-Implementation  (Zynq-7020)",
+txt(ax, rx+rw/2, ry+rh-0.28, "Post-Route, IN CONTEXT  (Zynq-7020)",
     size=8.5, color=DARK)
 ax.plot([rx+0.18, rx+rw-0.18], [ry+rh-0.52, ry+rh-0.52], color="#CCC", lw=0.7)
 
 res_rows = [
-    ("Slice LUTs  ", "23,373 / 53,200", "44%"),
-    ("Registers   ", "24,052 / 106,400","23%"),
-    ("DSP48E1     ", "   196 / 220",    "89%"),
-    ("BRAM Tiles  ", "  40.5 / 140",    "29%"),
+    ("Slice LUTs  ", "12,265 / 53,200", "23%"),
+    ("Registers   ", "24,531 / 106,400","23%"),
+    ("DSP48E1     ", "    79 / 220",    "36%"),
+    ("BRAM Tiles  ", "    10 / 140",    " 7%"),
 ]
 for j, (k, v, pct) in enumerate(res_rows):
-    yy = ry+rh-0.82-j*0.27
+    yy = ry+rh-0.80-j*0.24
     txt(ax, rx+0.22, yy, k, size=7.5, color=DARK, ha="left",
         va="center", weight="normal")
     txt(ax, rx+rw-0.55, yy, v, size=7.5, color=DARK, ha="right",
         va="center", weight="normal", style="normal")
     txt(ax, rx+rw-0.1, yy, pct, size=7.5, color=C_CTRL, ha="right", va="center")
 
-ax.plot([rx+0.18, rx+rw-0.18], [ry+0.62, ry+0.62], color="#CCC", lw=0.7)
-txt(ax, rx+rw/2, ry+0.44, "100 MHz  ·  WNS = +0.060 ns ✓", size=8, color=C_PROJ)
-txt(ax, rx+rw/2, ry+0.20, "100 M samples/sec  ·  ~5,000× vs Python",
-    size=7.5, color=DARK, weight="normal")
+ax.plot([rx+0.18, rx+rw-0.18], [ry+0.28, ry+0.28], color="#CCC", lw=0.7)
+txt(ax, rx+rw/2, ry+0.15,
+    "200 MHz · WNS +0.107 ✓ · 197.0 MSample/s", size=7.5, color=C_PROJ)
 
 # A5 — AXI DMA S2MM  (top right)
 box(ax, 17.15, 8.9, 2.2, 1.85, C_DMA)
 txt(ax, 18.25, 10.30, "AXI DMA S2MM", size=9)
 txt(ax, 18.25, 9.93, "PL → Zynq PS", size=8, weight="normal", style="italic")
-txt(ax, 18.25, 9.55, "128-bit TDATA", size=8, weight="normal")
-txt(ax, 18.25, 9.18, "{0, hz, hy, hx}", size=8, weight="normal")
+txt(ax, 18.25, 9.55, "64-bit TDATA", size=8, weight="normal")
+txt(ax, 18.25, 9.18, "2 × Oct32 / beat", size=8, weight="normal")
 
 # ══════════════════════════════════════════════════════════════════════════════
 # ZONE B  y = 4.4 .. 8.65   "Per-sample pipeline"
@@ -190,10 +189,10 @@ txt(ax, PS_X+PS_W/2, PS_Y+3.48,
     size=7.2, color="#7D6608", zorder=5)
 
 # Dim labels
-txt(ax, PS_X+PS_W/2, PS_Y+2.92, "Dimension 0  →  u₁",
-    size=8, color=C_SAMPLER, weight="bold", zorder=4)
-txt(ax, PS_X+PS_W/2, PS_Y+1.87, "Dimension 1  →  u₂",
-    size=8, color=C_SAMPLER, weight="bold", zorder=4)
+txt(ax, PS_X+PS_W/2, PS_Y+2.97, "Dimension 0  →  u₁",
+    size=8, color=C_SAMPLER, weight="bold", zorder=6)
+txt(ax, PS_X+PS_W/2, PS_Y+1.94, "Dimension 1  →  u₂",
+    size=8, color=C_SAMPLER, weight="bold", zorder=6)
 
 for row, (label_suf, dim, bot_y) in enumerate([("0", "0", PS_Y+2.15), ("1", "1", PS_Y+1.12)]):
     for i, (n, d) in enumerate([
@@ -234,7 +233,7 @@ pill(ax, PA_X+2.05, PA_Y+1.35, 1.65, 0.68,
 pill(ax, PA_X+3.9,  PA_Y+1.35, 1.52, 0.68,
      "BRAM meta2_vhz", "blend factor LUT", fc=C_PRIM, ec="#5DADE2")
 pill(ax, PA_X+0.2,  PA_Y+0.5,  5.22, 0.68,
-     "axis_skid_buffer  (backpressure isolation)", fc=C_PRIM, ec="#5DADE2")
+     "axis_fifo_2deep  (registered-ready Cut)", fc=C_PRIM, ec="#5DADE2")
 
 # sampler → projected_area
 arr(ax, PS_X+PS_W+0.05, PS_Y+1.8, PA_X, PS_Y+1.8,
@@ -258,14 +257,14 @@ txt(ax, RN_X+RN_W/2, RN_Y+3.02,
     "(dot products in stretched space, 352b input bus)", size=7.5, color=C_REPR, style="italic")
 txt(ax, RN_X+RN_W/2, RN_Y+2.58,
     "Un-stretch:   ωₕ_x /= α,   ωₕ_y /= α", size=8.5, color=C_REPR)
-txt(ax, RN_X+RN_W/2, RN_Y+2.16,
-    "Normalize:    ωₕ  =  ωₕ / ‖ωₕ‖   →   unit half-vector", size=8.5, color=C_REPR)
+txt(ax, RN_X+RN_W/2, RN_Y+2.24,
+    "NO normalize:  oct32 is scale-invariant  (ADR-0001)", size=8.5, color=C_REPR)
 pill(ax, RN_X+0.2,  RN_Y+1.35, 2.55, 0.68,
-     "axis_fixed_norm3", "10-stage · Q1.31", fc=C_PRIM, ec="#E74C3C")
+     "axis_oct32_encode", "96b → 32b · no DSP/BRAM", fc=C_PRIM, ec="#E74C3C")
 pill(ax, RN_X+2.92, RN_Y+1.35, 2.55, 0.68,
      "Q1.31 saturated arith", "2-bit overflow check", fc=C_PRIM, ec="#E74C3C")
 pill(ax, RN_X+0.2,  RN_Y+0.5,  5.22, 0.68,
-     "axis_skid_buffer  (output isolation)", fc=C_PRIM, ec="#E74C3C")
+     "axis_fifo_2deep  (registered-ready Cut · ADR-0003)", fc=C_PRIM, ec="#E74C3C")
 
 # projected_area → reproject_normalize
 arr(ax, PA_X+PA_W+0.05, RN_Y+1.8, RN_X, RN_Y+1.8,
@@ -281,7 +280,7 @@ arr(ax, RN_X+RN_W/2, 8.65, RN_X+RN_W/2, RN_Y+RN_H+0.05,
 # reproject_normalize → AXI DMA S2MM  (right then up)
 arr(ax, RN_X+RN_W+0.05, RN_Y+2.6, 19.6, RN_Y+2.6,
     color=A_MAIN, lw=2.8,
-    lbl="{ 0, hz, hy, hx }  ·  128b  Q1.31 + pad", ldy=0.3, head=17)
+    lbl="Oct32  ·  32b / Sample  ·  packed 2:1 into 64b beats", ldy=0.3, head=17)
 arr(ax, 19.6, RN_Y+2.6, 19.6, 8.9,
     color=A_MAIN, lw=2.0, head=13)
 
@@ -291,20 +290,20 @@ arr(ax, 19.6, RN_Y+2.6, 19.6, 8.9,
 divider(ax, 4.3, label="SHARED MATH PRIMITIVES  (instantiated inside sub-modules above)")
 
 prim_specs = [
-    ("axis_fixed_inv_sqrt",
-     [("Algorithm",  "Newton-Raphson  1/√x"),
-      ("Iteration",  "y₁ = y₀ · (1.5 − 8·x·y₀²)"),
-      ("Pipeline",   "9 stages"),
-      ("ROM",        "16,384-entry BRAM (Q7.25)"),
-      ("Scaling",    "output = 0.25 · x⁻⁰·⁵"),
-      ("Instances",  "3 in full design")]),
-    ("axis_fixed_norm3",
-     [("Purpose",    "normalize 3D vector  ‖v‖→1"),
-      ("Method",     "||v||⁻¹ via inv_sqrt"),
-      ("Then",       "v · ||v||⁻¹  (3 multiplies)"),
-      ("Pipeline",   "10 stages"),
-      ("Format",     "Q1.31 in & out"),
-      ("Used by",    "event_basis, reproject_norm")]),
+    ("axis_fixed_inv_sqrt_folded",
+     [("Algorithm",  "sqrt then divide, no DSP"),
+      ("Structure",  "1 iteration / cycle, FSM"),
+      ("Latency",    "~85 cycles (per-burst)"),
+      ("Cost",       "~75× fewer FFs than pipelined"),
+      ("Exactness",  "bit-identical to unrolled"),
+      ("Used by",    "event_basis (per-burst only)")]),
+    ("axis_oct32_encode",
+     [("Purpose",    "octahedral encode  96b → 32b"),
+      ("Property",   "oct(c·v) == oct(v),  c > 0"),
+      ("So",         "no L2 normalize needed"),
+      ("Divide",     "reuses axis_fixed_div"),
+      ("Cost",       "0 DSP, 0 BRAM (deliberate)"),
+      ("Used by",    "reproject_normalize")]),
     ("axis_trig_lut",
      [("Purpose",    "sin / cos lookup"),
       ("Address",    "10-bit  u₂[31:22]"),
@@ -313,19 +312,19 @@ prim_specs = [
       ("Precision",  "Q1.31"),
       ("Used by",    "projected_area")]),
     ("axis_fixed_sqrt",
-     [("Purpose",    "pipelined square root"),
-      ("Method",     "wraps axis_fixed_inv_sqrt"),
+     [("Purpose",    "fixed-point square root"),
+      ("Method",     "non-restoring recurrence"),
+      ("Precision",  "SIG_BITS = 24, UQ0.32"),
+      ("No compare", "sign of remainder drives it"),
       ("Computes",   "√(1 − z²)  (disk radius)"),
-      ("Used by",    "projected_area"),
-      ("",           ""),
-      ("",           "")]),
-    ("axis_skid_buffer",
-     [("Purpose",    "1-entry elastic FIFO"),
-      ("Function",   "decouples valid/ready"),
-      ("Prevents",   "combinatorial ready loops"),
-      ("Used at",    "all module boundaries"),
-      ("",           ""),
-      ("",           "")]),
+      ("Used by",    "projected_area, inv_sqrt")]),
+    ("axis_fifo_2deep",
+     [("Purpose",    "registered-ready Cut"),
+      ("Holds",      "2 beats, so a late ready"),
+      ("",           "is still lossless"),
+      ("Cost",       "1 cycle of latency"),
+      ("Note",       "skid_buffer is NOT a Cut —"),
+      ("",           "its ready is combinational")]),
 ]
 
 N = len(prim_specs)
@@ -351,13 +350,13 @@ for i, (name, rows) in enumerate(prim_specs):
 # dotted usage lines from Zone B modules to Zone C primitives
 usage_lines = [
     # (from_x, from_module_bottom_y, prim_index)
-    (7.2,  PA_Y, 0),   # projected_area → inv_sqrt (via sqrt)
+    (7.2,  PA_Y, 3),   # projected_area → fixed_sqrt
     (8.8,  PA_Y, 2),   # projected_area → trig_lut
-    (9.5,  PA_Y, 3),   # projected_area → fixed_sqrt
-    (6.0,  PS_Y, 4),   # sampler skid → skid_buffer (implicit)
-    (13.5, RN_Y, 1),   # reproject → norm3
-    (14.8, RN_Y, 4),   # reproject → skid_buffer
-    (2.5,  RN_Y, 0),   # event_basis → inv_sqrt (from far left — skip, too messy)
+    (9.5,  PA_Y, 4),   # projected_area → fifo_2deep (Cut)
+    (6.0,  PS_Y, 4),   # sampler → fifo_2deep (Cut)
+    (13.5, RN_Y, 1),   # reproject → oct32_encode
+    (14.8, RN_Y, 4),   # reproject → fifo_2deep (Cut)
+    (2.5,  RN_Y, 0),   # event_basis → folded inv_sqrt (far left — skipped, too messy)
 ]
 for (fx, fy, pidx) in usage_lines[:6]:
     tx = px0 + pidx*(pw+gap) + pw/2

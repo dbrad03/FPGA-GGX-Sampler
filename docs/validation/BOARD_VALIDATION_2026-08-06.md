@@ -102,6 +102,12 @@ DMA.** Any plan quoting 200 is quoting the Lane's output, not what leaves throug
 the S2MM path. The remaining ~39% of HP1 is DDR efficiency — see
 `docs/HOST_SIDE_PLAN.md`.
 
+> **SUPERSEDED — the paragraph above is wrong, and §7 says why.** There is no
+> DMA ceiling and no DDR efficiency term. The datapath clock was **166.667 MHz,
+> not 200**, so at one Sample per clock the measured rate *was* the clock. The
+> S2MM accepts a beat on 100% of the cycles the Lane offers one. The
+> measurements in this section are accurate; only the attribution is wrong.
+
 At the btt14 cap the same method **cannot** resolve a rate (~20 µs of signal
 under ~60 µs of spread). Recorded as a limit of the method at that transfer size,
 not as a number.
@@ -127,3 +133,91 @@ not as a number.
   at the time of writing.
 - The Zybo's clock is wrong (stamps 2022); CSV `captured` timestamps are not
   trustworthy. Manifest tag and git SHA are.
+
+---
+
+## 7. `ggx_2clk_125_200_f200` — a true 200 MHz, and 24 h of it
+
+Added 2026-08-12. Everything above was measured on a datapath clock that was
+**166.667 MHz while every tool reported 200**. This section records the fixed
+bitstream and its validation. The cause and the two controls that establish it
+are in `docs/handoff.md` ("THE PL IS UNDERCLOCKED") and
+`docs/HOST_SIDE_PLAN.md`; the short version is that the PYNQ image's FSBL boots
+the IO PLL at 1000 MHz while Vivado's PS7 preset modelled 1200, so identical
+divisors landed every FCLK at 0.8333x.
+
+**Bitstream:** `ggx_2clk_125_200_f200`, manifest
+`deploy/ggx_2clk_125_200_f200.json`, git `eb47d83`, strategy
+`Performance_Explore`.
+
+| | `btt20` (§ above) | **`f200`** |
+|---|---|---|
+| infra clock, constrained / real | 150 / **125** | 125 / **125** |
+| datapath clock, constrained / real | 200 / **166.667** | 200 / **200.000** |
+| WNS (best of sweep) | +0.021 | **+0.107** |
+| TNS / failing endpoints | 0.000 / 0 | 0.000 / **0 of 77,980** |
+| WHS | — | +0.024 |
+| DSP / LUT (manifest, LUT *cells*) | 79 / 12,652 | 79 / **12,679** |
+| Slice LUTs (util rpt, post-combining) | — | **12,265** of 53,200 |
+| Slice / FF / BRAM (util rpt) | — | 6,323 / 24,531 / 10 |
+| end-to-end, C, n=65,536 | 398.66 us -> 164.4 MSample/s | **332.68 us -> 197.0 MSample/s** |
+
+**+19.8% end to end, and no RTL changed.** The clocks now come from the
+bitstream's own divisors (infra 4x2 = 125.000, datapath 5x1 = 200.000) rather
+than a `GGX_FCLK1_DIV` runtime override.
+
+The strategy re-sweep was not optional and it changed the answer:
+`Performance_ExploreWithRemap` — the previous winner — gives **-0.200** on this
+netlist, which read alone looks like the clock fix costing 0.221 ns. Best-of-
+sweep against best-of-sweep it is +0.021 -> +0.107, an improvement of 0.086 ns.
+Fifth confirmation that the winning strategy belongs to the netlist.
+
+### 7.1 Correctness — PASSED
+
+Bit-identical to `sim/baselines/ggx_control_oct32.txt` across all 480 Samples,
+with the `seed_base` negative control still failing.
+
+### 7.2 Soak — PASSED, 24.00 h, zero mismatches
+
+`sw/results/soak__ggx_2clk_125_200_f200__200MHz.summary.txt` (the full 93.7 MB
+log is gitignored; `*.decimated100.csv` is every 100th row, kept for the
+temperature trace). **The counts below are over all 1,149,427 rows, not over the
+decimation.**
+
+| | |
+|---|---|
+| duration | 86,400.0 s = **24.00 h** |
+| Bursts | **1,149,427** of 480 Samples |
+| Samples verified | **551,724,960** |
+| `bit_exact != 1` | **0** |
+| `n_diff != 0` | **0** |
+| error rows | **0** |
+| die temperature | 46.51 / 47.79 / 49.46 C (min / mean / max) |
+| clocks, **every row** | datapath 200.0 MHz, infra 125.0 MHz |
+
+At +0.107 ns on a 5 ns period the design carries 2.1% margin against a static
+timing **model**, signed off at a worst-case corner. The soak is the empirical
+counterpart, taken at the temperature the part actually runs at.
+
+The clock columns are per-row rather than recorded once, and `ggx_soak.py`
+re-reads the dividers every iteration rather than caching them. That is a direct
+consequence of this campaign: an assumed clock had already invalidated a set of
+measurements once, so the soak declines to assume it again.
+
+**Note on provenance:** this soak ran 2026-08-06/07 and was found still sitting
+on the board on 2026-08-12, never copied back — which is why `2380214` says a
+soak "is running" and no result file accompanied it. The board's clock stamps
+2022, so trust the manifest tag and git SHA rather than the CSV timestamps.
+
+### 7.3 Still not measured
+
+- A tracked board-throughput CSV for `f200`. The 197.0 MSample/s figure is
+  recorded in `2380214` and `docs/handoff.md` but never landed in
+  `sw/results/`, unlike every other board number in this file. Re-run
+  `sw/ggx_c_bench.py` against `f200` to close that gap.
+- HP1's 1200 MB/s ceiling — still unmeasurable, now with an 800 MB/s source.
+
+> **Two different LUT numbers, both correct.** The manifest counts LUT
+> *primitive cells* (`get_cells -filter {PRIMITIVE_GROUP == LUT}`); the
+> utilization report's "Slice LUTs" is post-LUT-combining, where two LUT5s
+> packed into one LUT6 site count once. Do not compare one against the other.

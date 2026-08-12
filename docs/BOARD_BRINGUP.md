@@ -33,6 +33,13 @@ Writes `deploy/<tag>.bit`, `.hwh` and `.json` — tag `ggx_2clk_150_200_btt14`.
   place in the flow to lose track of which one is loaded.
 - **Do not** add `-to_step write_bitstream` to `run_bd_impl.tcl`. That path
   implies `reset_run synth_1` and destroys the checkpoint you are shipping.
+- **After a strategy sweep, re-run the winner before writing.** A sweep leaves
+  the routed checkpoint on whichever strategy ran *last*, which is not generally
+  the one the report names. On `2380214` the checkpoint was `Retiming` (+0.057)
+  while the winning report said `Explore` (+0.107); `write_bitstream.tcl` refused
+  to emit, which is exactly what the WNS cross-check above is for. Take the
+  refusal as correct and re-implement the winner — do not reach for the
+  disagreeing checkpoint.
 
 ## 2. Copy to the board
 

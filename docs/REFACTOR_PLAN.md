@@ -1,5 +1,29 @@
 # Plan: close one lane at 200 MHz
 
+> ## STATUS: ACHIEVED (2026-08-12), and by a stricter bar than the one below.
+>
+> The definition of done in this file is **out-of-context** WNS >= 0. That bar
+> turned out not to predict closure — the same RTL measured -0.097 OOC and
+> **-2.083 in context**, with 15,643 failing endpoints against 4. The file
+> already anticipates this in its last bullet; it was more true than intended.
+>
+> **What shipped is in-context closure**, which is the harder measurement:
+>
+> | | |
+> |---|---|
+> | WNS | **+0.107 ns**, TNS 0.000, **0 of 77,980** endpoints failing |
+> | strategy | `Performance_Explore` (best of a 5-strategy sweep) |
+> | DSP | **79**, unchanged from the standing requirement's baseline |
+> | silicon | **197.0 MSample/s**, 24 h soak, 551,724,960 Samples, 0 mismatches |
+>
+> Bitstream `ggx_2clk_125_200_f200`; evidence in
+> `docs/validation/BOARD_VALIDATION_2026-08-06.md` section 7, and the whole story
+> in `docs/report/ggx_silicon_report.pdf`.
+>
+> Successor plan: `docs/adr/0004` and `docs/BVH_SCOPING.md` section 5. The
+> order-of-work and measurement sections below are still the right method and are
+> kept for that reason.
+
 The single objective of this branch (`refactor-dsp-quantize`). Everything past a closed lane —
 multi-lane expansion, Zybo bring-up, the BVH engine — is out of scope, and parked in
 [roadmap.md](./roadmap.md). All of it is premised on a 200 MHz Lane existing, and its numbers should

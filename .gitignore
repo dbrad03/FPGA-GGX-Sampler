@@ -36,6 +36,14 @@ sim/harness_runs/
 # --- compiled benchmark binary (source bench/benchmark.cpp is tracked) ---
 bench/benchmark
 
+# --- LaTeX intermediates (the .tex AND the built .pdf are both tracked) ---
+# *.log and *.out are already covered by the Vivado rules above.
+*.aux
+*.toc
+*.lof
+*.lot
+*.synctex.gz
+
 # --- local agent config (kept out of the public repo) ---
 # NOTE: CONTEXT.md and CONTEXT-MAP.md are deliberately NOT ignored -- they are
 # the project's domain glossary and its index, and docs/REFACTOR_PLAN.md +
@@ -44,13 +52,25 @@ CLAUDE.md
 AGENTS.md
 docs/agents/
 
-# In-context BD projects (regenerate with the matching vivado/build_bd_project*.tcl)
-vivado/ggx_bd/
-vivado/ggx_bd_2clk/
-vivado/ggx_bd_mdma/
+# In-context BD projects (regenerate with the matching vivado/build_bd_project*.tcl).
+# A PATTERN, not a list: build_bd_project_2clk.tcl and _2lane.tcl both take the
+# project name as a tclarg, so the set is open-ended and an enumeration falls
+# behind -- which is how ggx_bd_2clk_btt20{,_b64,_b256,_ic2} and ggx_bd_2lane got
+# committed. Nothing tracked lives under vivado/ggx_bd*; the tracked Tcl, XDC and
+# FLOORPLAN_GUIDE.md sit directly in vivado/.
+vivado/ggx_bd*/
 # (their .rpt output is covered by the *.rpt rule above -- run_bd_impl.tcl names
 #  reports <variant>_<strategy>_*.rpt so two results can coexist on disk)
+
+# Vivado drops this in the repo root when a BD is opened from a project elsewhere
+/.srcs/
 
 # --- Deployed bitstreams (regenerate: vivado/write_bitstream.tcl) ---
 deploy/*.bit
 deploy/*.hwh
+
+# --- Full soak logs (93.7 MB for 24 h at ~13 Bursts/s) ---
+# The tracked artefacts are the *.decimated100.csv trace and the *.summary.txt,
+# and the summary's pass/fail counts are computed over the FULL log, not the
+# decimation. Regenerate a full log with sw/ggx_soak.py.
+sw/results/soak__ggx_2clk_125_200_f200__200MHz.csv
