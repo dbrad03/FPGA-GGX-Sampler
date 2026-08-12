@@ -42,11 +42,11 @@ negative slack \emph{in context}---inside a block design with the processing
 system and DMA, not out of context---and sustains 197.0\,MSample/s measured end
 to end, validated by a 24-hour soak of 551{,}724{,}960 samples with zero
 mismatches against a golden model. Three results are reported that we believe
-generalise beyond this design: out-of-context timing closure is not predictive
+generalize beyond this design: out-of-context timing closure is not predictive
 of in-context closure; the winning Vivado implementation strategy is a property
 of the netlist rather than of the design, and its spread exceeded the effect of
 most individual RTL changes; and a fabric clock believed to be 200\,MHz ran at
-166.667\,MHz for the entire measurement campaign because the tool modelled a
+166.667\,MHz for the entire measurement campaign because the tool modeled a
 different PLL than the board boots with. Negative and superseded results are
 reported alongside the positive ones, since several were more instructive.
 \end{abstract}
@@ -61,7 +61,7 @@ well the sample sequence is chosen. Importance sampling the GGX distribution of
 visible normals~\cite{heitz} is the standard construction for microfacet
 materials, and it is arithmetically expensive: each sample requires a Sobol
 draw~\cite{joekuo}, Owen scrambling~\cite{burley}, trigonometric evaluation and
-several fixed-point normalisations.
+several fixed-point normalizations.
 
 Earlier work implemented this pipeline as an AXI4-Stream accelerator and
 verified it in simulation, closing timing at 100\,MHz with 196 of the
@@ -70,7 +70,7 @@ report describes the work between that point and a bitstream that runs on a
 Zybo Z7-20 at a genuine 200\,MHz.
 
 The emphasis throughout is on \emph{measurement}. Every number below is
-traceable to a tracked artefact in the repository---a row of
+traceable to a tracked artifact in the repository---a row of
 \texttt{sim/timing\_history.csv}, a routed report, a board result CSV, or a
 bitstream manifest. Where a claim made earlier in the project turned out to be
 wrong, it is corrected explicitly rather than quietly dropped; in at least two
@@ -132,7 +132,7 @@ which a pipeline stage could be inserted. Retiming cannot help, because there is
 nothing to retime through. The only remaining lever is to make the multiply
 smaller.
 
-\subsection{Quantise to one DSP}
+\subsection{Quantize to one DSP}
 
 Operands were therefore narrowed to at most $18\times25$ bits, so that each
 product occupies a single DSP48E1 and Vivado fills its internal \texttt{AREG},
@@ -151,7 +151,7 @@ does nothing else.
 
 \subsection{Rounding, and why maximum error is the wrong gate}
 
-Narrowing by bit-slicing truncates toward $-\infty$. The resulting quantisation
+Narrowing by bit-slicing truncates toward $-\infty$. The resulting quantization
 error is therefore \emph{systematically biased} rather than zero-mean, and this
 is exactly the error a Monte Carlo integrator will not remove: averaging
 suppresses noise, but a bias survives to the converged image as a shift in the
@@ -219,11 +219,12 @@ the timing of unrelated logic placed around it.
 %%=============================================================================
 
 The sampler originally emitted a 96-bit $\{h_z,h_y,h_x\}$ Q1.31 vector padded to
-128 bits. Octahedral encoding projects the direction onto an octahedron and
+128 bits. Octahedral encoding~\cite{meyer}, surveyed against the alternatives by
+Cigolle et al.~\cite{cigolle}, projects the direction onto an octahedron and
 stores two 16-bit fields, 32 bits in total. Its useful property here is exact
 scale invariance: $\mathrm{oct}(cv) = \mathrm{oct}(v)$ for $c>0$, because the
 $L^1$ projection divides the scale out. The consumer therefore does not need a
-unit-length input, which means the per-sample $L^2$ normalisation can be deleted
+unit-length input, which means the per-sample $L^2$ normalization can be deleted
 outright rather than merely moved.
 
 The encoder uses no DSPs and no block RAM, both deliberately: the division reuses
@@ -256,7 +257,7 @@ the per-sample path, which is smaller in DSPs without being easier to place.
 
 The change was kept, on the strength of the 4$\times$ reduction in output
 bandwidth and the DSP saving, but the timing rationale is recorded as
-falsified. A related process note: this encoder synthesised out of context at
+falsified. A related process note: this encoder synthesized out of context at
 $-0.282$ and was integrated on that basis; in context, post-route, it measured
 $-2.154$ and held the worst path in the design.
 
@@ -285,7 +286,7 @@ next burst's seed on each burst's final beat. In the scramble block the data ran
 the first four samples of every burst were junk and everything after was shifted.
 
 The module-level tests had been written to accept these offsets as
-``characterised'' constants rather than to fail on them. On the pre-refactor
+``characterized'' constants rather than to fail on them. On the pre-refactor
 design both blocks were aligned, so the offset was a regression that had been
 documented into legitimacy.
 
@@ -320,14 +321,14 @@ own making. Values are from the post-route timing summary of each build.}
 \subsection{Out of context is not a proxy for in context}
 
 Most of the closure campaign was measured with an out-of-context flow: the
-sampler synthesised alone, with a clock created on a port. This is fast and
+sampler synthesized alone, with a clock created on a port. This is fast and
 deterministic, and it was the wrong instrument for the question being asked.
 
 Measured on identical RTL, the out-of-context flow reported $-0.097$\,ns with 4
 failing endpoints. The same RTL inside a block design with the processing system
 and AXI DMA reported $-2.083$\,ns with 15{,}643 failing endpoints. In the
 out-of-context build the datapath owns the die; in context it is placed around
-fixed IP, and utilisation rises accordingly.
+fixed IP, and utilization rises accordingly.
 
 An entire sequence of small register-stage changes had been ranked against the
 out-of-context number. They were real improvements to logic depth, but the metric
@@ -369,13 +370,13 @@ later confirmed on silicon down to a single-sample burst.
 \label{sec:strategy}
 
 Vivado implementation strategies are named presets that set directives for the
-optimisation, placement and routing steps---different algorithms and effort
+optimization, placement and routing steps---different algorithms and effort
 levels applied to identical RTL and constraints. \texttt{Performance\_Explore}
 raises placement and routing effort; \texttt{ExploreWithRemap} adds a logic
 remapping pass that recombines LUTs to reduce logic levels;
 \texttt{Retiming} enables register retiming; \texttt{NetDelay\_high} inflates
 estimated net delays so the placer works harder on long nets;
-\texttt{ExtraTimingOpt} adds optimisation passes.
+\texttt{ExtraTimingOpt} adds optimization passes.
 
 The expectation was that one of these would be best for this design. It is not.
 Table~\ref{tab:strategy} and Fig.~\ref{fig:strategy} are the sweep on the final
@@ -419,7 +420,7 @@ fix costing \ns{0.221} of slack. Compared best-of-sweep against best-of-sweep it
 was an \emph{improvement} of \ns{0.086}.
 
 The practical consequence is that a single-strategy comparison on this design
-carries an artefact of roughly $\pm$\ns{0.14}, which is larger than the effect of
+carries an artifact of roughly $\pm$\ns{0.14}, which is larger than the effect of
 most of the individual RTL changes in the campaign. The standing rule adopted
 was to re-sweep after any RTL or block-design edit and to quote only
 best-of-sweep against best-of-sweep. We suspect this is under-appreciated in
@@ -431,7 +432,7 @@ sweep is rarely reported.
 Reporting these is not modesty; each cost a place-and-route run to learn, and
 each is the kind of lever that sounds obviously correct.
 
-\emph{Physical optimisation} (\texttt{phys\_opt\_design}) was measured and does
+\emph{Physical optimization} (\texttt{phys\_opt\_design}) was measured and does
 nothing on this design, including at $-0.105$\,ns where it should have been
 easiest. It was excluded from every comparison rather than assumed ineffective.
 
@@ -477,7 +478,7 @@ where it is not on the critical path.
 
 The general lesson is that an accelerator's measured throughput is a property of
 the whole system, and that the cheapest experiment---differencing a fixed cost
-out of a size sweep---localises the bottleneck before any redesign is
+out of a size sweep---localizes the bottleneck before any redesign is
 contemplated.
 
 %%=============================================================================
@@ -652,7 +653,7 @@ slices and block RAM rather than DSPs.
 
 Two cautions are recorded before that work starts. First, the LUT estimate is the
 weakest number in the scoping and this project has a recorded case of a LUT
-estimate being 5$\times$ pessimistic, so it should be replaced by a synthesised
+estimate being 5$\times$ pessimistic, so it should be replaced by a synthesized
 measurement before anything is bin-packed against it. Second, and more
 importantly, traversal is latency-bound and random-access, which is the opposite
 of the sampler's sequential streaming: a node fetch that misses cache costs on
@@ -682,7 +683,7 @@ Out-of-context timing closure did not predict in-context closure and was
 optimistic by two nanoseconds on identical RTL. The Vivado implementation
 strategy behaved as a property of the netlist rather than of the design, with a
 spread exceeding the effect of most individual RTL changes, so that any
-single-strategy comparison on this design is dominated by an artefact. A test
+single-strategy comparison on this design is dominated by an artifact. A test
 that derives its expectations from the design under test cannot falsify it, and
 one such test concealed a real stream-corruption bug behind a green suite. And a
 clock frequency confirmed by reading back the property that requests it is not
@@ -707,6 +708,16 @@ B. Burley, ``Practical hash-based Owen scrambling,''
 A. Keller, ``Quasi-Monte Carlo image synthesis in a nutshell,'' in
 \emph{Monte Carlo and Quasi-Monte Carlo Methods 2012}. Springer, 2013,
 pp. 203--238.
+
+\bibitem{meyer}
+Q. Meyer, J. S\"u\ss{}muth, G. Su\ss{}ner, M. Stamminger and G. Greiner,
+``On floating-point normal vectors,'' \emph{Computer Graphics Forum},
+vol. 29, no. 4, pp. 1405--1409, 2010.
+
+\bibitem{cigolle}
+Z. H. Cigolle, S. Donow, D. Evangelakos, M. Mara, M. McGuire and Q. Meyer,
+``A survey of efficient representations for independent unit vectors,''
+\emph{Journal of Computer Graphics Techniques}, vol. 3, no. 2, pp. 1--30, 2014.
 \end{thebibliography}
 
 \end{document}

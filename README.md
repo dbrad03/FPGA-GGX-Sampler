@@ -41,7 +41,7 @@ Closure was measured **in context** at every step — inside the block design wi
   <img alt="In-context worst negative slack by step: -2.083, -0.650, +0.035, +0.076, +0.107 ns" src="docs/report/figures/fig2_timing_closure.svg">
 </picture>
 
-The last step was not an RTL change at all. Throughput sat at 164.4 MSample/s against an expected 200, and the gap was blamed on the memory system until the datapath clock was swept: the measured rate tracks the clock at exactly 1.000 Sample per cycle across 100–200 MHz, which is not what a bandwidth-bound design does. The board's IO PLL boots at 1000 MHz where Vivado modelled 1200, so every fabric clock ran at 0.8333× and the "200 MHz" datapath had been 166.667 MHz for the entire campaign. Fixing the model was worth **+19.8%** end to end.
+The last step was not an RTL change at all. Throughput sat at 164.4 MSample/s against an expected 200, and the gap was blamed on the memory system until the datapath clock was swept: the measured rate tracks the clock at exactly 1.000 Sample per cycle across 100–200 MHz, which is not what a bandwidth-bound design does. The board's IO PLL boots at 1000 MHz where Vivado modeled 1200, so every fabric clock ran at 0.8333× and the "200 MHz" datapath had been 166.667 MHz for the entire campaign. Fixing the model was worth **+19.8%** end to end.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/report/figures/fig1_clock_discovery-dark.svg">
