@@ -3,6 +3,7 @@ import cocotb
 import os
 import sys
 import numpy as np
+from oct32_model import oct_decode
 from pathlib import Path
 from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles, RisingEdge, FallingEdge, ReadOnly
@@ -11,6 +12,7 @@ from cocotb.utils import get_sim_time as gst
 from cocotb_bus.bus import Bus
 from cocotb_bus.drivers import BusDriver
 from cocotb_bus.monitors import BusMonitor
+from sources import sources_for
 
 test_file = os.path.basename(__file__).replace(".py", "")
 proj_path = Path(__file__).resolve().parent.parent
@@ -32,12 +34,8 @@ class AXISMonitor(BusMonitor):
 
     async def _monitor_recv(self):
         rising_edge = RisingEdge(self.clock)
-        falling_edge = FallingEdge(self.clock)
-        read_only = ReadOnly()
         while True:
             await rising_edge
-            await falling_edge
-            await read_only
             if self.bus.axis_tvalid.value and self.bus.axis_tready.value:
                 self.transactions += 1
                 self._recv(
@@ -92,7 +90,6 @@ class AXISDriver(BusDriver):
                     if self.bus.axis_tready.value == 1:
                         break
                     await rising_edge
-                    await falling_edge
                 await rising_edge
                 self.bus.axis_tvalid.value = 0
                 self.bus.axis_tlast.value = 0
@@ -194,15 +191,10 @@ def normalize3(v):
 
 def inv_sqrt_ref(x):
     x_min = 2**-15
-    n = 1 << 14
     s = 0.25
     if x < x_min:
         x = x_min
-    idx = min(max(0, int(x * n)), n - 1)
-    m = max(x_min, ((idx + 0.5) / n))
-    y0 = s / np.sqrt(m)
-    y1 = y0 * (1.5 - x * y0 * y0 * 8.0)
-    return float(np.clip(y1, 0.0, s / np.sqrt(x_min)))
+    return s / np.sqrt(x)
 
 
 def norm3_ref_like_rtl(v):
@@ -314,7 +306,7 @@ async def test_reproject_normalize(dut):
     seen = {"n": 0, "out_last": 0}
     in_last_seen = {"n": 0}
     throughput_cycles = []
-    stats = {"max_err": 0.0, "max_norm_dev": 0.0}
+    stats = {"max_err": 0.0}
     TOL = 6.5e-2
     THROUGHPUT_SAMPLES = 96
 
@@ -348,16 +340,24 @@ async def test_reproject_normalize(dut):
             raise AssertionError("Output with empty expected queue")
 
         exp = expected.pop(0)
-        packed = int(transaction["data"]) & ((1 << 96) - 1)
+        # The output contract is Oct32 now (ADR-0001 / issue #16): the L2
+        # normalize this block used to end with is DELETED, and the two 16-bit
+        # fields are decoded back to a direction here. Octahedral projection is
+        # scale-invariant, so the decoded direction is what the block promises
+        # -- the vector's LENGTH is no longer part of the contract, which is
+        # why the old unit-norm check is gone rather than loosened.
+        raw = int(transaction["data"]) & 0xFFFF_FFFF
         got_last = int(transaction["last"])
-        got_h = unpack_vec96_q131_xyz(packed)
+        got_h = np.asarray(oct_decode(raw & 0xFFFF, (raw >> 16) & 0xFFFF, 16),
+                           dtype=np.float64)
 
-        err = np.max(np.abs(got_h - exp["h"]))
-        got_norm = float(np.linalg.norm(got_h))
-        exp_norm = float(np.linalg.norm(exp["h"]))
-        norm_dev = abs(got_norm - exp_norm)
+        exp_dir = exp["h"] / max(float(np.linalg.norm(exp["h"])), 1e-30)
+        err = np.max(np.abs(got_h - exp_dir))
+        # Vector LENGTH is no longer part of this block's contract -- Oct32
+        # encodes direction only -- so there is no norm deviation to report.
+        # The old max_norm_dev statistic is gone rather than pinned to zero: a
+        # statistic nothing feeds still prints, and reads like a measurement.
         stats["max_err"] = max(stats["max_err"], float(err))
-        stats["max_norm_dev"] = max(stats["max_norm_dev"], float(norm_dev))
         seen["n"] += 1
         seen["out_last"] += got_last
         if seen["n"] <= THROUGHPUT_SAMPLES:
@@ -453,7 +453,7 @@ async def test_reproject_normalize(dut):
     assert not bubble_idx, f"throughput bubbles before backpressure at output indices {bubble_idx[:8]}"
     dut._log.info(
         f"reproject_normalize stats: max|component_err|={stats['max_err']:.6f}, "
-        f"max|norm_dev|={stats['max_norm_dev']:.6f}, tol={TOL:.6f}"
+        f"tol={TOL:.6f} (Oct32: direction only, no norm statistic)"
     )
 
 
@@ -465,12 +465,7 @@ def reproject_normalize_runner():
     rom_path = proj_path / "sim_build" / "inv_sqrt_rom.mem"
     ensure_inv_sqrt_rom(rom_path, addr_bits=14)
 
-    sources = [
-        proj_path / "hdl" / "axis_ggx_reproject_normalize.sv",
-        proj_path / "hdl" / "axis_fixed_sqrt.sv",
-        proj_path / "hdl" / "axis_fixed_norm3.sv",
-        proj_path / "hdl" / "axis_fixed_inv_sqrt.sv",
-    ]
+    sources = sources_for("axis_ggx_reproject_normalize")
 
     runner = get_runner(sim)
     runner.build(

@@ -1,0 +1,31 @@
+commit,dirty,date,wns,tns,failing_endpoints,dsp,lut,bram,carry4,note
+468cfcb,False,2026-08-01T05:17:44Z,-1.33,-406.686,1852,79,8862,4.5,1302,
+d415639,False,2026-08-01T05:40:05Z,-1.33,-406.686,1852,79,8862,4.5,1302,T16 path-shape survey (#22)
+bb5cfbd,True,2026-08-01T05:47:43Z,-1.33,-406.686,1852,79,8862,4.5,1302,T16 path-shape survey (#22)
+394ea9f,False,2026-08-01T14:28:39Z,-1.33,-406.686,1852,79,8862,4.5,1302,checkpoint for the T16 ready-chain census (#22)
+d1a3467,False,2026-08-01T15:02:24Z,-1.451,-268.146,1232,79,9001,4.5,1302,ready-chain cuts (#31)
+19dfebb,False,2026-08-01T15:11:46Z,-1.356,-272.843,1488,79,9034,4.5,1302,"fourth cut, ahead of trig (#31)"
+f2a64eb,False,2026-08-01T18:52:27Z,-2.517,-1295.518,2869,79,9062,5.5,1310,"rigid oct32 dividers, enable deleted (#33)"
+b1b0f6a,False,2026-08-01T18:59:43Z,-1.434,-292.764,1116,79,9207,4.5,1310,"rigid oct32 dividers, ring in fabric (#33)"
+28489e4,False,2026-08-01T19:13:28Z,-1.045,-184.179,875,79,9207,4.5,1310,sideband inside the rigid divider (#33)
+504f007,False,2026-08-01T19:48:23Z,-0.764,-157.352,580,79,9211,4.5,1324,keep a0 rounding regs out of the DSP's ADREG (#24)
+e27421f,False,2026-08-01T20:26:56Z,-0.301,-5.789,94,79,9126,4.5,1324,norm3 shift/saturate split (#25)
+fa7ce38,False,2026-08-01T22:12:27Z,-0.474,-25.979,178,79,9439,4.5,1338,"DSP operand/product registers, u_basis per-burst half (#34)"
+9fceeb1,False,2026-08-02T01:55:14Z,-0.435,-7.556,64,79,9371,4.5,1324,"#34 trimmed: 0P/3P/00p/s3p only, 4A2+4E dropped"
+c51569c,False,2026-08-02T02:31:13Z,-0.173,-4.298,65,79,9422,4.0,1324,give both RAM reads their own cycle: s1_u2_uq032 keep + reproject A0I (#35)
+76847ce,False,2026-08-02T02:48:29Z,-0.235,-3.348,37,71,9101,4.0,1304,"axis_fifo_2deep storage in registers, not distributed RAM (#35 follow-up). UNVERIFIED: DSP 79->71, scram1 lost 8 DSPs and half its cells. Do not quote WNS/TNS from this row until the netlist is checked -- see docs/handoff.md"
+1dc6bd0,False,2026-08-02T03:21:14Z,-0.173,-4.298,65,79,9422,4.0,1324,VARIANCE RUN: HDL byte-identical to c51569c (76847ce reverted). Sizes placer noise on an unchanged netlist. DSP 71->79 is the revert restoring scram1.
+7a657e4,True,2026-08-02T03:53:25Z,-0.159,-2.487,36,79,9423,4.0,1324,#32: oct32 fold/field-map register split
+bc779a6,True,2026-08-02T04:01:33Z,-0.159,-2.487,36,79,9423,4.0,1324,#32: oct32 fold gets its own cycle; sign+bias collapse to one add/sub
+b994b8b,False,2026-08-02T04:06:54Z,-0.159,-2.487,36,79,9423,4.0,1324,#32 clean-tree row: oct32 fold gets its own cycle. Third run of this HDL; all three identical.
+7c63be7,False,2026-08-02T04:58:01Z,-0.341,-1.53,12,79,9452,4.0,1324,"#40: operand registers for the four DSP ports with no register in front of the array (A0P, B1P, C0P)"
+2cc0895,True,2026-08-02T07:09:24Z,-1.663,-88.357,350,79,9467,4.0,1324,#36 option B: t1a_x negate moved into the DSP post-adder; T1B is a rounding add only on both lanes
+2cc0895,True,2026-08-02T07:20:56Z,-0.158,-0.79,17,79,9471,4.0,1324,#36 option A: stage 4AN gives the T1B negate its own cycle; the rounding add runs from a register on both lanes
+735fe89,False,2026-08-02T07:28:23Z,-0.158,-0.79,17,79,9471,4.0,1324,#36 clean-tree row: stage 4AN gives T1B's negate its own cycle
+1b29990,False,2026-08-02T07:39:59Z,-0.125,-1.151,29,79,9458,4.0,1324,"#36 review fixes: rename only, expected identical to 735fe89"
+09026c1,True,2026-08-02T08:11:20Z,-0.226,-1.024,11,79,9491,4.0,1324,"ready-chain cut: axis_fifo_2deep on the sqrt output, so the 8-hop b-side chain stops at a flop instead of crossing the sqrt onto the fanout-879 sqrt_in_ready"
+6f1e93f,True,2026-08-02T08:22:22Z,-0.215,-0.446,5,79,9743,4.0,1345,family A: stage B0R holds the round-half-up narrowing in fabric; B0P becomes plain fanout copies for the DSP to absorb
+4255c2f,True,2026-08-02T08:37:09Z,-0.105,-0.441,8,79,9759,4.0,1359,4E: fanout-1 operand pair per t2a multiply; t1c_*_r25 held in fabric so rnd_s25 is off the reg -> DSP path
+5a2619e,True,2026-08-02T08:49:00Z,-0.243,-1.771,25,79,9762,4.0,1366,SQP: fanout-1 operand pair for the vhz squaring DSP; its B port had no register in front of the array
+4933c24,True,2026-08-02T09:11:37Z,-2.526,-1553.27,3732,55,11285,4.0,1731,EXPERIMENT: use_dsp=no on axis_nested_uniform_scramble -- 24 constant multiplies out of DSPs into shift-add fabric; hash_combine_2d left as control
+c643ff5,True,2026-08-02T09:42:21Z,-0.097,-0.199,4,79,9725,4.0,1346,"A1+A2: satq131 by overflow decode (no carry chains), and stage SQP reinstated on top of it"

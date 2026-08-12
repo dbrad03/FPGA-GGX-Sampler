@@ -1,0 +1,56 @@
+# Oct32 word oracle for the odd-Sample-count / partial-tkeep check (#46).
+# Regenerate:  python sim/capture_tkeep_baseline.py
+#
+# Commands: ggx_command.tkeep_commands_small() -- EVEN burst_len gives an ODD
+# Sample count gives a final packed beat carrying one Sample with tkeep=0x0F.
+# The odd burst_len entries end on a full beat and are the positive control.
+#
+# The golden baseline (ggx_control_oct32.txt) cannot cover this: its Commands
+# are burst_len 127/191/159, all odd, so all have EVEN Sample counts and none
+# reaches the partial beat.
+#
+# Format matches ggx_control_oct32.txt exactly: <burst> <sample_idx> <hex> <tlast>
+0 0 c0db5b0a 1
+1 0 9f807cf3 0
+1 1 a64eb6fc 1
+2 0 a34f6cbf 0
+2 1 5b446505 0
+2 2 a701c83f 1
+3 0 b3c2b2ba 0
+3 1 80b9a8fd 0
+3 2 b48f6ced 0
+3 3 6d902f95 1
+4 0 b3de5fbe 0
+4 1 88092cca 0
+4 2 c195a2ee 0
+4 3 92fb8854 0
+4 4 ad6c6b83 1
+5 0 9806bbeb 0
+5 1 95d1afd5 0
+5 2 ada077fe 0
+5 3 5e2050b9 0
+5 4 93fad179 0
+5 5 9ae19d9e 1
+6 0 7d9db488 0
+6 1 bf475401 0
+6 2 83e9355c 0
+6 3 ac1b8e88 0
+6 4 89c8a494 0
+6 5 bb6959f8 0
+6 6 740e1fa6 0
+6 7 b21399be 0
+6 8 82424f33 0
+6 9 db0e97e0 0
+6 10 8748ba1b 1
+7 0 c7956218 0
+7 1 8cdf4f85 0
+7 2 b4b28a5b 0
+7 3 5568a875 0
+7 4 cc515e51 0
+7 5 95796208 0
+7 6 c4229520 0
+7 7 6943a1b1 0
+7 8 d79583bb 0
+7 9 668991f2 0
+7 10 ab657922 0
+7 11 5d6e4f9c 1

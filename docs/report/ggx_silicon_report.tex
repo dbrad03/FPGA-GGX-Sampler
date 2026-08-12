@@ -1,0 +1,676 @@
+%%=============================================================================
+%% From 100 MHz in Simulation to 200 MHz on Silicon
+%% Follow-on report to FPGA_GGX_VNDF_Report.pdf (March 2026).
+%%
+%% Build:  pdflatex ggx_silicon_report.tex   (twice, for cross-references)
+%% IEEEtran.cls is vendored beside this file so the build needs no system
+%% package beyond a basic TeX Live.
+%%=============================================================================
+\documentclass[conference]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\ns}[1]{\mbox{#1\,ns}}
+
+\begin{document}
+
+\title{From 100\,MHz in Simulation to 200\,MHz on Silicon:\\
+Timing Closure, Verification and Measurement of a\\
+GGX VNDF Sampler on a Zynq-7020}
+
+\author{\IEEEauthorblockN{Dylan Bradford}
+\IEEEauthorblockA{\url{https://github.com/dbrad03/FPGA-GGX-Sampler}}}
+
+\maketitle
+
+\begin{abstract}
+A previous report described a GGX visible-normal-distribution-function (VNDF)
+importance sampler for physically based rendering, implemented on a Zynq-7020
+and verified in simulation at 100\,MHz. This report covers what happened when
+that design was taken to silicon. The multiplier count was reduced from 196 to
+79 DSP48E1 slices by narrowing operands so that each product fits a single
+multiplier rather than a four-DSP cascade; per-burst arithmetic was folded into
+a sequential engine; and the output was re-encoded octahedrally, shrinking the
+sample from 128 bits to 32. The design now closes at $+0.107$\,ns of worst
+negative slack \emph{in context}---inside a block design with the processing
+system and DMA, not out of context---and sustains 197.0\,MSample/s measured end
+to end, validated by a 24-hour soak of 551{,}724{,}960 samples with zero
+mismatches against a golden model. Three results are reported that we believe
+generalise beyond this design: out-of-context timing closure is not predictive
+of in-context closure; the winning Vivado implementation strategy is a property
+of the netlist rather than of the design, and its spread exceeded the effect of
+most individual RTL changes; and a fabric clock believed to be 200\,MHz ran at
+166.667\,MHz for the entire measurement campaign because the tool modelled a
+different PLL than the board boots with. Negative and superseded results are
+reported alongside the positive ones, since several were more instructive.
+\end{abstract}
+
+%%=============================================================================
+\section{Introduction}
+%%=============================================================================
+
+Physically based renderers spend most of their time in Monte Carlo integration
+of the light transport equation, and the quality of the estimator depends on how
+well the sample sequence is chosen. Importance sampling the GGX distribution of
+visible normals~\cite{heitz} is the standard construction for microfacet
+materials, and it is arithmetically expensive: each sample requires a Sobol
+draw~\cite{joekuo}, Owen scrambling~\cite{burley}, trigonometric evaluation and
+several fixed-point normalisations.
+
+Earlier work implemented this pipeline as an AXI4-Stream accelerator and
+verified it in simulation, closing timing at 100\,MHz with 196 of the
+Zynq-7020's 220 DSP48E1 slices. That design was never run on hardware. This
+report describes the work between that point and a bitstream that runs on a
+Zybo Z7-20 at a genuine 200\,MHz.
+
+The emphasis throughout is on \emph{measurement}. Every number below is
+traceable to a tracked artefact in the repository---a row of
+\texttt{sim/timing\_history.csv}, a routed report, a board result CSV, or a
+bitstream manifest. Where a claim made earlier in the project turned out to be
+wrong, it is corrected explicitly rather than quietly dropped; in at least two
+cases the correction was worth more than the original result.
+
+%%=============================================================================
+\section{Baseline and Objective}
+%%=============================================================================
+
+Table~\ref{tab:baseline} states the starting point and the result. The two
+columns are not measured the same way, and the difference matters: the earlier
+figure is an out-of-context implementation of the sampler alone, whereas the
+final figure is the complete system---sampler, AXI DMA, and the processing
+system's interconnect---placed and routed together. Section~\ref{sec:ooc}
+explains why that distinction dominated the project.
+
+\begin{table}[t]
+\caption{Baseline and final result}
+\label{tab:baseline}
+\centering
+\begin{tabular}{lrr}
+\toprule
+ & \textbf{Baseline} & \textbf{This work} \\
+ & (simulation) & (silicon) \\
+\midrule
+Datapath clock          & 100\,MHz  & \textbf{200\,MHz} \\
+Worst negative slack    & $+0.060$  & $\mathbf{+0.107}$ \\
+Failing endpoints       & 0         & 0 of 77{,}980 \\
+DSP48E1                 & 196       & \textbf{79} \\
+Slice LUT               & 23{,}373  & 12{,}265 \\
+Slice Register          & 24{,}052  & 24{,}531 \\
+Block RAM tile          & 40.5      & 10 \\
+Bytes per sample        & 16        & \textbf{4} \\
+Measured throughput     & ---       & \textbf{197.0\,MSample/s} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The objective was a single \emph{Lane}---one complete instance of the pipeline
+producing one sample per clock---closing at 200\,MHz in context and running on
+hardware. Multi-Lane replication was explicitly deferred; Section~\ref{sec:scale}
+reports why it stayed deferred.
+
+%%=============================================================================
+\section{Reducing the Multiplier Count}
+%%=============================================================================
+
+At 196 of 220 DSP48E1 slices the baseline had no room for anything else on the
+die, and its multipliers were also the binding timing constraint.
+
+\subsection{A 32$\times$32 multiply cannot be pipelined at 5\,ns}
+
+A full 32-bit signed multiply does not fit one DSP48E1, whose multiplier array
+is $18\times25$. Vivado implements it as a cascade of four DSPs connected by the
+dedicated \texttt{PCOUT} path. The A-to-\texttt{PCOUT} delay of that cascade
+measures \ns{4.21} against a \ns{5.0} period, and---critically---it presents
+\emph{zero logic levels}. There is no combinational node between registers at
+which a pipeline stage could be inserted. Retiming cannot help, because there is
+nothing to retime through. The only remaining lever is to make the multiply
+smaller.
+
+\subsection{Quantise to one DSP}
+
+Operands were therefore narrowed to at most $18\times25$ bits, so that each
+product occupies a single DSP48E1 and Vivado fills its internal \texttt{AREG},
+\texttt{MREG} and \texttt{PREG} pipeline registers automatically. Q1.31 operands
+become Q1.17 (18\,b) and Q1.24 (25\,b), yielding a Q2.41 product. Helper stages
+named \texttt{mul\_pre\_*} perform the rounding and narrowing into a register one
+stage upstream, so that the multiply itself sees a clean register-to-DSP path
+with no rounding carry chain sharing its cycle.
+
+This took the design from 196 to 79 DSPs. A related measurement explains why the
+register placement mattered so much: a DSP48E1 input pin charges a setup time
+between \ns{1.756} and \ns{3.711}, against \ns{0.109} for an ordinary FDRE flip
+flop. Well over half of a 5\,ns budget can be consumed before any logic runs, so
+a DSP operand path must arrive from a register that is physically adjacent and
+does nothing else.
+
+\subsection{Rounding, and why maximum error is the wrong gate}
+
+Narrowing by bit-slicing truncates toward $-\infty$. The resulting quantisation
+error is therefore \emph{systematically biased} rather than zero-mean, and this
+is exactly the error a Monte Carlo integrator will not remove: averaging
+suppresses noise, but a bias survives to the converged image as a shift in the
+estimate.
+
+Narrowing therefore uses round-half-up, implemented as an increment of the
+narrowed value conditioned on the most significant dropped bit plus a
+top-of-range guard---not a full-width pre-addition, which would put a carry
+chain back into the multiply's cycle.
+
+The corresponding change to the test suite was to make the \emph{mean signed
+error} the accuracy gate, with a tolerance of $8\times10^{-6}$. A maximum
+absolute error bound is structurally blind to bias: a uniformly shifted output
+can pass it comfortably. This gate is the sharpest correctness instrument in the
+project, and the accompanying loose tolerance on maximum error is retained only
+as a sanity check and is never quoted as numerical margin.
+
+\subsection{What must not be narrowed}
+
+The constant multiplies inside the Sobol hash and the Owen scramble were
+deliberately left at full width. These are hash arithmetic, where every input
+bit must influence every output bit; narrowing them does not add a small
+numerical error, it damages the avalanche property and thereby biases where
+samples are \emph{placed}. Since sample placement is the entire purpose of a
+low-discrepancy sequence, this would corrupt the result while leaving every
+numerical accuracy gate green.
+
+They are implemented instead as a bit-exact 16-bit split,
+\begin{equation}
+x\cdot C = x_{lo}C_{lo} + \bigl((x_{lo}C_{hi} + x_{hi}C_{lo}) \ll 16\bigr) \bmod 2^{32},
+\end{equation}
+which is three $16\times16$ partial products, one DSP each and no cascade, and
+which fits the existing register slots without adding latency.
+
+%%=============================================================================
+\section{Folding Per-Burst Arithmetic}
+%%=============================================================================
+
+The design distinguishes \emph{per-burst} work, computed once per command and
+reused by every sample, from \emph{per-sample} work that must sustain one result
+per clock. Latency in the former is nearly free; latency in the latter is not.
+
+The event-basis block, which derives the orthonormal frame from the view
+direction, is per-burst---and it contained two fully unrolled inverse
+square-root pipelines, each a square-root recurrence followed by a 116-stage
+split divider with two 100-bit sideband delay lines. It accounted for
+approximately half of the design's cells, smeared across all six clock regions
+of the device, purely to produce a result that changes once per burst.
+
+Replacing it with a sequential engine that runs the same recurrences one
+iteration per cycle over a single small datapath reduced its flip-flop count by
+roughly 75$\times$ and its footprint from six clock regions to two. Because the
+per-iteration arithmetic was copied bit for bit from the pipelined units, the
+result is \emph{bit-identical}, which was verified against a stored baseline
+rather than argued. The engine takes about 85 cycles, which is invisible against
+a burst of thousands of samples.
+
+This is the clearest structural lesson of the project: over-provisioning is not
+merely wasteful but actively harmful, because the congestion it creates degrades
+the timing of unrelated logic placed around it.
+
+%%=============================================================================
+\section{Octahedral Encoding, and an Honest Negative}
+\label{sec:oct}
+%%=============================================================================
+
+The sampler originally emitted a 96-bit $\{h_z,h_y,h_x\}$ Q1.31 vector padded to
+128 bits. Octahedral encoding projects the direction onto an octahedron and
+stores two 16-bit fields, 32 bits in total. Its useful property here is exact
+scale invariance: $\mathrm{oct}(cv) = \mathrm{oct}(v)$ for $c>0$, because the
+$L^1$ projection divides the scale out. The consumer therefore does not need a
+unit-length input, which means the per-sample $L^2$ normalisation can be deleted
+outright rather than merely moved.
+
+The encoder uses no DSPs and no block RAM, both deliberately: the division reuses
+the existing non-restoring digit recurrence rather than a reciprocal-multiply
+that would put DSPs back into a path being emptied, and the field mapping is an
+add and a shift rather than a table.
+
+\subsection{The timing argument for it was wrong}
+
+The change was justified in part on the expectation that deleting the largest
+per-sample block, which also held worst negative slack, would help closure. It
+did not. Measured against the immediately preceding design point:
+
+\begin{center}
+\begin{tabular}{lrrr}
+\toprule
+ & before & after & \\
+\midrule
+WNS               & $-1.178$ & $-1.330$ & 0.15 worse \\
+TNS               & $-543$   & $-407$   & 25\% better \\
+Failing endpoints & 2081     & 1852     & 11\% better \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The bulk of the violation fell, but the worst path did not improve---it simply
+reverted to the same reprojection multiply that had held it before. The encoder
+had replaced one large block with another containing two 78-stage dividers on
+the per-sample path, which is smaller in DSPs without being easier to place.
+
+The change was kept, on the strength of the 4$\times$ reduction in output
+bandwidth and the DSP saving, but the timing rationale is recorded as
+falsified. A related process note: this encoder synthesised out of context at
+$-0.282$ and was integrated on that basis; in context, post-route, it measured
+$-2.154$ and held the worst path in the design.
+
+%%=============================================================================
+\section{Verification: the Test That Could Not Fail}
+%%=============================================================================
+
+Partway through the refactor the full test suite was green, the top-level
+integration test reported output byte-identical to its pre-refactor baseline,
+and the sampler was nonetheless producing a corrupted sample stream.
+
+The cause was a structural defect in the test rather than a subtle numerical
+one. The integration test built its expected values from a monitor tapping the
+reprojection input \emph{inside} the device under test. It therefore checked the
+downstream arithmetic against whatever arrived, and could never check that what
+arrived was correct. A true end-to-end reference existed in the same file but
+was never called---and was itself wrong, scrambling the Sobol index in a way the
+RTL does not.
+
+The underlying bug was pipeline skew: successive rewrites had left sideband taps
+at different depths from the data paths they accompanied. In the hash block the
+data path ran 17 registers against an 18-stage valid pipeline, which was masked
+mid-burst because the affected field is a per-burst constant, but leaked the
+next burst's seed on each burst's final beat. In the scramble block the data ran
+19 registers against a 15-stage sideband, which carries genuine per-sample data:
+the first four samples of every burst were junk and everything after was shifted.
+
+The module-level tests had been written to accept these offsets as
+``characterised'' constants rather than to fail on them. On the pre-refactor
+design both blocks were aligned, so the offset was a regression that had been
+documented into legitimacy.
+
+The remedy was a \emph{stream-integrity gate}: an assertion that the sample
+sequence is correct in value, order and burst boundary, computed entirely
+offline from the command list with no signal from the design contributing. It is
+demonstrated to fail when a sideband depth is perturbed by one, while the
+accuracy gate still passes---which is the property that makes it evidence. A
+matching elaboration-time check now fails the \emph{build} on the same
+perturbation.
+
+The general point is that a test which derives its expectations from the design
+cannot falsify the design, and that a passing suite is evidence only about the
+things the suite can see.
+
+%%=============================================================================
+\section{Timing Closure}
+\label{sec:ooc}
+%%=============================================================================
+
+\subsection{Out of context is not a proxy for in context}
+
+Most of the closure campaign was measured with an out-of-context flow: the
+sampler synthesised alone, with a clock created on a port. This is fast and
+deterministic, and it was the wrong instrument for the question being asked.
+
+Measured on identical RTL, the out-of-context flow reported $-0.097$\,ns with 4
+failing endpoints. The same RTL inside a block design with the processing system
+and AXI DMA reported $-2.083$\,ns with 15{,}643 failing endpoints. In the
+out-of-context build the datapath owns the die; in context it is placed around
+fixed IP, and utilisation rises accordingly.
+
+An entire sequence of small register-stage changes had been ranked against the
+out-of-context number. They were real improvements to logic depth, but the metric
+they were judged by does not predict closure, and the later ones were inside its
+noise. Out-of-context timing remains useful for \emph{relative} comparisons of
+datapath logic depth; it was never again used as a close condition.
+
+\subsection{Most of the in-context failure was our own bug}
+
+The $-2.083$\,ns figure invited the conclusion that the datapath does not survive
+contact with a real system. That was mostly wrong. The DMA wrapper still declared
+a 128-bit output stream, left over from the pre-octahedral 96-bit sample, so
+after the encoding change 96 of every 128 bits written to memory were hardwired
+zero. The dead width forced the block design's crossbar to 128 bits, which forced
+a $128\rightarrow64$ width converter down to the 64-bit high-performance port,
+and that converter held the worst path in the design.
+
+Narrowing the stream, giving the write channel its own high-performance port, and
+removing the resulting crossbar moved the design from $-2.083$ to $-0.650$\,ns,
+with failing endpoints falling from 15{,}643 to 241 and no datapath RTL changed
+at all. The interconnect collapsed from 5{,}024 cells to 190.
+
+\subsection{Two clock domains, and packing the output}
+
+Closure was reached by running the AXI infrastructure and the datapath in
+separate clock domains---125\,MHz and 200\,MHz respectively---with asynchronous
+FIFOs between them. The clock-domain crossing was verified exhaustively on the
+routed checkpoint by enumerating every path between the two clocks: twenty
+endpoints in total, all of them gray-code pointer bits of the two FIFOs, with no
+datapath path crossing the boundary and slack from $+3.365$ to $+6.234$\,ns.
+
+Two samples are then packed into each 64-bit beat. A burst with an odd sample
+count ends on a partial beat with a byte-enable strobe of \texttt{0x0F} rather
+than being padded with a discardable sample, so the host reads back exactly
+$4(N)$ bytes. That decision was made by reading the DataMover's VHDL and was
+later confirmed on silicon down to a single-sample burst.
+
+\subsection{The implementation strategy is a property of the netlist}
+\label{sec:strategy}
+
+Vivado implementation strategies are named presets that set directives for the
+optimisation, placement and routing steps---different algorithms and effort
+levels applied to identical RTL and constraints. \texttt{Performance\_Explore}
+raises placement and routing effort; \texttt{ExploreWithRemap} adds a logic
+remapping pass that recombines LUTs to reduce logic levels;
+\texttt{Retiming} enables register retiming; \texttt{NetDelay\_high} inflates
+estimated net delays so the placer works harder on long nets;
+\texttt{ExtraTimingOpt} adds optimisation passes.
+
+The expectation was that one of these would be best for this design. It is not.
+Table~\ref{tab:strategy} is the sweep on the final netlist.
+
+\begin{table}[t]
+\caption{Strategy sweep, final netlist, identical RTL}
+\label{tab:strategy}
+\centering
+\begin{tabular}{lr}
+\toprule
+Strategy & WNS (ns) \\
+\midrule
+\texttt{Performance\_Explore}          & $\mathbf{+0.107}$ \\
+\texttt{Performance\_Retiming}         & $+0.057$ \\
+\texttt{Performance\_NetDelay\_high}   & $-0.096$ \\
+\texttt{Performance\_ExtraTimingOpt}   & $-0.164$ \\
+\texttt{Performance\_ExploreWithRemap} & $-0.200$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The spread is \ns{0.307}. The winner changed on five separate occasions in this
+project as the netlist changed; \texttt{Performance\_Explore} wins on one
+configuration and collapses to $-0.735$ on another, while
+\texttt{ExploreWithRemap} does the reverse. On the netlist in
+Table~\ref{tab:strategy}, \texttt{ExploreWithRemap}---the previous
+winner---gives $-0.200$, which if reported alone would have read as the clock
+fix costing \ns{0.221} of slack. Compared best-of-sweep against best-of-sweep it
+was an \emph{improvement} of \ns{0.086}.
+
+The practical consequence is that a single-strategy comparison on this design
+carries an artefact of roughly $\pm$\ns{0.14}, which is larger than the effect of
+most of the individual RTL changes in the campaign. The standing rule adopted
+was to re-sweep after any RTL or block-design edit and to quote only
+best-of-sweep against best-of-sweep. We suspect this is under-appreciated in
+published FPGA results generally, since a single strategy is the default and the
+sweep is rarely reported.
+
+\subsection{Things that did not work}
+
+Reporting these is not modesty; each cost a place-and-route run to learn, and
+each is the kind of lever that sounds obviously correct.
+
+\emph{Physical optimisation} (\texttt{phys\_opt\_design}) was measured and does
+nothing on this design, including at $-0.105$\,ns where it should have been
+easiest. It was excluded from every comparison rather than assumed ineffective.
+
+\emph{Floorplanning} the sampler into a single clock region improved that
+block's slack from $-0.596$ to $-0.478$ and reduced total negative slack by
+half, while the \emph{design's} worst slack got worse, $-0.650$ to $-0.671$,
+because the worst path was in the DMA and the constraint pushed placement
+around. The lever worked; it worked on the wrong block.
+
+\emph{Width de-inflation}---removing provably-zero low bits from product
+registers---was bit-identical and \emph{regressed} timing from $-1.454$ to
+$-1.903$. On a congestion-bound design those dead register bits were
+load-bearing for placement spreading; removing them densified the placement and
+routed worse. It is an area lever, not a timing lever, and was reverted.
+
+A further methodological note: place and route was measured to be exactly
+deterministic here---repeated runs produced byte-identical reports across all 65
+paths examined---so slack deltas are exact and no error bar can conceal a
+regression. This is what makes single-run comparisons meaningful at all, and it
+is also why the strategy spread in Section~\ref{sec:strategy} cannot be
+dismissed as run-to-run noise.
+
+%%=============================================================================
+\section{The Host Was the Bottleneck}
+%%=============================================================================
+
+With the design closing and running, throughput measured 86.3\,MSample/s against
+a Lane verified at one sample per clock. The deficit was entirely host software.
+
+Each transfer cost approximately 450\,\textmu s, of which 395--414\,\textmu s
+was inside two PYNQ \texttt{transfer()} calls before any waiting occurred. The
+cost was invariant to transfer size---flat from 1 to 4095 samples---and to
+buffer size, identifying it as a per-call overhead rather than anything
+proportional to the data. Two plausible confounds were tested and dismissed:
+polling granularity made no difference, and PYNQ's own \texttt{wait()} was
+290\,\textmu s \emph{worse} than reading the status register directly.
+
+Rewriting the transfer loop in C against the same memory-mapped registers
+reduced the fixed cost to 5.18\,\textmu s, an 87$\times$ reduction, raising duty
+cycle from 43\% to 98.5\%. No kernel module, no different Linux image, and no
+change to the FPGA were involved; the correctness harness remained in Python,
+where it is not on the critical path.
+
+The general lesson is that an accelerator's measured throughput is a property of
+the whole system, and that the cheapest experiment---differencing a fixed cost
+out of a size sweep---localises the bottleneck before any redesign is
+contemplated.
+
+%%=============================================================================
+\section{The Clock That Was Never 200\,MHz}
+\label{sec:clock}
+%%=============================================================================
+
+With the host fixed, throughput measured 164.4\,MSample/s where 200 was
+expected. The gap was attributed to memory-system inefficiency, and a sequence
+of experiments was run against that hypothesis: AXI burst length from 16 to 256
+beats, interconnect register slices, and cache-maintenance effects. All three
+measured null. The burst-length change moved throughput by 0.5\%; the
+interconnect change moved it by 0.00\% while costing 70 LUTs.
+
+The hypothesis was wrong because the denominator was wrong. The processing
+system's PLLs are programmed at boot by the first-stage bootloader in the SD
+card image; a bitstream cannot change them, and loading an overlay writes only
+the fabric clock \emph{divisors}. The PLL therefore belongs to the operating
+system image and the divisors belong to the design, and the two disagreed:
+
+\begin{center}
+\begin{tabular}{lr}
+\toprule
+Vivado's PS7 preset, $33.\overline{3}\times36$ & 1200\,MHz \\
+The PYNQ image, $33.\overline{3}\times30$      & \textbf{1000\,MHz} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Identical divisors against a PLL 1.2$\times$ slower puts every fabric clock at
+$0.8\overline{3}$ of its intended frequency. The infrastructure clock was
+125\,MHz where the tool reported 150, and the datapath clock was
+\textbf{166.667\,MHz where the tool reported 200}. At one sample per clock,
+166.667\,MHz produces 166.5\,MSample/s---and the measured figure was
+166.5\,MSample/s, or 99.94\% of it. The 45\% ``memory inefficiency'' was the
+ratio between a real clock and an assumed one, and had never existed.
+
+Two controls establish this causally rather than by elimination. Sweeping the
+datapath divisor from 100 to 200\,MHz gives a rate that tracks it at 1.000
+samples per clock throughout. And the high-performance port's write-data FIFO
+never exceeded 14 entries at any of those rates, so the memory system was never
+once applying backpressure.
+
+The instructive part is how the error survived so long. The frequency had been
+``confirmed'' by reading \texttt{PCW\_FPGA0\_PERIPHERAL\_FREQMHZ} back from the
+block design---that is, by reading back the property that requests the
+frequency, from the same object that had just been told what to request. A
+readback that cannot disagree with the value it was set to is not a
+measurement. The achieved frequency is the PLL divided by the divisor product,
+and that quantity was never computed until the discrepancy was suspected on
+other grounds.
+
+Pinning Vivado's PLL model to the board's actual 1000\,MHz and expressing both
+clocks as explicit divisors---$4\times2$ for 125.000\,MHz, $5\times1$ for
+200.000\,MHz---made the generated constraints describe the hardware. End-to-end
+throughput rose 19.8\% to 197.0\,MSample/s with no RTL change whatsoever, and
+best-of-sweep slack improved from $+0.021$ to $+0.107$\,ns. The design had been
+closed at 200\,MHz all along; it had simply never been clocked there.
+
+The bitstream manifest now records \emph{achieved} clock frequencies computed
+from the divisors, and the host driver warns if the divisors it reads from the
+hardware disagree with the manifest. As a related caution, PYNQ's own
+\texttt{Clocks} abstraction cannot be used on this board at all: it models the
+reference crystal at 50\,MHz rather than 33.333, so it is wrong by exactly
+1.5$\times$ in both directions---asked for 200\,MHz it reports 214.29 and
+programs 142.86.
+
+%%=============================================================================
+\section{Silicon Validation}
+%%=============================================================================
+
+Static timing analysis is a model, signed off at a worst-case process, voltage
+and temperature corner, and it analyses only the paths it is given. At
+$+0.107$\,ns on a 5\,ns period the design carries 2.1\% margin against that
+model. The empirical counterpart is a soak.
+
+Every burst of 480 samples was compared against a golden baseline generated from
+a double-precision reference model, continuously, for 24 hours, with die
+temperature and the fabric clock divisors re-read and recorded on every
+iteration. Results are given in Table~\ref{tab:soak}.
+
+\begin{table}[t]
+\caption{24-hour soak, shipping bitstream}
+\label{tab:soak}
+\centering
+\begin{tabular}{lr}
+\toprule
+Duration                    & 86{,}400.0\,s (24.00\,h) \\
+Bursts                      & 1{,}149{,}427 \\
+Samples verified            & \textbf{551{,}724{,}960} \\
+Mismatching bursts          & \textbf{0} \\
+Differing samples           & \textbf{0} \\
+Errors                      & 0 \\
+Die temperature             & 46.51--49.46\,\textdegree C \\
+Datapath / infra clock      & 200.0 / 125.0\,MHz, all rows \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The clock columns are per-row rather than recorded once, which is a direct
+consequence of Section~\ref{sec:clock}: an assumed clock had already invalidated
+one campaign of measurements, so the soak re-reads the divisors on every
+iteration rather than trusting them. A negative control---one bit of the seed
+inverted---is confirmed to fail the same comparison, so the check is known to be
+capable of failing.
+
+%%=============================================================================
+\section{Scaling Limits}
+\label{sec:scale}
+%%=============================================================================
+
+The original roadmap targeted five Lanes for 1\,GSample/s. With one Lane
+measured at 79 DSPs, five would need 395 of 220 available, so the question became
+how many actually fit. A two-Lane system was built and routed rather than
+estimated, each Lane with its own DMA and its own high-performance port pair.
+
+\begin{center}
+\begin{tabular}{lrrr}
+\toprule
+            & one Lane & two Lanes & device \\
+\midrule
+DSP48E1     & 79       & 158     & 220 \\
+Slice LUT   & 12{,}254 & 24{,}345 & 53{,}200 \\
+Slice Reg   & 24{,}565 & 48{,}793 & 106{,}400 \\
+Block RAM   & 10       & 20      & 140 \\
+\textbf{Slice} & 6{,}193 & \textbf{11{,}556} & \textbf{13{,}300} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The informative row is the last. At 86.9\% slice occupancy the placer has almost
+no freedom left, while DSP sits at 71.8\% and block RAM at 14.3\%. The design is
+\emph{spread}: 23\% of LUTs occupy 48\% of slices in the single-Lane case,
+because a LUT that is only partly used still consumes a slice. Resource planning
+that reasons over LUT, DSP and BRAM totals---as ours did---does not model this,
+and slice occupancy is what runs out first.
+
+The two-Lane build did not close, at $-0.164$\,ns, but that figure is from a
+single strategy and Section~\ref{sec:strategy} gives the spread as larger than
+the 0.185\,ns gap. It is therefore not yet evidence that two Lanes cannot close,
+and is reported as an unfinished measurement.
+
+The decision not to pursue multiple Lanes rests on a different argument
+entirely. The intended consumer of these samples is a ray-tracing engine, whose
+throughput is set by nodes visited per ray rather than by clock frequency. A
+pipelined traversal unit at 200\,MHz and 40 nodes per ray delivers roughly
+5\,Mray/s. One Lane already supplies 200\,MSample/s. The sampler oversupplies its
+consumer by more than an order of magnitude, and a second Lane would double a
+supply that is not scarce while consuming resources the consumer needs.
+
+%%=============================================================================
+\section{Future Work}
+%%=============================================================================
+
+The next stage is a bounding-volume-hierarchy traversal engine consuming samples
+directly in the fabric rather than through memory. Scoping puts one traversal
+unit at roughly 38 DSPs and 6{,}200 LUTs, against 141 DSPs and approximately
+7{,}300 slices free---so one unit fits comfortably and the binding axis is again
+slices and block RAM rather than DSPs.
+
+Two cautions are recorded before that work starts. First, the LUT estimate is the
+weakest number in the scoping and this project has a recorded case of a LUT
+estimate being 5$\times$ pessimistic, so it should be replaced by a synthesised
+measurement before anything is bin-packed against it. Second, and more
+importantly, traversal is latency-bound and random-access, which is the opposite
+of the sampler's sequential streaming: a node fetch that misses cache costs on
+the order of 100 cycles, and an all-miss traversal would be roughly 100$\times$
+worse than the pipelined figure. The cache hit rate is therefore the design, and
+the first experiment is a software study of nodes-per-ray and hit rate on a real
+scene, not RTL.
+
+It is worth stating the resulting performance envelope plainly: three traversal
+units at 40 nodes per ray gives approximately 15\,Mray/s, which is 1080p at
+about 7\,frames per second at one sample per pixel. This device is not a
+real-time renderer, and the limit is traversal rather than sampling.
+
+%%=============================================================================
+\section{Conclusion}
+%%=============================================================================
+
+A GGX VNDF importance sampler was taken from a simulated 100\,MHz pipeline using
+196 DSP slices to a measured 200\,MHz system using 79, running on a Zynq-7020 at
+197.0\,MSample/s end to end and validated by 551{,}724{,}960 samples of
+bit-exact operation over 24 hours. The arithmetic changes---narrowing multiplies
+to a single DSP, folding per-burst work into a sequential engine, and
+octahedrally encoding the output---account for the resource reduction.
+
+The results we expect to be most useful elsewhere are the methodological ones.
+Out-of-context timing closure did not predict in-context closure and was
+optimistic by two nanoseconds on identical RTL. The Vivado implementation
+strategy behaved as a property of the netlist rather than of the design, with a
+spread exceeding the effect of most individual RTL changes, so that any
+single-strategy comparison on this design is dominated by an artefact. A test
+that derives its expectations from the design under test cannot falsify it, and
+one such test concealed a real stream-corruption bug behind a green suite. And a
+clock frequency confirmed by reading back the property that requests it is not
+confirmed at all---an error that silently cost 19.8\% of throughput and produced
+an entire campaign of experiments against a memory bottleneck that did not
+exist.
+
+\begin{thebibliography}{9}
+\bibitem{heitz}
+E. Heitz, ``Sampling the GGX distribution of visible normals,''
+\emph{Journal of Computer Graphics Techniques}, vol. 7, no. 4, pp. 1--13, 2018.
+
+\bibitem{joekuo}
+S. Joe and F. Y. Kuo, ``Constructing Sobol sequences with better two-dimensional
+projections,'' \emph{SIAM J. Sci. Comput.}, vol. 30, no. 5, pp. 2635--2654, 2008.
+
+\bibitem{burley}
+B. Burley, ``Practical hash-based Owen scrambling,''
+\emph{Journal of Computer Graphics Techniques}, vol. 9, no. 4, pp. 1--11, 2020.
+
+\bibitem{keller}
+A. Keller, ``Quasi-Monte Carlo image synthesis in a nutshell,'' in
+\emph{Monte Carlo and Quasi-Monte Carlo Methods 2012}. Springer, 2013,
+pp. 203--238.
+\end{thebibliography}
+
+\end{document}

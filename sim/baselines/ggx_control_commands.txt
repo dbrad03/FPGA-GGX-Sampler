@@ -1,0 +1,16 @@
+# Golden Command beats -- the 3 x 64-bit beats per Command, in issue order.
+# Regenerate:  python sim/ggx_command.py --emit-beats
+# Verify:      python sim/ggx_command.py --check-beats
+#
+# The host in sw/ asserts the beats it is about to DMA against this file BEFORE
+# transferring, so a drift in Command construction fails loudly and immediately
+# rather than as an Oct32 mismatch 480 Samples later.
+0000007f12345678
+9325b473d1f33e90
+5999999931233728
+000000bf10203040
+622e0c8db80e2a34
+9eb851eb279b4490
+0000009fa5a555aa
+f3426924301b455e
+1eb851eb75ee07e3

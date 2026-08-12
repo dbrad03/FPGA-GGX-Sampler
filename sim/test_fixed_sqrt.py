@@ -9,13 +9,17 @@ from math import log
 from pathlib import Path
 from cocotb.clock import Clock
 from cocotb.triggers import Timer, ClockCycles, RisingEdge, FallingEdge, ReadOnly, with_timeout
-from cocotb.runner import get_runner
+try:
+    from cocotb.runner import get_runner
+except ImportError:
+    from cocotb_tools.runner import get_runner
 from cocotb.utils import get_sim_time as gst
 from cocotb_bus.bus import Bus
 from cocotb_bus.drivers import BusDriver
 from cocotb_bus.monitors import BusMonitor
 from cocotb_bus.scoreboard import Scoreboard
 from cocotb.binary import BinaryValue
+from sources import sources_for
 
 test_file = os.path.basename(__file__).replace(".py","")
 proj_path = Path(__file__).resolve().parent.parent
@@ -277,9 +281,7 @@ def sqrt_runner():
     sim = os.getenv("SIM", "icarus")
     sys.path.append(str(proj_path / "sim" / "model"))
     sys.path.append(str(proj_path / "hdl" ))
-    sources = [
-               proj_path / "hdl" / "axis_fixed_sqrt.sv", 
-            ] 
+    sources = sources_for("axis_fixed_sqrt")
     
     build_test_args = ["-Wall", "-I", str(proj_path / "hdl")]
     sys.path.append(str(proj_path / "sim"))

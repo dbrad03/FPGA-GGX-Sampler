@@ -12,32 +12,70 @@ from cocotb.utils import get_sim_time as gst
 from cocotb_bus.bus import Bus
 from cocotb_bus.drivers import BusDriver
 from cocotb_bus.monitors import BusMonitor
+from oct32_model import oct_decode, oct_encode
+from sources import sources_for
+# Command construction lives in ONE place, shared with the board host in sw/ --
+# see sim/ggx_command.py. These are re-exported here rather than redefined so
+# that sim/test_ggx_control_dma_wrapper.py's existing imports keep resolving.
+from ggx_command import (  # noqa: F401
+    GOLDEN_SEED,
+    Q31,
+    float_to_q131,
+    float_to_uq032,
+    golden_commands,
+    make_view,
+    normalize3,
+    u32,
+)
 
 test_file = os.path.basename(__file__).replace(".py", "")
 proj_path = Path(__file__).resolve().parent.parent
 
-Q31 = 2**31
+# Max tolerated |mean signed error| per component -- see the bias guard below.
+BIAS_TOL = 8e-06
+# Stream-integrity guard -- see the two-gate note in test_ggx_control(). This is
+# NOT an Accuracy tolerance and must never be cited as numerical margin: the
+# reference model behind it is float, not bit-faithful to the datapath, so its
+# own disagreement with the fixed-point pipeline sets the floor here. Measured
+# on a clean run: max deviation 1.871e-03 over 480 Samples. Set ~6.4x above
+# that, which leaves it far below the O(0.1-1) shift that Skew, index
+# mis-pairing or cross-burst leakage produce -- the defects this gate is for.
+# Do NOT reuse the arbitrary 6.5e-2 TOL below for this; it is wide enough to
+# pass substantial real corruption.
+STREAM_TOL = 1.2e-2
 ADDR_BITS = 10
 NORM_X_MIN = 2**-15
+# Set by `python sim/harness.py baseline capture|check` (issue #20). When set,
+# a passing run writes its raw Oct32 output stream here for comparison against
+# the committed baseline. Unset -- the normal case -- nothing is written and the
+# test behaves exactly as before.
+OCT32_DUMP_PATH = os.getenv("GGX_OCT32_DUMP")
+
+
+# The byte-qualifier signal is spelled `tstrb` on the internal AXI-Stream ports
+# and `tkeep` on the DMA-facing ones (hdl/axis_ggx_control_dma_wrapper.v). It is
+# a class attribute rather than a hardcoded name so that
+# sim/test_ggx_control_dma_wrapper.py can drive the wrapper's boundary with these
+# same two classes instead of a second copy of them.
+STRB = "axis_tstrb"
 
 
 class AXISMonitor(BusMonitor):
     transactions = 0
+    STRB_SIGNAL = STRB
 
     def __init__(self, dut, name, clk, callback=None):
-        self._signals = ["axis_tvalid", "axis_tready", "axis_tlast", "axis_tdata", "axis_tstrb"]
+        self._signals = [
+            "axis_tvalid", "axis_tready", "axis_tlast", "axis_tdata", self.STRB_SIGNAL,
+        ]
         BusMonitor.__init__(self, dut, name, clk, callback=callback)
         self.clock = clk
         self.transactions = 0
 
     async def _monitor_recv(self):
         rising_edge = RisingEdge(self.clock)
-        falling_edge = FallingEdge(self.clock)
-        read_only = ReadOnly()
         while True:
             await rising_edge
-            await falling_edge
-            await read_only
             if self.bus.axis_tvalid.value and self.bus.axis_tready.value:
                 self.transactions += 1
                 self._recv(
@@ -50,14 +88,19 @@ class AXISMonitor(BusMonitor):
 
 
 class AXISDriver(BusDriver):
+    STRB_SIGNAL = STRB
+
     def __init__(self, dut, name, clk, role="M"):
-        self._signals = ["axis_tvalid", "axis_tready", "axis_tlast", "axis_tdata", "axis_tstrb"]
+        self._signals = [
+            "axis_tvalid", "axis_tready", "axis_tlast", "axis_tdata", self.STRB_SIGNAL,
+        ]
         BusDriver.__init__(self, dut, name, clk)
         self.clock = clk
         self.role = role
+        self.strb = getattr(self.bus, self.STRB_SIGNAL)
         if role == "M":
             self.bus.axis_tdata.value = 0
-            self.bus.axis_tstrb.value = 0
+            self.strb.value = 0
             self.bus.axis_tlast.value = 0
             self.bus.axis_tvalid.value = 0
         elif role == "S":
@@ -84,7 +127,7 @@ class AXISDriver(BusDriver):
             elif value.get("type") == "write_beat":
                 await falling_edge
                 self.bus.axis_tdata.value = int(value.get("data", 0))
-                self.bus.axis_tstrb.value = (1 << len(self.bus.axis_tstrb)) - 1
+                self.strb.value = (1 << len(self.strb)) - 1
                 self.bus.axis_tlast.value = int(value.get("last", 0))
                 self.bus.axis_tvalid.value = 1
                 while True:
@@ -133,10 +176,6 @@ async def reset(clk, rst, cycles_held=3, polarity=0):
     rst.value = int(not polarity)
 
 
-def u32(x):
-    return x & 0xFFFF_FFFF
-
-
 def uq032_to_float(u):
     return float(u32(u)) / (2**32)
 
@@ -146,35 +185,6 @@ def q131_to_float(x):
     if x & 0x8000_0000:
         x -= 0x1_0000_0000
     return float(x) / Q31
-
-
-def float_to_uq032(f):
-    if f <= 0.0:
-        return 0
-    if f >= 1.0:
-        f = np.nextafter(1.0, 0.0)
-    return int(np.floor(f * (2**32))) & 0xFFFF_FFFF
-
-
-def float_to_q131(f):
-    if f >= 1.0:
-        f = np.nextafter(1.0, 0.0)
-    if f < -1.0:
-        f = -1.0
-    v = int(np.round(f * Q31))
-    if v > 0x7FFF_FFFF:
-        v = 0x7FFF_FFFF
-    if v < -0x8000_0000:
-        v = -0x8000_0000
-    return v & 0xFFFF_FFFF
-
-
-def normalize3(v):
-    v = np.asarray(v, dtype=np.float64)
-    n = np.linalg.norm(v)
-    if n < 1e-30:
-        return np.array([0.0, 0.0, 0.0], dtype=np.float64)
-    return (v / n).astype(np.float64)
 
 
 def unpack_vec96_q131_xyz(packed96):
@@ -187,15 +197,10 @@ def unpack_vec96_q131_xyz(packed96):
 
 def inv_sqrt_ref(x):
     x_min = 2**-15
-    n = 1 << 14
     s = 0.25
     if x < x_min:
         x = x_min
-    idx = min(max(0, int(x * n)), n - 1)
-    m = max(x_min, ((idx + 0.5) / n))
-    y0 = s / np.sqrt(m)
-    y1 = y0 * (1.5 - x * y0 * y0 * 8.0)
-    return float(np.clip(y1, 0.0, s / np.sqrt(x_min)))
+    return s / np.sqrt(x)
 
 
 def norm3_ref_like_rtl(v):
@@ -351,8 +356,13 @@ def nested_uniform_scramble(x, seed):
     return x
 
 
-def shuffled_scrambled_sobol2d(index, seed, direction_table):
-    index = nested_uniform_scramble(index, seed)
+def scrambled_sobol2d(index, seed, direction_table):
+    # Mirrors the RTL sampler exactly: axis_top_lvl_sampler emits the RAW
+    # sample_idx, axis_sobol2d_stateless consumes it unshuffled, and only the
+    # sobol OUTPUT is scrambled, under hash_combine(seed_base, DIMENSION).
+    # There is deliberately no nested_uniform_scramble on the index -- an
+    # earlier version of this model had one, which is why it disagreed with the
+    # hardware by O(1). test_integration_dual scoreboards this same mapping.
     s0 = sobol_u32_stateless(0, index, direction_table)
     s1 = sobol_u32_stateless(1, index, direction_table)
     u0 = nested_uniform_scramble(s0, hash_combine(seed, 0))
@@ -365,7 +375,7 @@ def control_ref_sequence(seed, burst_len, vx_q, vy_q, vz_q, alpha_q, direction_t
     vhz_q = float_to_q131(vh[2])
     out = []
     for i in range(int(burst_len) + 1):
-        dim0_u1, dim1_u2 = shuffled_scrambled_sobol2d(i, seed, direction_table)
+        dim0_u1, dim1_u2 = scrambled_sobol2d(i, seed, direction_table)
         t1_f, t2_f = projected_ref(vhz_q, dim1_u2, dim0_u1)
         t3 = np.sqrt(max(0.0, 1.0 - t1_f * t1_f - t2_f * t2_f))
         h_unnorm = t1_f * t1_vec + t2_f * t2_vec + t3 * vh
@@ -409,22 +419,53 @@ def ensure_trig_rom(filename: Path):
             f.write(f"{packed:016x}\n")
 
 
-def make_view(rng):
-    v = rng.normal(size=3)
-    v[2] = abs(v[2]) + 1e-3
-    return normalize3(v)
-
-
 @cocotb.test()
 async def test_ggx_control(dut):
-    TOL = 6.5e-2
-    expected_math = []
+    # ------------------------------------------------------------------
+    # This test runs TWO independent gates over one stimulus. Neither is
+    # redundant; do not delete either.
+    #
+    #   Bias gate (expected_pre / BIAS_TOL): asserts on the un-normalized
+    #     half-vector at the PRE-ENCODER tap inside the DUT, comparing against
+    #     values built from a monitor on the reproject input. That coupling is
+    #     what lets it hold mean_signed < 8e-6 and guard every fixed-point
+    #     narrowing decision -- but it also means it verifies the reproject
+    #     math against whatever Sample arrives, never that the arriving Sample
+    #     sequence is right. It is blind to sampler corruption by construction.
+    #     It sits at a tap rather than the boundary because the Oct32 field
+    #     step (~3e-5) swamps 8e-6; see the note at pre_encoder_bias_model.
+    #
+    #   Stream-integrity gate (stream_expected / STREAM_TOL): a true black box.
+    #     The whole expected Sample sequence is built offline from the Command
+    #     list before the run starts -- no monitor, no DUT signal contributes.
+    #     Its job is the sequence, its index order and its Burst boundaries.
+    #     Skew, index mis-pairing and cross-burst leakage move the output
+    #     half-vector by O(0.1-1), far above the float reference's own error,
+    #     so a loose bound catches them decisively. It is deliberately NOT a
+    #     numerical instrument -- that is the Bias gate's job.
+    #
+    # A sampler Skew regression once kept this file green from end to end. The
+    # stream gate exists so that cannot happen again; the bias gate exists
+    # because the stream gate's float reference can never be that tight.
+    # ------------------------------------------------------------------
     burst_sizes = []
     seen = {"n": 0, "out_last": 0}
-    stats = {"max_err": 0.0}
+    # Only the stream gate's deviation lives here now. The bias statistics moved
+    # to pre_stats with the gate itself -- a printed statistic that nothing feeds
+    # would read +0.000e+00 forever and look like a passing measurement.
+    stats = {"max_err": 0.0, "n_err": 0}
     parser = {"beats": [], "cmd_count": 0}
     out_state = {"cmd_idx": 0, "sample_idx": 0}
     throughput_cycles_cmd0 = []
+    stream_expected = []
+    # Every output beat as (burst, sample_idx, oct32_word, tlast), for the
+    # regression harness's baseline. See OCT32_DUMP_PATH.
+    oct32_dump = []
+    stream_state = {"idx": 0, "max_dev": 0.0}
+    stream_failures = []
+    # Bias gate, relocated (issue #15). See the tap note below.
+    expected_pre = []
+    pre_stats = {"n": 0, "signed_sum": np.zeros(3), "abs_sum": np.zeros(3), "max_err": 0.0}
 
     def input_model_cb(transaction):
         data = int(transaction["data"]) & 0xFFFF_FFFF_FFFF_FFFF
@@ -453,12 +494,8 @@ async def test_ggx_control(dut):
 
     async def reproj_input_model():
         rising_edge = RisingEdge(dut.s00_axis_aclk)
-        falling_edge = FallingEdge(dut.s00_axis_aclk)
-        read_only = ReadOnly()
         while True:
             await rising_edge
-            await falling_edge
-            await read_only
             if dut.reproj_in_valid.value and dut.reproj_in_ready.value:
                 packed = int(dut.reproj_in_data.value) & ((1 << 352) - 1)
                 t1 = q131_to_float(packed & 0xFFFF_FFFF)
@@ -469,43 +506,112 @@ async def test_ggx_control(dut):
 
                 t3 = np.sqrt(max(0.0, 1.0 - t1 * t1 - t2 * t2))
                 h_unnorm = t1 * t1_vec + t2 * t2_vec + t3 * vh_vec
-                expected_math.append(norm3_ref_like_rtl(h_unnorm))
+                expected_pre.append(np.asarray(h_unnorm, dtype=np.float64))
+
+    async def pre_encoder_bias_model():
+        # RELOCATED BIAS GATE TAP (issue #15, ADR-0001 exception).
+        #
+        # This reaches INTO the DUT, at the un-normalized half-vector feeding
+        # u_norm_h, rather than asserting at the output boundary. That is a
+        # deliberate exception, not an oversight: once the Oct32 encoder
+        # replaces the per-sample normalize, the 16-bit field quantization step
+        # is ~3e-5 and swamps the 8e-6 systematic-bias threshold outright. The
+        # gate cannot survive at the boundary, and it is the project's sharpest
+        # instrument, so it moves inward instead of being weakened.
+        #
+        # Do NOT "fix" this back to the output boundary. The encoder is checked
+        # separately by test_oct32_encode against the model in oct32_model.py.
+        rising_edge = RisingEdge(dut.s00_axis_aclk)
+        node = dut.u_reproject_normalize
+        while True:
+            await rising_edge
+            if node.fifo_norm_valid.value and node.fifo_norm_ready.value:
+                packed = int(node.fifo_norm_data.value) & ((1 << 96) - 1)
+                got = unpack_vec96_q131_xyz(packed)
+                if not expected_pre:
+                    raise AssertionError("pre-encoder tap fired with no expectation queued")
+                exp = expected_pre.pop(0)
+                d = got - exp
+                pre_stats["signed_sum"] += d
+                pre_stats["abs_sum"] += np.abs(d)
+                pre_stats["max_err"] = max(pre_stats["max_err"], float(np.max(np.abs(d))))
+                pre_stats["n"] += 1
 
     def output_check_cb(transaction):
-        if not expected_math:
-            raise AssertionError("Output with empty expected queue")
+        # --- Stream-integrity gate ------------------------------------
+        # Runs first and records rather than raises, so that a stream defect
+        # is reported in full at the end of the run instead of aborting on the
+        # first beat -- and so that the Bias gate still gets to render its own
+        # verdict on the same run.
+        si = stream_state["idx"]
+        stream_state["idx"] = si + 1
+        # The Lane's output contract is Oct32 now (ADR-0001), so decode the two
+        # 16-bit fields back to a direction before comparing. The gate still
+        # asserts on direction, which is what the contract actually promises.
+        raw = int(transaction["data"]) & 0xFFFF_FFFF
+        packed_h = np.asarray(oct_decode(raw & 0xFFFF, (raw >> 16) & 0xFFFF, 16),
+                              dtype=np.float64)
+        if si >= len(stream_expected):
+            stream_failures.append(
+                f"STREAM-INTEGRITY GATE: output #{si} is past the end of the expected "
+                f"sequence ({len(stream_expected)} Samples)"
+            )
+        else:
+            ref = stream_expected[si]
+            dev = float(np.max(np.abs(packed_h - ref["h"])))
+            stream_state["max_dev"] = max(stream_state["max_dev"], dev)
+            if dev > STREAM_TOL:
+                stream_failures.append(
+                    f"STREAM-INTEGRITY GATE: cmd={ref['cmd_id']} sample_idx={ref['sample_idx']} "
+                    f"(out#{si}): dev={dev:.6f} > {STREAM_TOL:.1e} "
+                    f"got=({packed_h[0]:+.5f},{packed_h[1]:+.5f},{packed_h[2]:+.5f}) "
+                    f"exp=({ref['h'][0]:+.5f},{ref['h'][1]:+.5f},{ref['h'][2]:+.5f})"
+                )
+            if int(transaction["last"]) != ref["last"]:
+                stream_failures.append(
+                    f"STREAM-INTEGRITY GATE: cmd={ref['cmd_id']} sample_idx={ref['sample_idx']} "
+                    f"(out#{si}): TLAST got={int(transaction['last'])} exp={ref['last']}"
+                )
+
+        # --- Output bookkeeping --------------------------------------
+        # The output-boundary Bias gate USED TO BE HERE. It is gone with the
+        # block it measured: the output is Oct32 now, whose 16-bit field step
+        # (~3e-5) swamps the 8e-6 systematic-bias threshold outright, so the
+        # gate cannot be asserted here at all. It lives on the pre-encoder tap
+        # instead -- see the ADR-0001 exception note at pre_encoder_bias_model.
+        # Do not reinstate a weakened version of it here.
         if out_state["cmd_idx"] >= len(burst_sizes):
             raise AssertionError("Output observed before command was fully parsed")
 
-        exp_h = expected_math.pop(0)
-        packed = int(transaction["data"]) & ((1 << 96) - 1)
         got_last = int(transaction["last"])
-        got_h = unpack_vec96_q131_xyz(packed)
-        err = float(np.max(np.abs(got_h - exp_h)))
-        stats["max_err"] = max(stats["max_err"], err)
+        got_h = packed_h
+        stats["max_err"] = max(stats["max_err"], stream_state["max_dev"])
+        stats["n_err"] += 1
 
         exp_last = 1 if out_state["sample_idx"] == (burst_sizes[out_state["cmd_idx"]] - 1) else 0
 
         seen["n"] += 1
         seen["out_last"] += got_last
+        # Oct32 output baseline (issue #20). The raw word, not the decoded
+        # direction: what "bit-identical" claims is that the Lane put the same
+        # bits on the stream, and decoding first would hide a change smaller
+        # than the decode's own rounding. Written out at the end of the test,
+        # only if every gate above passed.
+        oct32_dump.append((out_state["cmd_idx"], out_state["sample_idx"], raw, got_last))
         if out_state["cmd_idx"] == 0:
             throughput_cycles_cmd0.append(int(transaction["cycle"]))
 
         if seen["n"] <= 5:
+            e = stream_expected[si]["h"] if si < len(stream_expected) else got_h
             dut._log.info(
                 f"#{seen['n']} cmd={out_state['cmd_idx']} idx={out_state['sample_idx']} "
                 f"got=({got_h[0]:.5f},{got_h[1]:.5f},{got_h[2]:.5f}) "
-                f"exp=({exp_h[0]:.5f},{exp_h[1]:.5f},{exp_h[2]:.5f})"
+                f"exp=({e[0]:.5f},{e[1]:.5f},{e[2]:.5f})"
             )
 
         if got_last != exp_last:
             raise AssertionError(
                 f"TLAST mismatch at out#{seen['n']}: got={got_last} exp={exp_last} "
-                f"(cmd={out_state['cmd_idx']} idx={out_state['sample_idx']})"
-            )
-        if err > TOL:
-            raise AssertionError(
-                f"Mismatch at out#{seen['n']}: max_err={err:.6f} tol={TOL:.6f} "
                 f"(cmd={out_state['cmd_idx']} idx={out_state['sample_idx']})"
             )
 
@@ -522,20 +628,30 @@ async def test_ggx_control(dut):
 
     cocotb.start_soon(Clock(dut.s00_axis_aclk, 10, units="ns").start())
     cocotb.start_soon(reproj_input_model())
+    cocotb.start_soon(pre_encoder_bias_model())
     await reset(dut.s00_axis_aclk, dut.s00_axis_aresetn, cycles_held=5, polarity=0)
 
-    rng = np.random.default_rng(121)
+    # The Command set lives in sim/ggx_command.py so that the board host in sw/
+    # issues bit-identically the same Commands this baseline was captured from.
+    # Reproducing them there rather than sharing them here is how a hardware
+    # comparison quietly stops being a comparison.
+    # The rng is handed to golden_commands() and then reused below for the stall
+    # pattern, so Commands and stalls remain one reproducible sequence exactly as
+    # when this baseline was captured.
+    rng = np.random.default_rng(GOLDEN_SEED)
+    params = [(c.burst_len, c.seed, c.view, c.alpha) for c in golden_commands(rng)]
     cmds = []
-    params = [
-        (127, 0x1234_5678, make_view(rng), 0.35),
-        (191, 0x1020_3040, make_view(rng), 0.62),
-        (159, 0xA5A5_55AA, make_view(rng), 0.12),
-    ]
-    for burst_len, seed, view, alpha in params:
+    # The stream-integrity gate's oracle: the entire expected Sample sequence,
+    # built here from the Command list alone, before a single beat is driven.
+    dir_table = sobol_direction_numbers_2d()
+    for cmd_id, (burst_len, seed, view, alpha) in enumerate(params):
         vx_q = float_to_q131(view[0])
         vy_q = float_to_q131(view[1])
         vz_q = float_to_q131(view[2])
         alpha_q = float_to_uq032(alpha)
+        stream_expected.extend(
+            control_ref_sequence(seed, burst_len, vx_q, vy_q, vz_q, alpha_q, dir_table, cmd_id)
+        )
         beat0 = ((burst_len & 0xFFFF) << 32) | u32(seed)
         beat1 = (u32(vy_q) << 32) | u32(vx_q)
         beat2 = (u32(alpha_q) << 32) | u32(vz_q)
@@ -552,7 +668,7 @@ async def test_ggx_control(dut):
         if cidx != len(cmds) - 1:
             ind.append({"type": "pause", "duration": int(rng.integers(1, 6))})
 
-    outd.append({"type": "ready_high", "duration": 520})
+    outd.append({"type": "ready_high", "duration": 800})
     outd.append({"type": "random_ready", "duration": 2200, "ready_prob": 0.42, "seed": 13})
     outd.append({"type": "pause", "duration": 150})
     outd.append({"type": "random_ready", "duration": 2200, "ready_prob": 0.35, "seed": 57})
@@ -562,9 +678,58 @@ async def test_ggx_control(dut):
     await ClockCycles(dut.s00_axis_aclk, 120 * expected_total)
 
     assert len(parser["beats"]) == 0, "Dangling partial command beats at end of test"
+
+    dut._log.info(
+        f"stream-integrity gate: samples={stream_state['idx']}/{len(stream_expected)} "
+        f"max_dev={stream_state['max_dev']:.6f} tol={STREAM_TOL:.1e} "
+        f"mismatches={len(stream_failures)}"
+    )
+    # The systematic-bias guard USED TO BE ASSERTED HERE, on the output
+    # boundary. It moved to the pre-encoder tap in issue #15 and its subject --
+    # the per-sample normalize -- was deleted in #16. The assertion itself
+    # survived that commit for a while, still reading stats["signed_sum"],
+    # which by then nothing accumulated: it compared an all-zero array against
+    # 8e-6 and passed every run. A gate fed by nothing passes, and looks
+    # exactly like a gate that is working. See the memory of this project's
+    # own history: verify a test's oracle before trusting a PASS.
+    #
+    # The real bias gate is asserted below, on expected_pre / pre_stats.
+
+    # --- Stream-integrity gate verdict --------------------------------
+    # Asserted after the Bias gate so that a stream defect leaves the Bias
+    # gate's verdict on the record: the two gates are independent, and which
+    # one fired tells you whether the arithmetic or the Sample stream broke.
+    # A truncated stream must fail here rather than pass vacuously, so every
+    # expected Sample has to have been observed.
+    assert stream_state["idx"] == len(stream_expected), (
+        f"STREAM-INTEGRITY GATE: observed {stream_state['idx']} Samples, expected "
+        f"{len(stream_expected)} -- the output stream is truncated or over-long"
+    )
+    assert not stream_failures, (
+        f"STREAM-INTEGRITY GATE: {len(stream_failures)} mismatch(es) against the "
+        f"independent Command-derived reference (max_dev={stream_state['max_dev']:.6f}, "
+        f"tol={STREAM_TOL:.1e}; first 8 shown):\n  " + "\n  ".join(stream_failures[:8])
+    )
+
+    # --- Bias gate at the relocated pre-encoder tap (issue #15) ----------
+    assert pre_stats["n"] > 0, "pre-encoder bias tap never fired -- the tap is broken, not the design"
+    pre_mean = pre_stats["signed_sum"] / pre_stats["n"]
+    dut._log.info(
+        f"BIAS GATE (pre-encoder tap): n={pre_stats['n']} "
+        f"mean_signed=({pre_mean[0]:+.3e},{pre_mean[1]:+.3e},{pre_mean[2]:+.3e}) "
+        f"mean_abs=({pre_stats['abs_sum'][0]/pre_stats['n']:.3e},"
+        f"{pre_stats['abs_sum'][1]/pre_stats['n']:.3e},"
+        f"{pre_stats['abs_sum'][2]/pre_stats['n']:.3e}) "
+        f"max|err|={pre_stats['max_err']:.3e}"
+    )
+    assert np.all(np.abs(pre_mean) < BIAS_TOL), (
+        f"BIAS GATE (pre-encoder tap): systematic bias exceeded {BIAS_TOL:.1e}: "
+        f"mean_signed=({pre_mean[0]:+.3e},{pre_mean[1]:+.3e},{pre_mean[2]:+.3e})"
+    )
+
     assert parser["cmd_count"] == len(cmds), f"expected {len(cmds)} commands, saw {parser['cmd_count']}"
     assert len(burst_sizes) == len(cmds), f"expected {len(cmds)} parsed bursts, saw {len(burst_sizes)}"
-    assert len(expected_math) == 0, f"{len(expected_math)} expected output samples not observed"
+    assert len(expected_pre) == 0, f"{len(expected_pre)} pre-encoder expectations not observed"
     assert outm.transactions == expected_total, f"output count mismatch {outm.transactions} != {expected_total}"
     assert seen["out_last"] == len(cmds), f"expected {len(cmds)} output TLASTs, saw {seen['out_last']}"
     assert out_state["cmd_idx"] == len(cmds), f"output stream closed only {out_state['cmd_idx']} bursts"
@@ -574,12 +739,28 @@ async def test_ggx_control(dut):
         f"first command output count mismatch: saw {len(throughput_cycles_cmd0)} expected {burst_sizes[0]}"
     )
     cmd0_gaps = [b - a for a, b in zip(throughput_cycles_cmd0, throughput_cycles_cmd0[1:])]
+    print(f"DEBUG_GAPS: cmd0_gaps={cmd0_gaps}")
     bubble_idx = [i for i, g in enumerate(cmd0_gaps, start=1) if g != 1]
     assert not bubble_idx, f"first-command throughput bubbles at output indices {bubble_idx[:8]}"
 
     dut._log.info(
-        f"axis_ggx_control stats: outputs={seen['n']} max|component_err|={stats['max_err']:.6f} tol={TOL:.6f}"
+        f"axis_ggx_control: outputs={seen['n']} (Oct32). "
+        f"Stream deviation and bias are reported by their own gates above."
     )
+
+    # Oct32 output baseline (issue #20), written LAST, after every gate above
+    # has passed. A baseline captured from a failing run is a recorded bug that
+    # every later comparison then certifies as correct, so the dump is placed
+    # where an earlier assert can only prevent it, never produce it.
+    if OCT32_DUMP_PATH:
+        from harness import render_baseline
+
+        dump = Path(OCT32_DUMP_PATH)
+        dump.parent.mkdir(parents=True, exist_ok=True)
+        # Through harness.render_baseline rather than a second format string
+        # here, so the dump and the committed baseline cannot drift apart.
+        dump.write_text(render_baseline(oct32_dump, header=False))
+        dut._log.info(f"Oct32 dump: {len(oct32_dump)} Samples -> {dump}")
 
 
 def ggx_control_runner():
@@ -590,21 +771,7 @@ def ggx_control_runner():
     ensure_inv_sqrt_rom(proj_path / "sim" / "sim_build" / "inv_sqrt_rom.mem", addr_bits=14)
     ensure_trig_rom(proj_path / "sim" / "sim_build" / "ggx_trig_rom.mem")
 
-    sources = [
-        proj_path / "hdl" / "axis_ggx_control.sv",
-        proj_path / "hdl" / "axis_ggx_event_basis.sv",
-        proj_path / "hdl" / "axis_pre_ggx_sampler.v",
-        proj_path / "hdl" / "axis_top_lvl_sampler.sv",
-        proj_path / "hdl" / "axis_ggx_projected_area.sv",
-        proj_path / "hdl" / "axis_ggx_reproject_normalize.sv",
-        proj_path / "hdl" / "axis_fixed_norm3.sv",
-        proj_path / "hdl" / "axis_fixed_inv_sqrt.sv",
-        proj_path / "hdl" / "axis_fixed_sqrt.sv",
-        proj_path / "hdl" / "axis_sobol2d_stateless.sv",
-        proj_path / "hdl" / "axis_nested_uniform_scramble.sv",
-        proj_path / "hdl" / "axis_hash_combine_2d.sv",
-        proj_path / "hdl" / "axis_trig_lut.sv",
-    ]
+    sources = sources_for("axis_ggx_control")
 
     runner = get_runner(sim)
     runner.build(

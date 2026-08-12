@@ -1,0 +1,40 @@
+==============================================================================
+M2+M3 -- re-arm latency and in-transfer rate
+ggx_2clk_150_200_btt14  git 437b6e5d1+dirty  Performance_Explore  WNS 0.076  DSP 79  btt14 (<= 16383 B)  fclk 150/200 MHz
+==============================================================================
+cap 4095 Samples, 13 points, 100 iterations each
+points: [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4095]
+
+  n=      1  min    515.55  p50    521.72  p99    592.37  max    635.95 us
+  n=      2  min    499.21  p50    507.41  p99    577.89  max    610.49 us
+  n=      4  min    496.14  p50    503.40  p99    585.89  max    629.54 us
+  n=      8  min    520.95  p50    602.81  p99    670.31  max    698.49 us
+  n=     16  min    496.83  p50    504.17  p99    623.97  max    633.47 us
+  n=     32  min    493.58  p50    499.34  p99    546.38  max    551.59 us
+  n=     64  min    491.54  p50    497.93  p99    519.65  max    560.86 us
+  n=    128  min    492.25  p50    498.44  p99    553.66  max    563.90 us
+  n=    256  min    490.86  p50    499.37  p99    554.71  max    555.86 us
+  n=    512  min    493.97  p50    500.63  p99    549.36  max    559.65 us
+  n=   1024  min    490.40  p50    497.24  p99    546.51  max    549.52 us
+  n=   2048  min    494.44  p50    499.58  p99    557.86  max    582.32 us
+  n=   4095  min    497.21  p50    502.27  p99    555.77  max    563.70 us
+
+==============================================================================
+FIT  wall_us(n) = intercept + n * slope
+  minima   intercept    498.75 us   slope -0.001316 us/Sample   rate      inf MB/s   R2 0.02775
+  medians  intercept    513.20 us   slope -0.004549 us/Sample   rate      inf MB/s   R2 0.03648
+
+M2  fixed per-transfer cost (the re-arm gap):
+      498.75 us from minima, 513.20 us from medians.
+      CONFOUNDED: software re-arm + PYNQ driver + the Lane's own
+      per-Command setup latency. Not 'interrupt latency' alone.
+      spread at the largest n: min 497.2 -> p99 555.8 us
+
+M3  in-transfer rate:
+      inf MB/s against a SOURCE ceiling of 800 MB/s
+      (HP1's 1200 MB/s ceiling is NOT measurable here -- the source
+       cannot saturate it.)
+
+*** INSTRUMENT BROKEN: fitted rate exceeds the source rate. ***
+*** A transfer cannot deliver Samples faster than the Lane   ***
+*** produces them; suspect wait() returning early.           ***

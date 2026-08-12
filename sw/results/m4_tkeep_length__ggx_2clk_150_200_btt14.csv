@@ -1,0 +1,15 @@
+burst_len,samples,partial_beat,expected_bytes,reported_bytes,sentinel_intact,word_checked,wall_us,tag,git_sha,strategy,wns_ns,timing_met,c_sg_length_width,captured
+0,1,True,4,4,True,True,748.818,ggx_2clk_150_200_btt14,437b6e5d1,Performance_Explore,0.076,True,14,2022-10-26T13:24:08
+1,2,False,8,8,True,True,675.792,ggx_2clk_150_200_btt14,437b6e5d1,Performance_Explore,0.076,True,14,2022-10-26T13:24:08
+2,3,True,12,12,True,True,569.028,ggx_2clk_150_200_btt14,437b6e5d1,Performance_Explore,0.076,True,14,2022-10-26T13:24:08
+3,4,False,16,16,True,True,561.474,ggx_2clk_150_200_btt14,437b6e5d1,Performance_Explore,0.076,True,14,2022-10-26T13:24:08
+4,5,True,20,20,True,True,552.864,ggx_2clk_150_200_btt14,437b6e5d1,Performance_Explore,0.076,True,14,2022-10-26T13:24:08
+5,6,False,24,24,True,True,628.812,ggx_2clk_150_200_btt14,437b6e5d1,Performance_Explore,0.076,True,14,2022-10-26T13:24:08
+10,11,True,44,44,True,True,561.732,ggx_2clk_150_200_btt14,437b6e5d1,Performance_Explore,0.076,True,14,2022-10-26T13:24:08
+11,12,False,48,48,True,True,557.046,ggx_2clk_150_200_btt14,437b6e5d1,Performance_Explore,0.076,True,14,2022-10-26T13:24:08
+100,101,True,404,404,True,False,564.72,ggx_2clk_150_200_btt14,437b6e5d1,Performance_Explore,0.076,True,14,2022-10-26T13:24:08
+101,102,False,408,408,True,False,576.282,ggx_2clk_150_200_btt14,437b6e5d1,Performance_Explore,0.076,True,14,2022-10-26T13:24:08
+1000,1001,True,4004,4004,True,False,564.102,ggx_2clk_150_200_btt14,437b6e5d1,Performance_Explore,0.076,True,14,2022-10-26T13:24:08
+1001,1002,False,4008,4008,True,False,566.856,ggx_2clk_150_200_btt14,437b6e5d1,Performance_Explore,0.076,True,14,2022-10-26T13:24:08
+4093,4094,False,16376,16376,True,False,566.094,ggx_2clk_150_200_btt14,437b6e5d1,Performance_Explore,0.076,True,14,2022-10-26T13:24:08
+4094,4095,True,16380,16380,True,False,587.76,ggx_2clk_150_200_btt14,437b6e5d1,Performance_Explore,0.076,True,14,2022-10-26T13:24:08
