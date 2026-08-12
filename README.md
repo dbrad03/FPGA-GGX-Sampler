@@ -32,6 +32,24 @@ Resource usage is for the **whole system** — one Lane plus the AXI DMA and PS 
 
 Read the Slice row rather than the LUT row: the design is spread, so 23% of LUTs occupy 48% of slices. Slice occupancy — not DSP — is what runs out first when scaling this design (see [ADR-0004](docs/adr/0004-one-lane-and-a-bvh-engine-not-five-lanes.md)).
 
+## How it got there
+
+Closure was measured **in context** at every step — inside the block design with the PS and the AXI DMA, never out of context — and always best-of-sweep across implementation strategies, because the strategy spread on a single netlist is 0.307 ns and will otherwise manufacture a result.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/report/figures/fig2_timing_closure-dark.svg">
+  <img alt="In-context worst negative slack by step: -2.083, -0.650, +0.035, +0.076, +0.107 ns" src="docs/report/figures/fig2_timing_closure.svg">
+</picture>
+
+The last step was not an RTL change at all. Throughput sat at 164.4 MSample/s against an expected 200, and the gap was blamed on the memory system until the datapath clock was swept: the measured rate tracks the clock at exactly 1.000 Sample per cycle across 100–200 MHz, which is not what a bandwidth-bound design does. The board's IO PLL boots at 1000 MHz where Vivado modelled 1200, so every fabric clock ran at 0.8333× and the "200 MHz" datapath had been 166.667 MHz for the entire campaign. Fixing the model was worth **+19.8%** end to end.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/report/figures/fig1_clock_discovery-dark.svg">
+  <img alt="Measured end-to-end rate against datapath clock, tracking 1.000 Sample per clock from 100 to 200 MHz" src="docs/report/figures/fig1_clock_discovery.svg">
+</picture>
+
+Figures are generated from the tracked CSVs by [`docs/report/figures/make_figures.py`](docs/report/figures/make_figures.py).
+
 ## Overview
 
 GGX VNDF sampling generates microfacet half-vectors for physically based rendering. Each sample needs a Sobol quasi-random draw, Owen scrambling, trigonometric evaluation and vector normalization — enough arithmetic to bottleneck a renderer when run on a CPU.

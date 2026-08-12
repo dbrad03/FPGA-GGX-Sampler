@@ -11,6 +11,7 @@
 \usepackage[utf8]{inputenc}
 \usepackage{booktabs}
 \usepackage{graphicx}
+\graphicspath{{figures/}}
 \usepackage{amsmath}
 \usepackage{url}
 \usepackage[hidelinks]{hyperref}
@@ -305,6 +306,17 @@ things the suite can see.
 \label{sec:ooc}
 %%=============================================================================
 
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig2_timing_closure.pdf}
+\caption{In-context worst negative slack at each step of the closure campaign,
+best-of-sweep at every point. The first two steps are not datapath work: the
+in-context baseline is the same RTL that reported $-0.097$\,ns out of context,
+and the largest single recovery came from an AXI stream-width mismatch of our
+own making. Values are from the post-route timing summary of each build.}
+\label{fig:closure}
+\end{figure*}
+
 \subsection{Out of context is not a proxy for in context}
 
 Most of the closure campaign was measured with an out-of-context flow: the
@@ -366,7 +378,19 @@ estimated net delays so the placer works harder on long nets;
 \texttt{ExtraTimingOpt} adds optimisation passes.
 
 The expectation was that one of these would be best for this design. It is not.
-Table~\ref{tab:strategy} is the sweep on the final netlist.
+Table~\ref{tab:strategy} and Fig.~\ref{fig:strategy} are the sweep on the final
+netlist.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.78\textwidth]{fig3_strategy_sweep.pdf}
+\caption{Strategy sweep on the final netlist. Identical RTL and identical
+constraints; only the implementation preset differs. The 0.307\,ns spread
+exceeds the effect of most individual RTL changes made during this project,
+which is why every comparison in this report is best-of-sweep against
+best-of-sweep.}
+\label{fig:strategy}
+\end{figure*}
 
 \begin{table}[t]
 \caption{Strategy sweep, final netlist, identical RTL}
@@ -460,6 +484,18 @@ contemplated.
 \section{The Clock That Was Never 200\,MHz}
 \label{sec:clock}
 %%=============================================================================
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.78\textwidth]{fig1_clock_discovery.pdf}
+\caption{Measured end-to-end rate against datapath clock, with the infrastructure
+clock pinned at 125\,MHz and only the datapath divisor varied. The rate tracks
+the clock at 1.000\,Sample per cycle across the whole range, which is what ruled
+out a memory-system bottleneck: a design limited by DDR bandwidth would flatten
+at the high end rather than stay on the line. Source:
+\texttt{sw/results/clock\_sweep\_\_ggx\_2clk\_150\_200\_btt20.csv}.}
+\label{fig:clock}
+\end{figure*}
 
 With the host fixed, throughput measured 164.4\,MSample/s where 200 was
 expected. The gap was attributed to memory-system inefficiency, and a sequence
