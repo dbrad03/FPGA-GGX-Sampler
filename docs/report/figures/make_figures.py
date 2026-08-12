@@ -79,6 +79,28 @@ THEMES = {
         deemph="#898781",
         critical="#d03b3b",
     ),
+    # Portfolio site theme -- NOT the dataviz reference palette. The site runs a
+    # much darker surface (#06070d) with its own cyan/magenta brand accents, and
+    # dropping reference-palette figures onto it looked pasted on.
+    #
+    # Validated against the site's own surface rather than #1a1a19:
+    #   validate_palette.js "#00f2fe,#f857a6" --mode dark --surface "#06070d"
+    #     CVD dE 17.5 - normal dE 39.2 - contrast PASS
+    # The lightness-band check fails by design: that band is tuned for #1a1a19,
+    # and against a near-black surface the brighter brand steps are the correct
+    # choice. Separation and contrast -- the checks that carry legibility -- pass.
+    "site": dict(
+        surface="#06070d",
+        ink="#f3f4f6",
+        ink2="#9ca3af",
+        muted="#9ca3af",
+        grid="#161a24",
+        axis="#2a3040",
+        pos="#00f2fe",       # --accent-cyan
+        neg="#f857a6",       # --accent-magenta (warm pole against the cool cyan)
+        deemph="#9ca3af",    # --text-muted
+        critical="#f59e0b",  # --accent-yellow, thresholds only
+    ),
 }
 
 
@@ -497,12 +519,12 @@ def main() -> int:
         for mode, theme in THEMES.items():
             style(theme)
             fig = FIGURES[name](theme)
-            suffix = "" if mode == "light" else "-dark"
+            suffix = {"light": "", "dark": "-dark", "site": "-site"}[mode]
             fig.savefig(OUT / f"{name}{suffix}.svg", bbox_inches="tight", pad_inches=0.08)
             if mode == "light":
                 fig.savefig(OUT / f"{name}.pdf", bbox_inches="tight", pad_inches=0.08)
             plt.close(fig)
-        print(f"wrote {name}.svg / {name}-dark.svg / {name}.pdf")
+        print(f"wrote {name}.svg / -dark.svg / -site.svg / .pdf")
     return 0
 
 

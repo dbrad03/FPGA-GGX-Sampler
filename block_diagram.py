@@ -82,10 +82,14 @@ def arr(ax, x0, y0, x1, y1, color=A_MAIN, lw=2.2, lbl="",
                           edgecolor=color, lw=0.9, alpha=0.95))
 
 def divider(ax, y, label="", color="#BDC3C7"):
-    ax.plot([0.5, 21.5], [y, y], color=color, lw=1.0, linestyle=":")
+    ax.plot([0.5, 21.5], [y, y], color=color, lw=1.0, linestyle=":", zorder=2)
     if label:
+        # The label sits on the rule, so it needs to knock the rule out behind
+        # itself -- without the bbox the dotted line reads as a strike-through.
         ax.text(0.55, y-0.06, label, fontsize=7.8, color=MID,
-                fontweight="bold", va="top")
+                fontweight="bold", va="top", zorder=6,
+                bbox=dict(boxstyle="round,pad=0.16", facecolor=C_BG,
+                          edgecolor="none"))
 
 # ══════════════════════════════════════════════════════════════════════════════
 # TITLE
@@ -189,21 +193,23 @@ txt(ax, PS_X+PS_W/2, PS_Y+3.48,
     size=7.2, color="#7D6608", zorder=5)
 
 # Dim labels
-txt(ax, PS_X+PS_W/2, PS_Y+2.97, "Dimension 0  →  u₁",
+txt(ax, PS_X+PS_W/2, PS_Y+3.04, "Dimension 0  →  u₁",
     size=8, color=C_SAMPLER, weight="bold", zorder=6)
-txt(ax, PS_X+PS_W/2, PS_Y+1.94, "Dimension 1  →  u₂",
+txt(ax, PS_X+PS_W/2, PS_Y+1.99, "Dimension 1  →  u₂",
     size=8, color=C_SAMPLER, weight="bold", zorder=6)
 
-for row, (label_suf, dim, bot_y) in enumerate([("0", "0", PS_Y+2.15), ("1", "1", PS_Y+1.12)]):
+for row, (label_suf, dim, bot_y) in enumerate([("0", "0", PS_Y+2.15), ("1", "1", PS_Y+1.00)]):
     for i, (n, d) in enumerate([
         (f"hash_combine\n(dim {dim})", f"seed_d{dim} = H(seed, {dim})"),
         (f"sobol2d_stateless\n(dim {dim})", "gray(i) ⊕ vᵢ"),
         (f"nested_uniform\n_scramble", "rev(LK(rev(x), s))"),
     ]):
+        # 1.50 wide on a 1.76 stride: a 0.26 gap so the three read as three
+        # modules with an arrow between them, not one wide blob with seams.
         bx = PS_X+0.22 + i*1.76
-        pill(ax, bx, bot_y, 1.64, 0.68, n, d, fc=C_SAMPLER, ec="#1E8449")
+        pill(ax, bx, bot_y, 1.50, 0.68, n, d, fc=C_SAMPLER, ec="#1E8449")
         if i < 2:
-            arr(ax, bx+1.64, bot_y+0.34, bx+1.76, bot_y+0.34,
+            arr(ax, bx+1.50, bot_y+0.34, bx+1.76, bot_y+0.34,
                 color=C_SAMPLER, lw=1.2, head=8)
 
 # once-per-burst cmd arrow: control → sampler
