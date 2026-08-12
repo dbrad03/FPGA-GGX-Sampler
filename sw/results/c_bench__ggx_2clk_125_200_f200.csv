@@ -1,0 +1,2 @@
+n,iters,min_us,p50_us,p99_us,max_us,dpath_mhz,infra_mhz,theoretical_us,duty_pct,e2e_msps,payload_nonzero,distinct_first_1000,tag,git_sha,strategy,wns_ns,timing_met,c_sg_length_width,captured
+65536,200,332.59,332.65,334.63,1868.74,200.000,125.000,327.7,98.5,197.0,65536,1000,ggx_2clk_125_200_f200,eb47d839c,Performance_Explore,0.107,True,20,2022-11-01T04:30:04

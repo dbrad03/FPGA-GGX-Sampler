@@ -85,10 +85,36 @@ apply_bd_automation -rule xilinx.com:bd_rule:processing_system7 \
 # HP1 as well as HP0: MM2S and S2MM get a slave port each. Sharing one port is
 # what made the automation build axi_mem_intercon's crossbar, and that crossbar
 # held 1008 failing endpoints at -1.718.
+# CLOCKS: pinned to what the BOARD actually does, not what PCW models.
+#
+# This block used to ask for PCW_FPGA{0,1}_PERIPHERAL_FREQMHZ {150}/{200} and got
+# neither. The Zybo's PYNQ image boots the IO PLL at 1000 MHz (fdiv 30) while
+# Vivado's PS7 preset models 1200 (FBDIV 36), so identical divisors land every
+# FCLK at 0.8333x: the infra clock ran 125 where the tool said 150, and the
+# datapath ran 166.667 where the tool said 200. The generated constraints were
+# fiction in both directions. See docs/handoff.md ("THE PL IS UNDERCLOCKED") and
+# the long comment in build_bd_project_2clk.tcl, which this mirrors.
+#
+#   FCLK0 infra  divisors 4x2 = 8  ->  1000/8 = 125.000 MHz
+#   FCLK1 dpath  divisors 5x1 = 5  ->  1000/5 = 200.000 MHz
+#
+# Divisors rather than a requested frequency, because PCW turns a frequency into
+# divisors, never exceeds the request, and never uses a divisor of 1 -- which is
+# how asking for 200 produced 3x2=6 instead of the 5 that 200 MHz needs.
+#
+# CONSEQUENCE FOR COMPARISONS: a two-Lane number built from this script is now
+# comparable to f200 (+0.107) and NOT to the ic2 row (+0.021) in docs/handoff.md,
+# because those were built under the old clock model. The recorded two-Lane
+# -0.164 predates this AND was one unswept strategy on a design whose
+# strategy spread is +-0.14 ns. Re-measure with a full sweep before quoting it.
 set_property -dict [list \
-  CONFIG.PCW_FPGA0_PERIPHERAL_FREQMHZ {150} \
   CONFIG.PCW_EN_CLK1_PORT {1} \
-  CONFIG.PCW_FPGA1_PERIPHERAL_FREQMHZ {200} \
+  CONFIG.PCW_OVERRIDE_BASIC_CLOCK {1} \
+  CONFIG.PCW_IOPLL_CTRL_FBDIV {30} \
+  CONFIG.PCW_FCLK0_PERIPHERAL_DIVISOR0 {4} \
+  CONFIG.PCW_FCLK0_PERIPHERAL_DIVISOR1 {2} \
+  CONFIG.PCW_FCLK1_PERIPHERAL_DIVISOR0 {5} \
+  CONFIG.PCW_FCLK1_PERIPHERAL_DIVISOR1 {1} \
   CONFIG.PCW_USE_S_AXI_HP0 {1} \
   CONFIG.PCW_USE_S_AXI_HP1 {1} \
   CONFIG.PCW_USE_S_AXI_HP2 {1} \
@@ -317,6 +343,36 @@ set_property top design_1_wrapper [current_fileset]
 add_files -fileset constrs_1 -norecurse $origin/vivado/ggx_bd_pblocks.xdc
 update_compile_order -fileset sources_1
 
-puts "BD_ACHIEVED_FCLK0_MHZ [get_property CONFIG.PCW_FPGA0_PERIPHERAL_FREQMHZ $ps]"
-puts "BD_ACHIEVED_FCLK1_MHZ [get_property CONFIG.PCW_FPGA1_PERIPHERAL_FREQMHZ $ps]"
+# These two lines used to read PCW_FPGA{0,1}_PERIPHERAL_FREQMHZ -- the same
+# properties this script used to SET -- and label the result "ACHIEVED". A
+# readback of your own request cannot disagree with you, so it printed 150/200
+# no matter what the hardware did. The real frequency is PLL / (DIV0 * DIV1).
+# Mirrors build_bd_project_2clk.tcl; keep the two in step.
+set _xtal [get_property CONFIG.PCW_CRYSTAL_PERIPHERAL_FREQMHZ $ps]
+set _fbdiv [get_property CONFIG.PCW_IOPLL_CTRL_FBDIV $ps]
+if {$_xtal eq "" || $_fbdiv eq "" || $_fbdiv == 0} {
+  error "cannot compute achieved FCLKs: crystal='$_xtal' iopll_fbdiv='$_fbdiv'.\
+         Do NOT fall back to the requested frequency -- that is the bug this replaced."
+}
+set _pll [expr {double($_xtal) * $_fbdiv}]
+puts "BD_IO_PLL_MHZ $_pll  (crystal $_xtal x fbdiv $_fbdiv)"
+
+array set _want {0 125.0 1 200.0}
+foreach _i {0 1} {
+  set _d0 [get_property CONFIG.PCW_FCLK${_i}_PERIPHERAL_DIVISOR0 $ps]
+  set _d1 [get_property CONFIG.PCW_FCLK${_i}_PERIPHERAL_DIVISOR1 $ps]
+  set _got [expr {$_pll / (double($_d0) * $_d1)}]
+  puts [format "BD_ACHIEVED_FCLK%d_MHZ %.6f  (divisors %sx%s, intended %s)" \
+        $_i $_got $_d0 $_d1 $_want($_i)]
+  if {abs($_got - $_want($_i)) > 0.5} {
+    error "FCLK$_i divisors ${_d0}x${_d1} on a $_pll MHz PLL give $_got MHz,\
+           intended $_want($_i). Refusing to build a design whose clocks are not\
+           the ones its numbers will be attributed to."
+  }
+}
+if {abs($_pll - 1000.0) > 1.0} {
+  error "IO PLL modelled at $_pll MHz. The PYNQ image boots it at 1000 MHz\
+         (fbdiv 30) and a bitstream cannot change that, so any other value makes\
+         every generated clock constraint fiction. Set PCW_IOPLL_CTRL_FBDIV 30."
+}
 puts "BD_PROJECT_CREATED $proj/ggx_bd.xpr"

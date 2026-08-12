@@ -209,12 +209,40 @@ on the board on 2026-08-12, never copied back — which is why `2380214` says a
 soak "is running" and no result file accompanied it. The board's clock stamps
 2022, so trust the manifest tag and git SHA rather than the CSV timestamps.
 
-### 7.3 Still not measured
+### 7.3 Throughput — RE-MEASURED 2026-08-12, and it reproduces exactly
 
-- A tracked board-throughput CSV for `f200`. The 197.0 MSample/s figure is
-  recorded in `2380214` and `docs/handoff.md` but never landed in
-  `sw/results/`, unlike every other board number in this file. Re-run
-  `sw/ggx_c_bench.py` against `f200` to close that gap.
+`sw/results/c_bench__ggx_2clk_125_200_f200.csv`, n=65,536, 200 iterations:
+
+| | |
+|---|---|
+| min / p50 / p99 | 332.59 / **332.65** / 334.63 us |
+| achieved clocks | **125.000 MHz infra / 200.000 MHz datapath**, read from the SLCR dividers |
+| theoretical at II=1 | 327.7 us |
+| duty cycle | **98.5%** |
+| end to end | **197.0 MSample/s** |
+| payload | 65,536/65,536 non-zero, 1,000 distinct in the first 1,000 |
+
+p50 agrees with `2380214`'s 332.68 us to 0.03 us, on a fresh boot and a fresh
+overlay load, with `GGX_FCLK1_DIV` unset so the clocks come from the bitstream.
+
+**Why this needed a re-run at all:** `ggx_c_bench.py` only ever *printed*. That is
+why 197.0 MSample/s lived in a commit message and `docs/handoff.md` while every
+other board number in this file sat in `sw/results/` with its manifest attached.
+The script now writes a stamped CSV via `ggx_common.write_rows`.
+
+**And the recomputation is not cosmetic.** `sw/c/ggx_bench.c` hardcodes
+"streaming at 200 MSample/s would be 327.7 us" — an *assumed* clock, which is the
+exact error §7 exists to document. The Python side now derives the theoretical
+time as `n / <achieved datapath clock>` from the dividers, so if the board is ever
+clocked at something other than what the manifest claims, the duty figure moves
+instead of silently staying at 98.5%.
+
+Note the `max` column (up to 1868 us across runs) is scheduler noise on a
+non-realtime Linux; p50 and p99 are within 2 us of each other and are the figures
+to quote.
+
+### 7.4 Still not measured
+
 - HP1's 1200 MB/s ceiling — still unmeasurable, now with an 800 MB/s source.
 
 > **Two different LUT numbers, both correct.** The manifest counts LUT
