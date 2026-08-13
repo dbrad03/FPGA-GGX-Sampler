@@ -588,54 +588,112 @@ says that is the wrong move."
 The governing equation, and it is not complicated:
 
 ```
-rays/s  =  clock / (nodes per ray)
+rays/s  =  clock / (node visits + triangle tests)
 ```
 
-with a pipelined slab test doing about one node per cycle in steady state. At
-200 MHz and 20 to 60 nodes per ray for a moderate scene, one unit does 3.3 to
-10 Mray/s. Three units do 10 to 30.
+**These are measured now, not estimated.** I built the BVH and traced a 720p
+frame of Sponza in software: 41 node visits and 7 triangle tests per primary
+ray, 57 and 12 per GGX bounce ray. At 200 MHz that is **4.2 Mray/s per unit on
+primaries and 2.9 on bounce rays**; three units do 12.4 and 8.6.
+
+**Say "visits", and be ready for the follow-up.** A traversal engine fetches
+*both* children of every interior node and slab-tests them together, so the raw
+trace shows 83 and 115 node *fetches* per ray. The scoping estimate budgets a
+slab test that does two boxes in parallel, so a visit is one cycle, not two.
+Published nodes-per-ray figures are almost always visits and almost never say
+so. If someone quotes 40 nodes per ray at me, we agree — that is 41.
 
 Against that, the Lane supplies **200 MSample/s** in the fabric.
 
-So one Lane oversupplies one traversal unit by **20 to 60x**. Even three units
-at an optimistic 20 nodes per ray is still a **6.7x** oversupply. A second Lane
-would double a supply that is already far past what anything on this die can
-consume, and spend 79 DSPs that traversal wants.
+So one Lane oversupplies one traversal unit by **48 to 70x**. Even three units
+on bounce rays is a **23x** oversupply. A second Lane would double a supply that
+is already far past what anything on this die can consume, and spend 79 DSPs
+that traversal wants. Measuring made this argument stronger, not weaker.
 
-**The reality check, if someone asks whether this is useful.** 1080p at 60 Hz
-and one sample per pixel is 124 Mray/s. No configuration of this die gets there.
-Three units at 40 nodes/ray is about 15 Mray/s, roughly 1080p at 7 fps. The
-performance envelope is set by traversal, not by sampling, which is the same
-conclusion arrived at from the other direction.
+**The reality check, if someone asks whether this is useful.** 720p at 30 Hz
+with one bounce per pixel is 27.6 Mray/s, which is **10 traversal units, and
+three fit**. 1080p60 at 1 spp is 124 Mray/s — 43 units, about 1,600 DSPs against
+220. The envelope is set by traversal compute, not by sampling and not by the
+cache, which is the same conclusion arrived at from the other direction.
+
+**If asked what the estimate got wrong.** Almost nothing on rate — ADR-0004
+guessed 5 Mray/s per unit and the measurement is 4.2 and 2.9. What it got wrong
+was the memory story: it assumed traversal would be latency-bound and that
+pinning the top of the tree in BRAM was the lever. Both are false. Sixty-four
+rays in flight cost about 1e-5 of hit rate, so the latency hides; and at equal
+BRAM, pinning loses to just making the cache bigger, because LRU already keeps
+the top of the tree resident. The lever that does work is sorting bounce rays by
+direction — three bits of sort, 95% to 98.6% hit rate.
 
 ---
 
-## 21 · Direction — what I would build, in order
+## 21 · Direction — what that actually renders
 
-**One line.** "And the first step is not RTL."
+**One line.** "So what does that get you? Not 1080p60. But not nothing either."
 
-Free after one Lane: 7,331 slices, 141 DSPs, 130 BRAMs, all four PLLs. Note
-BRAM is almost untouched, which matters because the top few levels of a BVH are
-exactly what you want to keep in on-chip memory.
+The three units that fit deliver **12.4 Mray/s on primary rays** and **8.6 with
+one GGX bounce**. Two headline frames:
+
+- **848x480 at 30 fps**, primary rays only — real-time ray-traced visibility
+  with hardware GGX shading.
+- **A converged 720p still, 256 samples per pixel, in 27 seconds.** This is the
+  one I would lead with in a graphics room, because convergence quality is
+  exactly what the Sobol and Owen front end buys over an LFSR, and slide 06
+  already measured that advantage.
+
+**The honest ceiling.** 720p30 with a bounce is 27.6 Mray/s — ten units, and
+three fit. Short by 3.3x, and the shortfall is traversal compute. Not the
+sampler, and not the cache.
+
+**Be ready for "why not just add more units".** Because 38 DSPs each is itself
+still an estimate, and it is the next thing I would measure. Folding the sampler
+the way I folded the inverse square root would free about 59 DSPs — one and a
+half more units — and takes 640x360 with a bounce from 22 fps to 30. That is the
+honest path to a real-time frame, and it is a sampler change, not a traversal
+change.
+
+**What does not exist yet.** Shading past the half-vector, a framebuffer,
+triangle streaming, and any display path — there is no HDMI or VDMA in this
+design at all. Frames would go to a DDR framebuffer and out over the DMA path
+that already works. I would rather say that than imply a monitor plugs in.
+
+---
+
+## 22 · Direction — what I would build, in order
+
+**One line.** "And the first step was not RTL."
+
+Free after one Lane: 7,331 slices, 141 DSPs, 130 BRAMs, all four PLLs.
 
 The order:
 
-1. **A software cache-hit-rate study on a real scene.** Nodes-per-ray and miss
-   rate set every number on the previous slide, and I have not measured them.
-   Everything in section 2 of the scoping document is an estimate and flagged as
-   one.
+1. **A software cache-hit-rate study on a real scene.** ~~Not measured~~ —
+   **done.** Built the BVH, traced Sponza and the Stanford bunny at 720p, and
+   replayed the node-access trace through an LRU cache. It set every number on
+   the previous two slides, and it changed three of the four things I thought I
+   knew about the memory system.
 2. **Synthesise one slab test out of context**, to replace the area estimate
-   with a measurement. This project has already been burned once by an area
-   guess that was 5x pessimistic.
+   with a measurement. **This is now the top item** — with the study done, the
+   38-DSP figure is the last unmeasured number in the chain, and unit count is
+   what every verdict turns on. This project has already been burned once by an
+   area guess that was 5x pessimistic, so it may well buy units rather than cost
+   them.
 3. **One traversal unit in the block design**, fed straight from the Lane rather
    than round-tripping through DDR, and re-sweep the implementation strategy
    because it is a large netlist change.
-4. **Scale against slices and BRAM**, not DSP, per the previous slide.
+4. **Scale against slices and BRAM**, not DSP, per slide 18.
 
 **Why this order and not "just build it".** Same lesson as the rest of the deck:
-the cheap measurement first. If nodes-per-ray turns out to be 60 rather than 20,
-the whole design point moves, and I would rather find that out in an afternoon
-of Python than after a month of RTL.
+the cheap measurement first. It cost an afternoon and no RTL, and it overturned
+the plan to pin the top of the tree in BRAM — which would have been a fixed
+architectural decision, baked into the memory system, and wrong. Finding that in
+Python is worth a month of not finding it in Vivado.
+
+**If asked what it changed.** Three things. Traversal is bandwidth-bound, not
+latency-bound. Pinning the top of the tree loses to simply making the cache
+bigger. And primary rays barely need a cache at all — 32 KB gets 98.8%, so the
+cache is a bounce-ray problem, and the fix for bounce rays is sorting them, not
+enlarging it.
 
 ---
 
@@ -689,6 +747,23 @@ producing one sample per clock at 200 MHz, so the remaining headroom is host
 overhead, not the datapath. The useful comparison is not against a CPU but
 against the consumer: it is far more supply than a traversal unit on this die
 can absorb.
+
+**"Can it actually render anything?"** Yes, and I measured what. Three traversal
+units fit alongside the Lane and deliver 12.4 Mray/s on primary rays — that is
+848x480 at 30 fps of real-time ray-traced visibility, GGX-shaded. With a bounce
+per pixel it is 512x288 at 35 fps, or a converged 720p still at 256 spp in 27
+seconds. What it does not reach is 720p30 with a bounce; that needs ten units.
+The gap is traversal compute, not the sampler. And to be clear about scope:
+there is no display path in the design — frames would go to a DDR framebuffer
+and out over the DMA that already works.
+
+**"Isn't the cache the real problem?"** That was my assumption too, and it is
+wrong for two of the three cases. Primary rays get 98.8% from 32 KB. Bounce
+rays are the problem, and the fix is not a bigger cache — it is sorting them by
+direction before traversal, which is three bits of sort and takes the hit rate
+from 95% to 98.6%. The thing I got most wrong was planning to pin the top of the
+tree in BRAM: measured at equal BRAM, that loses to simply making the cache
+bigger, because LRU keeps the top of the tree resident anyway.
 
 **"Why a Zybo Z7-20?"** It is what I have. The design targets a −1 speed grade
 part, which is the harder case; the AXI infrastructure not making 200 MHz on

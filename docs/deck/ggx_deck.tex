@@ -393,22 +393,21 @@ it is the part that becomes hardware.}
                   left=8pt, right=8pt, top=6pt, bottom=6pt]
 \ttfamily\scriptsize
 \begin{tabular*}{\linewidth}{@{}l@{\extracolsep{\fill}}rr@{}}
-\color{muted}NODES / RAY & \color{muted}1 UNIT & \color{muted}3 UNITS\\[4pt]
-20 & 10.0 Mray/s & 30.0 Mray/s\\[3pt]
-40 &  5.0 Mray/s & 15.0 Mray/s\\[3pt]
-60 &  3.3 Mray/s & 10.0 Mray/s\\[5pt]
+\color{muted}SPONZA, MEASURED & \color{muted}1 UNIT & \color{muted}3 UNITS\\[4pt]
+primary rays   & 4.2 Mray/s & 12.4 Mray/s\\[3pt]
++ 1 GGX bounce & 2.9 Mray/s &  8.6 Mray/s\\[5pt]
 \color{muted}SAMPLE SUPPLY & & \num{200 MSample/s}\\
 \end{tabular*}
 \end{tcolorbox}
-\subnote{rays/s = clock / nodes per ray, so traversal is set by the scene, not
-by the clock.}
+\subnote{rays/s = clock / (node visits + triangle tests). Traced at 720p, not
+estimated: 41 visits and 7 triangle tests per primary ray, 57 and 12 per bounce.}
 \end{column}
 \begin{column}{0.45\textwidth}
 \vspace{-2pt}
 \begin{darkbox}[the oversupply]
-One Lane already feeds one traversal unit \textbf{20 to 60$\times$} faster than
-it can consume. Even three units at an optimistic 20 nodes per ray is a
-\textbf{6.7$\times$} oversupply.
+One Lane already feeds one traversal unit \textbf{48 to 70$\times$} faster than
+it can consume. Even three units on bounce rays is a \textbf{23$\times$}
+oversupply.
 
 \vspace{4pt}
 So a second Lane doubles a supply that is not scarce, and spends 79 DSPs that
@@ -427,33 +426,33 @@ traversal wants.
                   left=8pt, right=8pt, top=6pt, bottom=6pt]
 \ttfamily\scriptsize
 \begin{tabular*}{\linewidth}{@{}l@{\extracolsep{\fill}}r@{}}
-\color{muted}REAL TIME, 1 SPP & \color{muted}AT 15 MRAY/S\\[4pt]
-320$\times$240 & \pos{195 fps}\\[3pt]
-480p           & \pos{49 fps}\\[3pt]
-720p           & 16 fps\\[3pt]
-1080p          & 7 fps\\[6pt]
-\color{muted}OFFLINE, ONE 1080p FRAME & \\[4pt]
-16 spp         & 2.2 s\\[3pt]
-64 spp         & \pos{8.8 s}\\[3pt]
-256 spp        & 35 s\\
+\color{muted}PRIMARY RAYS & \color{muted}AT 12.4 MRAY/S\\[4pt]
+320$\times$240 & \pos{162 fps}\\[3pt]
+848$\times$480 & \pos{31 fps}\\[3pt]
+720p           & 13 fps\\[6pt]
+\color{muted}PRIMARY + 1 GGX BOUNCE & \color{muted}AT 5.1 MPX/S\\[4pt]
+512$\times$288 & \pos{35 fps}\\[3pt]
+640$\times$360 & 22 fps\\[3pt]
+720p           & 5.5 fps\\[6pt]
+\color{muted}OFFLINE, 720p AT 256 SPP & \pos{27 s}\\
 \end{tabular*}
 \end{tcolorbox}
-\subnote{Three units at 40 nodes per ray. Estimated, and the node count is the
-part I have not measured.}
+\subnote{Three units, traced on Sponza at 720p. The cache is measured too:
+99.9\% hit on primaries, 98.6\% on bounce rays once they are sorted.}
 \end{column}
 \begin{column}{0.45\textwidth}
 \vspace{-2pt}
 \begin{darkbox}[the honest ceiling]
-1080p at 60\,Hz and 1 spp is \textbf{124 Mray/s}. That is 25 traversal units,
-about \textbf{950 DSPs}. The die has 220.
+720p at 30\,Hz with one bounce is \textbf{27.6 Mray/s} --- \textbf{10 traversal
+units}. Three fit. 1080p60 at 1 spp is 124 Mray/s, or about \textbf{1,600 DSPs}
+against the 220 this die has.
 
 \vspace{4pt}
-Out of reach by roughly 4$\times$ on area alone, before a single cache miss is
-counted.
+The limit is traversal compute, not the sampler and not the cache.
 
 \vspace{4pt}
-What it does reach is \textbf{480p interactive}, or a 1080p frame at 64 spp in
-under ten seconds. That is a working ray tracer.
+What it does reach is \textbf{848$\times$480 at 30 fps}, or a converged 720p
+still in under half a minute. That is a working ray tracer.
 \end{darkbox}
 \end{column}
 \end{columns}
@@ -544,6 +543,9 @@ CPU baseline            & 6.42 M samples/s           & bench/benchmark.cpp, O3\\
 QMC vs PRNG slope       & $-$0.676 vs $-$0.506       & sim/qmc\_convergence.py\\
 Oct32 error, 16 bit     & 0.0029 deg p99             & sim/oct32\_model.py\\
 Two Lanes               & slice 86.9\%, WNS $-$0.164 & built, not estimated\\
+Nodes/ray, Sponza       & 41 visits, 57 on bounce    & bvh\_nodes\_per\_ray.csv\\
+Node cache, 585 KB      & 99.93\% / 98.59\% sorted   & bvh\_cache\_hits.csv\\
+Traversal unit          & 4.15 / 2.88 Mray/s         & bvh\_throughput.csv\\
 \end{tabular}
 \end{tcolorbox}
 \end{frame}

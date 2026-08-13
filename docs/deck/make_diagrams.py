@@ -462,9 +462,13 @@ def dia_bvh():
                                  zorder=4, shrinkA=0, shrinkB=0))
     caption(ax, 52, 24.2, "miss", MUTED, 7, ha="right")
 
-    caption(ax, 75, 1.2, "one slab test per cycle when pipelined", INK, 8,
+    # Both children are tested together -- the scoping estimate budgets a
+    # 2-box-parallel slab test -- so a cycle is one node VISIT, not one node
+    # fetched. Measured, Sponza is 41 visits and 7 triangle tests per primary
+    # ray; writing "clock / nodes-per-ray" here invites the 2x confusion.
+    caption(ax, 75, 1.2, "one node visit per cycle when pipelined", INK, 8,
             weight="bold")
-    caption(ax, 75, -2.4, "so rays/s = clock / nodes-per-ray")
+    caption(ax, 75, -2.4, "so rays/s = clock / (visits + triangle tests)")
 
     save(fig, "dia_bvh")
 
