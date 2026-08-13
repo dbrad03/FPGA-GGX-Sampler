@@ -5,11 +5,20 @@
 // reference. This is the other half -- something to actually look at and move
 // through, with the comparison live rather than in a CSV.
 //
-// The H key switches the traversal between double precision and the arithmetic
-// hdl/axis_bvh_slab2.sv implements, mid-flight. The picture does not change --
-// that is the measured result, and being able to hammer the key and watch it
-// not change is the point -- while the node and triangle counters in the title
-// bar move by the measured x1.027 and x1.26.
+// THE FPGA IS NOT INVOLVED. Nothing here talks to a board, and the board could
+// not do this yet: only the slab test exists in RTL, and there is no ray setup,
+// no traversal FSM, no node cache, no Moller-Trumbore and no display path.
+//
+// What the H key switches is the ARITHMETIC. "FPGA" mode runs bvh/quant.hpp, a
+// bit-exact software model of what hdl/axis_bvh_slab2.sv computes -- the same
+// model that chose the RTL's widths, that sim/slab_model.py is checked bit-exact
+// against, and that the RTL is in turn checked against over 12,488 beats. So it
+// is a defensible claim about what the hardware's arithmetic PRODUCES, on a CPU,
+// and it is not a hardware demo. The HUD says so.
+//
+// The picture does not change when you press it -- that is the measured result,
+// and being able to hammer the key and watch it not change is the point -- while
+// the node and triangle counters move by the measured x1.027 and x1.26.
 //
 // ---------------------------------------------------------------------------
 // Why there is a preview mode
@@ -62,6 +71,27 @@
 #include "rays.hpp"
 #include "shade.hpp"
 #include "vec.hpp"
+
+// A tone-map + gamma lookup, because std::pow three times per pixel is 12.3 ms
+// a frame at 640x360 -- measured, and 14% of the frame before any of it was
+// spent on rays. ACES maps into [0,1] cheaply, so only the gamma needs the
+// table. write_ppm() keeps the exact pow: a saved image is not a hot path.
+struct SrgbLut {
+    static constexpr int N = 4096;
+    uint8_t t[N];
+    SrgbLut() {
+        for (int i = 0; i < N; ++i) {
+            double v = std::pow(double(i) / (N - 1), 1.0 / 2.2);
+            int b = int(v * 255.0 + 0.5);
+            t[i] = uint8_t(b < 0 ? 0 : (b > 255 ? 255 : b));
+        }
+    }
+    uint8_t operator()(double linear, double exposure) const {
+        double a = aces(linear * exposure);          // already clamped to [0,1]
+        int i = int(a * (N - 1) + 0.5);
+        return t[i < 0 ? 0 : (i >= N ? N - 1 : i)];
+    }
+};
 
 // ---------------------------------------------------------------------------
 // A fly camera, as opposed to bvh/rays.hpp's framed one
@@ -134,7 +164,8 @@ inline Hit trace_one(const Scene& sc, const Ray& r, bool hardware, RayStats& rs)
 // of anything -- it is a picture to navigate by, and it is labelled PREVIEW in
 // the title bar so it cannot be mistaken for a render.
 inline Vec3 shade_preview(const Scene& sc, const Ray& primary, bool hardware,
-                          uint32_t px, uint32_t py, uint32_t frame, RayStats& rs) {
+                          uint32_t px, uint32_t py, uint32_t frame, bool want_ao,
+                          RayStats& rs) {
     Hit hit = trace_one(sc, primary, hardware, rs);
     if (!hit.valid()) return sc.sky.sky_only(primary.d);
 
@@ -154,7 +185,13 @@ inline Vec3 shade_preview(const Scene& sc, const Ray& primary, bool hardware,
     }
 
     // One cosine-weighted ambient-occlusion ray, so surfaces have depth rather
-    // than reading as flat shading.
+    // than reading as flat shading. Dropped while the camera is actually
+    // moving: it is a third of the ray budget, and nobody is studying contact
+    // shadows mid-flight.
+    if (!want_ao) {
+        Vec3 flat = sc.sky.sky_only(n);
+        return sc.mat.albedo * (flat + sc.sky.sun_colour * (sun * 0.06));
+    }
     double u1, u2;
     scrambled_sobol2d(frame, hash_combine(px, py, 0x9E3779B9u), u1, u2);
     Vec3 t, b;
@@ -271,6 +308,7 @@ static void usage() {
         "  --exposure E                 (default 0.5)\n"
         "  --leaf N                     max primitives per leaf (default 4)\n"
         "  --threads N                  default: hardware concurrency\n"
+        "  --preview-scale N            trace at 1/N res while moving (default 2)\n"
         "  --frames N                   render N frames, save the last, exit\n"
         "                               (headless check: SDL_VIDEODRIVER=dummy)\n"
         "  --save PATH                  where --frames writes (default bvh/out/viewer.ppm)\n"
@@ -287,7 +325,7 @@ static void usage() {
 
 int main(int argc, char** argv) {
     std::string scene, camera_mode = "exterior", save_path = "bvh/out/viewer.ppm";
-    int frames_limit = 0;
+    int frames_limit = 0, preview_scale = 2;
     bool start_hardware = false, start_path = false;
     int width = 960, height = 540, leaf = 4, depth = 3;
     double alpha = 0.35, exposure = 0.5;
@@ -306,6 +344,7 @@ int main(int argc, char** argv) {
         else if (a == "--exposure") exposure = std::atof(next());
         else if (a == "--leaf") leaf = std::atoi(next());
         else if (a == "--threads") nthreads = std::atoi(next());
+        else if (a == "--preview-scale") preview_scale = std::atoi(next());
         else if (a == "--frames") frames_limit = std::atoi(next());
         else if (a == "--save") save_path = next();
         else if (a == "--hardware") start_hardware = true;
@@ -344,8 +383,12 @@ int main(int argc, char** argv) {
     SDL_Renderer* ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED);
     SDL_Texture* tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888,
                                          SDL_TEXTUREACCESS_STREAMING, width, height);
+    // While the camera moves, trace at 1/scale resolution and upscale on blit.
+    // Four times fewer rays for a preview nobody is inspecting closely, which is
+    // the single biggest lever here: tracing is ~86% of the frame.
     std::vector<Vec3> accum(size_t(width) * height, Vec3{0, 0, 0});
     std::vector<uint32_t> pixels(size_t(width) * height, 0);
+    const SrgbLut srgb;
     uint32_t accum_spp = 0;
     uint32_t frame_id = 0;
     bool hardware = start_hardware, path_mode = start_path;
@@ -431,9 +474,18 @@ int main(int argc, char** argv) {
         const bool preview = !path_mode || moved;
         const uint32_t sample_index = accum_spp;
 
-        parallel_rows(height, nthreads, [&](int y) {
+        // Moving: coarse and cheap. Still: full resolution, and in path mode
+        // accumulating. The scale only ever applies to preview frames, so a
+        // converging image is never built from upscaled samples.
+        const int scale = (preview && moved) ? preview_scale : 1;
+        const int rw = (width + scale - 1) / scale;
+        const int rh = (height + scale - 1) / scale;
+        const bool want_ao = !moved;
+
+        parallel_rows(rh, nthreads, [&](int ry) {
             RayStats rs;
-            for (int x = 0; x < width; ++x) {
+            for (int rx = 0; rx < rw; ++rx) {
+                int x = rx * scale, y = ry * scale;
                 double jx = 0.5, jy = 0.5;
                 if (!preview) {
                     scrambled_sobol2d(sample_index,
@@ -442,29 +494,41 @@ int main(int argc, char** argv) {
                 }
                 Ray ray = cam.generate(x, y, width, height, jx, jy);
                 Vec3 c = preview
-                    ? shade_preview(sc, ray, hardware, uint32_t(x), uint32_t(y), frame_id, rs)
+                    ? shade_preview(sc, ray, hardware, uint32_t(x), uint32_t(y), frame_id,
+                                    want_ao, rs)
                     : shade_path(sc, ray, hardware, uint32_t(x), uint32_t(y),
                                  sample_index, depth, rs);
-                size_t i = size_t(y) * width + x;
-                if (preview) accum[i] = c;
-                else accum[i] = accum[i] + c;
+                if (scale == 1) {
+                    size_t i = size_t(y) * width + x;
+                    if (preview) accum[i] = c;
+                    else accum[i] = accum[i] + c;
+                } else {
+                    // Splat the coarse sample over its block; the next still
+                    // frame overwrites it at full resolution.
+                    for (int dy = 0; dy < scale && y + dy < height; ++dy)
+                        for (int dx = 0; dx < scale && x + dx < width; ++dx)
+                            accum[size_t(y + dy) * width + x + dx] = c;
+                }
             }
             fs.nodes += rs.nodes;
             fs.tris += rs.tri_tests;
-            fs.rays += uint64_t(width);
+            fs.rays += uint64_t(rw);
         });
 
         if (preview) accum_spp = 1;
         else accum_spp++;
 
         double inv = 1.0 / double(accum_spp);
-        for (size_t i = 0; i < accum.size(); ++i) {
-            const Vec3& c = accum[i] * inv;
-            pixels[i] = (uint32_t(0xFF) << 24) |
-                        (uint32_t(to_srgb_byte(c.x, exposure)) << 16) |
-                        (uint32_t(to_srgb_byte(c.y, exposure)) << 8) |
-                        uint32_t(to_srgb_byte(c.z, exposure));
-        }
+        parallel_rows(height, nthreads, [&](int y) {
+            for (int x = 0; x < width; ++x) {
+                size_t i = size_t(y) * width + x;
+                Vec3 c = accum[i] * inv;
+                pixels[i] = (uint32_t(0xFF) << 24) |
+                            (uint32_t(srgb(c.x, exposure)) << 16) |
+                            (uint32_t(srgb(c.y, exposure)) << 8) |
+                            uint32_t(srgb(c.z, exposure));
+            }
+        });
         SDL_UpdateTexture(tex, nullptr, pixels.data(), width * int(sizeof(uint32_t)));
         SDL_RenderCopy(ren, tex, nullptr, nullptr);
         SDL_RenderPresent(ren);
@@ -498,7 +562,8 @@ int main(int argc, char** argv) {
             std::snprintf(title, sizeof(title),
                           "bvh viewer  |  %s  |  %s  |  %.1f fps  |  %.1f node fetches/ray  "
                           "|  %.2f tri tests/ray  |  %u spp%s",
-                          hardware ? "FPGA fixed-point [H]" : "double reference [H]",
+                          hardware ? "FPGA arithmetic (CPU model) [H]"
+                                   : "double reference [H]",
                           preview ? "PREVIEW [P]" : "path traced [P]", fps,
                           double(fs.nodes.load()) / double(rays),
                           double(fs.tris.load()) / double(rays),
