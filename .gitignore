@@ -54,6 +54,7 @@ bvh/trace
 bvh/replay
 bvh/quant
 bvh/render
+bvh/viewer
 bvh/assets/
 bvh/out/
 

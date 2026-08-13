@@ -7,6 +7,9 @@
 #   quant   the fixed-point width sweep behind BVH_SCOPING.md S2a
 #   render  a path tracer that renders a scene in double precision AND in the
 #           arithmetic hdl/axis_bvh_slab2.sv implements, then diffs them
+#   viewer  the same renderer, interactive -- `make viewer`, needs SDL2. Kept a
+#           SEPARATE target on purpose: SDL2 is the only dependency anything
+#           here has, and plain `make` must not acquire it.
 #
 #   make            build every tool
 #   make verify     fetch scenes if needed, then run the brute-force gate
@@ -26,12 +29,13 @@ TRACE  := $(DIR)trace
 REPLAY := $(DIR)replay
 QUANT  := $(DIR)quant
 RENDER := $(DIR)render
+VIEWER := $(DIR)viewer
 OUT    := $(DIR)out
 ASSETS := $(DIR)assets
 
 HDRS := $(DIR)bvh.hpp $(DIR)obj.hpp $(DIR)ggx.hpp $(DIR)vec.hpp $(DIR)rays.hpp $(DIR)quant.hpp $(DIR)shade.hpp
 
-.PHONY: all clean verify traces scenes renders
+.PHONY: all clean verify traces scenes renders viewer
 
 all: $(TRACE) $(REPLAY) $(QUANT) $(RENDER)
 
@@ -46,6 +50,14 @@ $(QUANT): $(DIR)quant.cpp $(HDRS)
 
 $(RENDER): $(DIR)render.cpp $(HDRS)
 	$(CXX) $(CXXFLAGS) -o $@ $< $(LDFLAGS)
+
+# Not in `all`: this is the one thing in bvh/ with a dependency beyond a
+# compiler and pthreads, and that is worth keeping visible.
+viewer: $(VIEWER)
+
+$(VIEWER): $(DIR)viewer.cpp $(HDRS)
+	@pkg-config --exists sdl2 || { echo "SDL2 not found -- install it, or use bvh/render for stills"; exit 1; }
+	$(CXX) $(CXXFLAGS) -o $@ $< $(LDFLAGS) $$(pkg-config --cflags --libs sdl2)
 
 scenes:
 	@$(DIR)fetch_scenes.sh
@@ -74,4 +86,4 @@ renders: $(RENDER) scenes
 	          --exposure 0.35 --mode both --oct32 --out $(OUT)
 
 clean:
-	rm -f $(TRACE) $(REPLAY) $(QUANT) $(RENDER)
+	rm -f $(TRACE) $(REPLAY) $(QUANT) $(RENDER) $(VIEWER)

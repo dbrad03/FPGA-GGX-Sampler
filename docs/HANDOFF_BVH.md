@@ -157,6 +157,39 @@ scene (an OBJ has no materials), geometric normals (`bvh/obj.hpp` does not read
 `vn`, so curved surfaces are faceted), and a sky-plus-sun for light (an OBJ has
 no emitters).
 
+### The viewer
+
+`bvh/viewer.cpp` is the renderer made interactive: `make -C bvh viewer` (needs
+SDL2, and is a SEPARATE target so plain `make` keeps bvh/'s zero-dependency
+property), then
+
+    bvh/viewer --scene bvh/assets/sponza.obj --camera interior
+
+WASD + mouse to fly, **H toggles the traversal between double precision and the
+FPGA's fixed-point arithmetic mid-flight**, P switches preview to progressive
+path tracing, F saves a frame. Stats are in the window title -- no font
+dependency.
+
+Measured: **11 fps at 640x360** in preview mode, and the H key moves the counter
+from 267.3 to 273.7 node fetches per ray (x1.024, against the x1.027 the study
+measured) while the picture does not change at all. That is the whole BVH result
+in a form you can hammer a key at.
+
+`--frames N --save PATH` runs the loop headlessly under
+`SDL_VIDEODRIVER=dummy`, which is how the viewer is checked without a window;
+its path-traced accumulation reproduces `bvh/render`'s image exactly at the same
+pose, which is what verifies the fly camera against the framed one.
+
+**`trace_one()` is deliberately the only place that knows how a ray gets
+traversed.** An FPGA backend -- ship the camera to the PL, let the traversal
+units render into DDR, pull the frame back over the S2MM path that already works
+-- lands there without touching the camera, accumulation, input or HUD. Per
+`BVH_CACHE_STUDY.md` §4a, 848x480p30 primary-only is reachable on the three
+units that fit, which is this viewer's preview mode at roughly this resolution.
+What stands in the way is not the traversal budget, it is that ray setup, the
+FSM and stack, the node cache and Moller-Trumbore are all still unbuilt, and
+there is no display path in the repo at all.
+
 ### Next task: Möller-Trumbore, same treatment
 
 It is 20 of the 38 DSP and ~2,500 of the ~6,200 LUT — the largest unmeasured
