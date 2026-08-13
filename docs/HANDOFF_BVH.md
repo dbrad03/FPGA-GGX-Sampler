@@ -11,10 +11,11 @@ carry pointers to it. Everything below is a summary of that document; when they
 disagree, the document and the CSVs win.
 
 Nothing is pushed. The RTL repo is ~166 commits ahead of origin on
-`milestone-followup`. The study is committed nowhere yet — `bvh/`,
-`sim/bvh_cache_study.py`, `docs/BVH_CACHE_STUDY.md`, the three
-`sim/results/bvh_*.csv`, and edits to `.gitignore` and `docs/BVH_SCOPING.md` are
-all working-tree only.
+`milestone-followup`. The cache study is committed (`3c32e29`); the slab-test
+work on top of it — `hdl/axis_bvh_slab2.sv`, `bvh/quant.{hpp,cpp}`,
+`bvh/rays.hpp`, `sim/{slab_model,bvh_quant_study,ooc_sweep,test_bvh_slab2}.py`,
+`sim/ooc_module.tcl`, `sim/results/{bvh_quant,axis_bvh_slab2_ooc}.csv` and the
+doc edits — is working-tree only.
 
 ## The verdict, in one paragraph
 
@@ -77,28 +78,129 @@ and would need to emit primitive indices into the same trace format;
 `bvh/replay` would then sweep a triangle cache exactly as it sweeps the node
 cache.
 
-## Next task: OOC synthesis of one slab-test unit
+## DONE: OOC synthesis of one slab-test unit
 
-`BVH_SCOPING.md` §5 step 2, now promoted to the top item. **The 38-DSP /
-~6,200-LUT traversal-unit cost in §2 is the last unmeasured number in the
-chain, and unit count is precisely what every verdict above turns on.** §2
-flags its own LUT column as a guess, and this project has a recorded case of a
-LUT estimate being **5× pessimistic** (`sim/timing_history.csv:30`).
+**Built and measured, 2026-08-13.** `hdl/axis_bvh_slab2.sv`, out of context on
+`xc7z020clg400-1` at 5 ns, best of a five-directive sweep. Full table in
+`BVH_SCOPING.md` §2a; every run in `sim/results/axis_bvh_slab2_ooc.csv`.
 
-Build the slab test first — it is the piece §2 costs at 12 DSP / ~1,500 LUT and
-the piece whose "2 boxes in parallel" assumption the whole cycle model rests on.
+| | §2 estimate | measured |
+|---|---:|---:|
+| DSP48E1 | 12 | **12** |
+| Slice LUT | ~1,500 | **1,927** |
+| Slice Register | — | 1,981 |
+| Slice | — | **674** |
+| BRAM | 0 | 0 |
+| WNS at 5 ns | — | **−0.947** |
 
-Standing lessons that apply:
+**The DSP column was exactly right** — 12, across fifteen P&R runs and three
+netlists — and with it the one-multiply-one-DSP48E1 assumption it rests on.
+Three things changed:
+
+1. **The LUT estimate was 28% optimistic, not pessimistic.** The recorded
+   5×-pessimistic case did not repeat.
+2. **Slices are the tight axis**, as §1 always warned. Extrapolated across a
+   whole unit, three units want ~8,300 of the 7,331 free. Extrapolation from
+   one of five rows — but it is the first evidence, and it is unfavourable.
+3. **It does not close at 200 MHz** (−0.947 OOC ≈ 168 MHz, and in-context is
+   worse). Every Mray/s figure in the study scales with the clock.
+
+The fixed-point format is itself measured, not chosen: `sim/bvh_quant_study.py`
+swept it on real Sponza rays for **zero false misses** at a cost of **6.3% more
+cycles/ray**. `sim/results/bvh_quant.csv`.
+
+### The renderer, and what it showed
+
+`bvh/render.cpp` renders a scene twice — once in double precision, once with
+the arithmetic `hdl/axis_bvh_slab2.sv` implements — from the same sampler with
+the same seeds in the same order, so a difference between the two images is
+caused by the traversal arithmetic and nothing else.
+
+    make -C bvh renders        # both scenes, both modes, into bvh/out/ as PPM
+
+**Sponza came out BIT-IDENTICAL.** 720×405, 800 spp, 291,600 primary hits in
+each, mean and worst per-pixel difference both exactly 0.000000, zero pixels
+lost. That is stronger than "close enough" and it is not luck — it is what the
+design guarantees:
+
+> The slab test only decides WHICH nodes get visited. The hit itself is resolved
+> by the triangle test, which is untouched. Because the quantized traversal is
+> conservative it visits a superset of the reference's nodes, so it always
+> reaches the same nearest triangle. The fixed-point format therefore cannot
+> change the image at all; it can only cost extra work — the measured ×1.027
+> node fetches and ×1.26 triangle tests.
+
+The bunny run adds `--oct32`, which puts every bounce direction through the
+Lane's actual output format. That DOES change the image, and by about what the
+field width predicts: mean |difference| 3e-6, worst 0.0034, still zero pixels
+lost. The two effects are cleanly separated — traversal arithmetic changes
+nothing, sample precision changes a little.
+
+Two things the renderer caught that the CSVs did not:
+
+- **`QuantFormat`'s C++ default was stale**, still `invd_int = 6` from before
+  the sweep chose 9. `sim/bvh_quant_study.py` always passes it explicitly so no
+  study number was ever wrong, but the renderer picked the default up and
+  reported 7× the triangle tests. An unmeasured default is invisible until
+  something uses it.
+- **Sponza's interior is expensive for a reason worth knowing.** Light enters
+  only through the open roof and the material is specular, so the estimator
+  collects light only when a path escapes — a near-binary event. Depth 0
+  renders black; 100 spp at depth 8 and α=0.95 was still grainy. Next-event
+  estimation on the sun is in there and helps, but the sun is occluded across
+  most of the atrium, so the sky still has to be found by escape. The bunny, an
+  open scene, is clean at 100 spp. If a future interior render needs to be
+  cheap, the fix is MIS over the environment, not more bounces.
+
+Simplifications, none of which touch traversal: one GGX lobe for the whole
+scene (an OBJ has no materials), geometric normals (`bvh/obj.hpp` does not read
+`vn`, so curved surfaces are faceted), and a sky-plus-sun for light (an OBJ has
+no emitters).
+
+### Next task: Möller-Trumbore, same treatment
+
+It is 20 of the 38 DSP and ~2,500 of the ~6,200 LUT — the largest unmeasured
+row, and the one that decides whether the slice extrapolation above is real.
+
+The machinery now exists and is generic:
+
+```
+python3 sim/ooc_sweep.py <top>        # 5 directives, ~10 min, writes the CSV
+vivado -mode batch -source sim/ooc_module.tcl -tclargs <top>   # one run
+```
+
+Add the toplevel to `sim/sources.py` and run `python sim/sources.py --emit-tcl`
+first, or the Tcl will tell you to.
+
+### Two lessons from building this one
+
+- **A green cocotb run proved almost nothing until it was checked.** Deleting
+  the drift term and deleting half the directed rounding both SURVIVED a full
+  pass, because random boxes never land in the one-ULP window where those terms
+  decide anything. `sim/test_bvh_slab2.py` now bisects for the hit/miss
+  boundary and brackets it, and all 7 deliberate mutations are caught. Do the
+  same for the next block: write the test, then break the RTL on purpose and
+  confirm it goes red.
+- **"Nearly parallel" is not "parallel".** Treating an axis past the inv_dir
+  clamp as exactly parallel is not conservative and silently cost 1.1% of
+  Sponza's primaries a farther surface. The tell was that the rate did not move
+  with either the coordinate width or EPS — which is what identified it as
+  structural rather than a precision shortfall.
+
+Standing lessons that still apply:
 
 - **The OOC harness is not a proxy for closure.** Same RTL measured −0.097 ns
   out-of-context and −2.083 ns in-context. An OOC number sizes the block; it
   does not tell you it closes.
 - **Sweep implementation strategy before and after** — a fixed-strategy delta
-  carried a ±0.14 ns artefact, and the winner belongs to the netlist.
-- **WNS is the bar**, not TNS or endpoint count, and no more DSPs above 79.
+  carried a ±0.14 ns artefact, and the winner belongs to the netlist. The slab
+  test's own spread was 0.14 ns across comparable directives.
+- **WNS is the bar**, not TNS or endpoint count, and no more DSPs above 79. The
+  reduction-tree experiment here improved nothing and cost 0.139 ns of WNS; it
+  was reverted and the row kept.
 - **Never edit tracked sources while a build runs.**
-- P&R is ~12 minutes and deterministic; checkpoint `routed.dcp` and reopen it
-  for follow-up queries.
+- P&R is deterministic; checkpoint `routed.dcp` and reopen it for follow-up
+  queries. `sim/ooc_module.tcl` writes one per run.
 
 ## Reproducing the study
 
@@ -108,6 +210,21 @@ make -C bvh traces     # ~3 GB into bvh/out/, gitignored, ~10 s
 python3 sim/bvh_cache_study.py            # ~3 min, writes the three CSVs
 python3 sim/bvh_cache_study.py --reuse-sweep   # skip the replay, re-derive only
 ```
+
+The slab test on top of it:
+
+```
+make -C bvh                       # builds bvh/quant alongside trace and replay
+python3 sim/bvh_quant_study.py    # ~40 s; width sweep + the RTL test vectors
+python3 sim/slab_model.py --check # Python oracle == C++ twin, bit-exact
+python3 sim/test_bvh_slab2.py     # cocotb; 12,488 beats, must print PASS
+python3 sim/ooc_sweep.py axis_bvh_slab2   # ~10 min, 5 directives
+make -C bvh renders               # reference vs hardware images, ~12 min
+```
+
+`sim/bvh_quant_study.py` must run before `sim/test_bvh_slab2.py` on a fresh
+clone: the vector file lives in gitignored `bvh/out/` and the test fails
+loudly rather than skipping when it is missing.
 
 Uses the repo `.venv` (numpy 2.5.1, no scipy). `bvh/fetch_scenes.sh` pulls
 Sponza and the Stanford bunny with tracked checksums into gitignored

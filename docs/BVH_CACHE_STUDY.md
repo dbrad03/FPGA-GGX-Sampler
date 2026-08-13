@@ -194,6 +194,22 @@ merit once bandwidth is the binding constraint; bytes per ray is the right one.
 `sim/results/bvh_throughput.csv`. Per unit at 200 MHz, cycles = interior visits
 + triangle tests, both at II=1 per §2's budget:
 
+> **The 200 MHz is now the weakest term in this table.** The slab test has since
+> been built and measured ([BVH_SCOPING.md](BVH_SCOPING.md) §2a,
+> `hdl/axis_bvh_slab2.sv`): out of context at 5 ns it has **−0.947 ns** of
+> slack, about 168 MHz, and in context this design has repeatedly measured
+> worse. Every Mray/s below scales linearly with the clock, so read them as
+> **at least 16% optimistic** until a unit closes at 200 MHz in context. The
+> unit counts in the last column move the same way — 720p30 on bounce rays
+> needs 12 units at 168 MHz, not 10.
+>
+> What the measurement did NOT overturn: the block is II=1 and does take both
+> children per beat, so `cycles/ray = interior_visits + tri_tests` stands, and
+> the visits-not-fetches correction below stands with it. The conservative
+> fixed-point rounding adds a measured **6.3%** to cycles/ray on Sponza bounce
+> rays (`sim/results/bvh_quant.csv`), which is inside the same table's noise
+> but is a real derate and is not included in the figures below.
+
 | scene / ray type | cycles/ray | **Mray/s per unit** | units for 720p30 |
 |---|---:|---:|---:|
 | sponza primary | 48.2 | **4.15** | 7 |
@@ -209,6 +225,15 @@ been required.
 
 **Three units fit** (38 DSP each against 141 free — and that 38 is still §2's
 estimate, not a measurement). Three units deliver:
+
+> **Partly measured now, and it went the wrong way.** The slab test is 12 DSP
+> exactly as estimated, so the DSP arithmetic here is intact. But it is 1,927
+> LUT against ~1,500 estimated, and 674 slices — a figure §2 never costed at
+> all. Extrapolating that one row across the unit puts three units at roughly
+> 8,300 of the 7,331 free slices. That is an extrapolation from one of five
+> rows and not a result, but "three units fit" now rests on the slice budget
+> rather than the DSP budget, and the slice budget is not obviously large
+> enough. See [BVH_SCOPING.md](BVH_SCOPING.md) §2a.
 
 | workload | 3 units | 720p | 848×480 | 640×360 |
 |---|---:|---:|---:|---:|

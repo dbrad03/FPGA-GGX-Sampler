@@ -46,10 +46,17 @@ combining so it oversums ~9%):
 | `axi_dma_0` | 1,680 | 2,270 | 3 | 0 |
 | everything else (PS, intercon, CDC, resets) | 1,023 | 1,381 | 3 | 0 |
 
-## 2. What a traversal engine costs — ESTIMATE, flagged as such
+## 2. What a traversal engine costs — one row measured, four still estimated
 
-No BVH RTL exists, so this is arithmetic from the algorithm, not measurement.
-**It is the weakest part of this document and the first thing to replace.**
+> **The slab test has been built and measured** (2026-08-13):
+> `hdl/axis_bvh_slab2.sv`, `sim/results/axis_bvh_slab2_ooc.csv`. **12 DSP
+> exactly as estimated, 1,927 LUT against ~1,500 estimated, 674 slices, 0
+> BRAM.** The DSP column was right; the LUT column was 28% optimistic. See
+> §2a. The other four rows are still arithmetic.
+
+Below is the original estimate, kept as written so the comparison in §2a is
+against what was actually predicted rather than a tidied version of it. It is
+arithmetic from the algorithm, not measurement.
 
 A conventional ray-box slab test needs, per node: 6 multiplies (or 6 multiplies
 folded into the precomputed reciprocal direction), 6 subtracts, and a min/max
@@ -58,7 +65,7 @@ reduction. A binary BVH visits two children per node pop.
 | block | DSP | LUT (est.) | BRAM | basis |
 |---|---:|---:|---:|---|
 | ray setup (1/ray reciprocal) | 4 | ~600 | 0 | one `axis_fixed_div`-class unit, folded |
-| slab test, 2 boxes in parallel | 12 | ~1,500 | 0 | 12 multiplies at 32-bit, DSP-based |
+| slab test, 2 boxes in parallel | 12 | ~1,500 | 0 | **MEASURED: 12 DSP, 1,927 LUT, 674 slices — §2a** |
 | traversal FSM + stack | 0 | ~800 | 1 | short stack, 32-64 entries in LUTRAM/BRAM |
 | node cache | 0 | ~300 | 16-32 | see §4 |
 | Möller-Trumbore intersection | 20 | ~2,500 | 0 | 20 multiplies pipelined |
@@ -69,11 +76,88 @@ reduction. A binary BVH visits two children per node pop.
 BRAM.** So **one unit fits comfortably; three fit on DSP (114/141)**; the binding
 axis becomes slices and BRAM, not DSP.
 
+> The last sentence has held up and the first one has not, quite. §2a measures
+> the slab test 28% above its LUT estimate, and slices — which this table never
+> costed at all — are on an extrapolation the tightest axis of the three. "Three
+> fit on DSP" is still true and is no longer the interesting question.
+
 Confidence: the DSP column is fairly firm (multiply counts are structural). The
 LUT column is a guess and this project has a recorded case of a LUT estimate
 being **5x** pessimistic (`sim/timing_history.csv:30`, ~63 LUT per converted
 constant multiply against #19's ~300). **Do not bin-pack against the LUT column
 until one unit has been synthesised.**
+
+## 2a. The slab test, measured
+
+`hdl/axis_bvh_slab2.sv`, out of context on `xc7z020clg400-1` at 5.000 ns, synth
++ opt + place + route, no phys_opt. Best of a five-directive sweep
+(`PerformanceOptimized/Explore/Explore`); every row is in
+`sim/results/axis_bvh_slab2_ooc.csv` and the flow is `sim/ooc_module.tcl`.
+
+| | §2 estimate | **measured** | |
+|---|---:|---:|---|
+| DSP48E1 | 12 | **12** | exact |
+| Slice LUT | ~1,500 | **1,927** | estimate 28% optimistic |
+| Slice Register | — | **1,981** | not estimated |
+| **Slice** | — | **674** | not estimated — and see below |
+| BRAM tile | 0 | **0** | exact |
+| CARRY4 | — | 226 | |
+| WNS at 5 ns | — | **−0.947** | does NOT close; see below |
+
+**The DSP figure is the one that mattered and it is exact.** It held at 12
+across fifteen place-and-route runs and three netlists. It confirms the
+assumption underneath it: `diff` is 18 bits and `inv_dir` 25, so one multiply
+maps to one DSP48E1 with no fabric cascade. That assignment is forced — putting
+`inv_dir` on the 18-bit port instead leaves it ~12 fractional bits and a t
+error coarser than the coordinate grid — and it is what caps the coordinate
+width at 15 bits. See `bvh/quant.hpp` and `sim/results/bvh_quant.csv`.
+
+**The widths are measured too, not chosen.** `sim/bvh_quant_study.py` swept
+them over real Sponza primary and bounce rays against a double-precision
+reference: zero false misses on both scenes and both ray classes, at a cost of
+6.3% more cycles per ray from the conservative rounding. Going to 18-bit
+coordinates would buy 1.4% of cycles and cost the one-DSP-per-multiply
+property. It is not worth it.
+
+**Three things this changes.**
+
+1. **The LUT column is optimistic, not pessimistic.** The recorded 5x-pessimistic
+   case did not repeat. If the other four rows are wrong in the same direction
+   and by the same factor, a unit is ~7,950 LUT rather than ~6,200.
+
+2. **Slices are the axis to watch, exactly as §1 warned.** At this block's own
+   measured density (1,927 LUT in 674 slices, 2.86 LUT/slice) an extrapolated
+   ~7,950-LUT unit is ~2,800 slices, and three of them want ~8,300 of the
+   **7,331 free**. At the Lane's looser density (2.04 LUT/slice) it is worse.
+   **This is an extrapolation from one of five rows and should not be quoted as
+   a measurement** — but it is the first evidence on the question, and it says
+   three units do not obviously fit. The decisive number is Möller-Trumbore,
+   which is 20 of the 38 DSP and the largest unmeasured row.
+
+3. **It does not close at 200 MHz.** −0.947 ns at 5 ns is about 168 MHz out of
+   context, and in context this project has repeatedly measured worse — the
+   same RTL elsewhere read −0.097 OOC and −2.083 in context. §3 and
+   `BVH_CACHE_STUDY.md` §4 compute Mray/s at 200 MHz; that is now known to be
+   optimistic for at least one block of the unit. See §3's note.
+
+**What an OOC number is.** It sizes the block. It does not say the block
+closes, and no figure in this section should be quoted as if it did.
+
+Two structural results worth carrying into the rest of the unit:
+
+- **Fold per-ray constants into the DSP post-adder.** The rounding constant and
+  the per-axis EPS are ray constants, so `P = A*B + C` applies both for free.
+  Written the obvious way they were a 29-bit fabric carry chain hanging off a
+  DSP output, and that was the critical path at −1.198 ns. The fold is
+  arithmetically exact and took WNS to −0.947. Note this is the OPPOSITE of
+  issue #36's finding, where moving a negate into the post-adder cost 1.5 ns:
+  the C path is not free, and it wins here only because what it removes is a
+  carry chain.
+- **Do not "rebalance" the min/max reduction into a tree.** Three-deep
+  accumulator chains look like the obvious target and the tree measured
+  **worse** — WNS −0.947 → −1.086, TNS −80 → −144. Vivado restructures the
+  chain better than the explicit pairing lets it. Recorded in the CSV under
+  "reduction rebalanced from a chain to a tree"; reverted.
 
 ## 3. What it would deliver — and why one Lane already oversupplies it
 
@@ -85,6 +169,15 @@ rays/s  =  f / (nodes_per_ray * cycles_per_node)
 
 At 200 MHz with a pipelined slab test (`cycles_per_node` ≈ 1 in steady state,
 ignoring cache misses) and a typical 20-60 nodes per ray for a moderate scene:
+
+> **The 200 MHz is now the doubtful term, not the nodes/ray.** §2a measures the
+> slab test at −0.947 ns of slack at 5 ns out of context — about 168 MHz, and
+> in-context is reliably worse on this design. Every Mray/s figure in this
+> section and in `BVH_CACHE_STUDY.md` §4 scales linearly with the clock, so
+> they are optimistic by at least 16% until a traversal unit closes at 200 MHz
+> in context. `cycles_per_node` ≈ 1 is unaffected: the slab test is II=1 and
+> the block does take both children per beat, which is the other assumption
+> §4's table rests on.
 
 > **MEASURED** ([BVH_CACHE_STUDY.md](BVH_CACHE_STUDY.md) §1). Sponza is 41.2
 > node *visits* per primary ray and 57.2 per bounce ray — inside the band below.
@@ -159,16 +252,20 @@ changed three of the four recommendations in this section.
 1. ~~**Software study first**~~ — **DONE**, 2026-08-13:
    [BVH_CACHE_STUDY.md](BVH_CACHE_STUDY.md). `bvh/`, `sim/bvh_cache_study.py`,
    `sim/results/bvh_*.csv`.
-2. **Synthesise one slab-test unit OOC** to replace the LUT estimate with a
-   measurement — the estimate is the weakest number here and this project has
-   been burned by a 5x-pessimistic LUT guess before. **This is now the top
-   item**: with the study done, the 38-DSP figure in §2 is the last unmeasured
-   number in the chain, and unit count is exactly what decides whether any
-   target frame rate is reachable.
-3. **One traversal unit in the BD**, fed directly from the Lane's stream rather
+2. ~~**Synthesise one slab-test unit OOC**~~ — **DONE**, 2026-08-13: §2a,
+   `hdl/axis_bvh_slab2.sv`, `sim/results/axis_bvh_slab2_ooc.csv`. 12 DSP as
+   estimated, 1,927 LUT against ~1,500, 674 slices, and it does not close at
+   200 MHz.
+3. **Synthesise Möller-Trumbore OOC.** It is 20 of the 38 DSP and ~2,500 of the
+   ~6,200 LUT — by far the largest unmeasured row, and the one that decides
+   whether the slice extrapolation in §2a is real. Same flow:
+   `python3 sim/ooc_sweep.py <top>`.
+4. **One traversal unit in the BD**, fed directly from the Lane's stream rather
    than through DDR. Measure rays/s and re-sweep the implementation strategy —
-   the winner belongs to the netlist, and this is a large netlist change.
-4. **Scale units** to whatever slices and BRAM allow, not to whatever DSP allows.
+   the winner belongs to the netlist, and this is a large netlist change. This
+   is also where the 200 MHz question gets settled: §2a's −0.947 ns is out of
+   context, and the in-context figure is the one the throughput tables need.
+5. **Scale units** to whatever slices and BRAM allow, not to whatever DSP allows.
 
 ## 6. What this means for Lane count
 
