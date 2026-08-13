@@ -24,6 +24,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import FancyBboxPatch, FancyArrowPatch, Circle, Polygon
 
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "sim"))
+
 OUT = Path(__file__).resolve().parent
 
 INK = "#1A1A1A"
@@ -93,7 +96,7 @@ def dia_perburst():
 
     box(ax, 22, 12, 21, 16, "EVENT BASIS", "folded · sequential", ec=CORAL)
     caption(ax, 32.5, 6.5, "ONCE PER BURST", CORAL, 7.5, weight="bold")
-    caption(ax, 32.5, 2.5, "~85 cycles — and free, because it is paid once")
+    caption(ax, 32.5, 2.5, "~85 cycles, and free, because it is paid once")
 
     arrow(ax, 43.5, 20, 50, 20)
 
@@ -128,7 +131,7 @@ def dia_dsp():
             arrow(ax, x + 8, 21, x + 9.6, 21, color=CORAL)
     caption(ax, 21, 10, "4-DSP cascade over PCOUT", CORAL, 7.5, weight="bold")
     caption(ax, 21, 6, "4.21 ns of a 5.00 ns period")
-    caption(ax, 21, 1.5, "zero logic levels — nowhere to put a register",
+    caption(ax, 21, 1.5, "zero logic levels: nowhere to put a register",
             CORAL, 7.5)
 
     ax.plot([48, 48], [2, 34], color=HAIR, linewidth=1.0, zorder=1)
@@ -187,7 +190,7 @@ def dia_oct():
 
 def dia_context():
     """Out of context is a different question, not a smaller one."""
-    fig, ax = canvas(9.2, 3.1)
+    fig, ax = canvas(9.2, 3.6)
 
     box(ax, 4, 12, 28, 18, "GGX SAMPLER", "clock on a port", ec=HAIR)
     caption(ax, 18, 7, "OUT OF CONTEXT", MUTED, 7.5, weight="bold")
@@ -214,7 +217,7 @@ def dia_context():
 
 def dia_pll():
     """The clock that was never 200 MHz."""
-    fig, ax = canvas(9.2, 2.7)
+    fig, ax = canvas(9.2, 3.3)
 
     box(ax, 2, 12, 15, 12, "33.33 MHz", "crystal", ec=HAIR)
     arrow(ax, 17.5, 18, 23, 18)
@@ -237,15 +240,14 @@ def dia_pll():
     box(ax, 76, 5, 21, 10, "200 MHz", "what I believed",
         ec=CORAL, fs=8.5, subfs=6)
 
-    caption(ax, 49, 1.0, "same divisor, different PLL  —  every fabric clock "
-                         "ran at 0.8333×", INK, 8, weight="bold")
+    caption(ax, 49, 1.0, "same divisor, different PLL: every fabric clock ran at 0.8333×", INK, 8, weight="bold")
 
     save(fig, "dia_pll")
 
 
 def dia_gate():
     """A test that cannot fail is worse than no test."""
-    fig, ax = canvas(9.2, 3.1)
+    fig, ax = canvas(9.2, 3.3)
 
     ax.add_patch(FancyBboxPatch(
         (3, 13), 40, 20, boxstyle="round,pad=0,rounding_size=1.6",
@@ -258,7 +260,7 @@ def dia_gate():
     ax.plot([14, 14, 33], [18, 15, 15], color=CORAL, linewidth=1.0, zorder=3)
     arrow(ax, 33, 15, 33, 18, color=CORAL, lw=1.0)
     caption(ax, 23, 8.5, "both sides derived from the same signals", CORAL, 7.5)
-    caption(ax, 23, 4.5, "a fault moves both — the assertion still holds",
+    caption(ax, 23, 4.5, "a fault moves both, so the assertion still holds",
             CORAL, 7.5, weight="bold")
     caption(ax, 23, 0.8, "GREEN, AND MEANINGLESS", CORAL, 7, weight="bold")
 
@@ -275,13 +277,64 @@ def dia_gate():
     caption(ax, 85, 9.5, "reconstructed from the command alone", GOOD, 7.5)
     caption(ax, 85, 5.5, "negative controls required to fail", GOOD, 7.5,
             weight="bold")
-    caption(ax, 85, 0.8, "INDEPENDENT — IT CAN GO RED", GOOD, 7,
+    caption(ax, 85, 0.8, "INDEPENDENT: IT CAN GO RED", GOOD, 7,
             weight="bold")
 
     save(fig, "dia_gate")
 
 
+def dia_stratification():
+    """What "low-discrepancy" actually looks like.
+
+    The convergence plot says Sobol + Owen wins; it does not say why. This does:
+    the same 256 draws, laid out in the unit square the sampler draws from. The
+    PRNG clumps and leaves holes; every clump is wasted work and every hole is
+    an unsampled part of the lobe. That is the variance in the other figure.
+
+    Points come from the real chain (`scrambled_sobol2d`), not a stand-in, so
+    this needs cocotb on the path -- see the module docstring.
+    """
+    from test_ggx_control import sobol_direction_numbers_2d, scrambled_sobol2d
+    import numpy as np
+
+    n = 256
+    dirs = sobol_direction_numbers_2d()
+    qx, qy = [], []
+    for i in range(n):
+        a, b = scrambled_sobol2d(i, 0x12345678, dirs)
+        qx.append(a / 2.0 ** 32)
+        qy.append(b / 2.0 ** 32)
+    rng = np.random.default_rng(11)
+    px, py = rng.random(n), rng.random(n)
+
+    fig, axes = plt.subplots(1, 2, figsize=(8.4, 4.0))
+    fig.patch.set_facecolor(WHITE)
+    for ax, (xs, ys, title, sub, color) in zip(axes, [
+            (px, py, "PSEUDO-RANDOM", "clumps, and holes", MUTED),
+            (qx, qy, "SOBOL + OWEN", "even, at every scale", GOOD)]):
+        ax.set_facecolor(WHITE)
+        ax.set_xlim(0, 1); ax.set_ylim(0, 1)
+        ax.set_xticks([]); ax.set_yticks([])
+        ax.set_aspect("equal")
+        for s in ax.spines.values():
+            s.set_color(HAIR)
+        for g in (0.25, 0.5, 0.75):
+            ax.axvline(g, color=HAIR, linewidth=0.7, zorder=1)
+            ax.axhline(g, color=HAIR, linewidth=0.7, zorder=1)
+        ax.scatter(xs, ys, s=13, color=color, zorder=3, linewidths=0)
+        ax.set_title(title, fontsize=9.5, color=color, fontweight="bold", pad=9)
+        ax.text(0.5, -0.075, sub, transform=ax.transAxes, ha="center",
+                va="top", fontsize=8, color=MUTED)
+
+    fig.text(0.5, 0.015,
+             f"the same {n} draws the sampler would use for one Burst",
+             ha="center", fontsize=8.5, color=INK)
+    fig.tight_layout(rect=(0, 0.045, 1, 1))
+    save(fig, "dia_stratification")
+
+
 DIAGRAMS = {
+    "dia_stratification": dia_stratification,
     "dia_perburst": dia_perburst,
     "dia_dsp": dia_dsp,
     "dia_oct": dia_oct,

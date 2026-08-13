@@ -94,7 +94,7 @@
 
 \begin{document}
 
-%%--- title -------------------------------------------------------------------
+%%,  title , , , , , , , , , , , , , , , , , , , , , , -
 {\setbeamercolor{background canvas}{bg=darkcard}
 \begin{frame}[plain]
 \color{cream}
@@ -114,7 +114,7 @@
 \darkchip{Zynq-7020} \darkchip{WNS +0.107 ns} \darkchip{24 h soak}
 \end{frame}}
 
-%%--- it works ----------------------------------------------------------------
+%%,  it works , , , , , , , , , , , , , , , , , , , , , -
 \begin{frame}[t]
 \head{01}{In practice}{What it buys, in the only units that matter}
 \vspace{-2pt}
@@ -133,10 +133,10 @@
 \end{column}
 \end{columns}
 \subnote{Same scene, same sampler, same estimator. The only difference is how many
-samples one millisecond buys --- \num{30$\times$} more on the FPGA.}
+samples one millisecond buys, \num{30$\times$} more on the FPGA.}
 \end{frame}
 
-%%--- modeled first -----------------------------------------------------------
+%%,  modeled first , , , , , , , , , , , , , , , , , , , --
 \begin{frame}[t]
 \head{02}{Before any RTL}{The front end was chosen by measurement}
 \vspace{-2pt}
@@ -148,10 +148,10 @@ samples one millisecond buys --- \num{30$\times$} more on the FPGA.}
 \vspace{10pt}
 \begin{darkbox}[why pay for it]
 A Sobol draw plus Owen scrambling costs a 32-bit XOR tree, four constant
-multiplies and a hash. An LFSR costs almost nothing.
+multiplies and a hash. A linear-feedback shift register costs almost nothing.
 
 \vspace{4pt}
-Measured slope \posd{$-0.68$} against \badd{$-0.51$} --- textbook Monte Carlo. The
+Measured slope \posd{$-0.68$} against \badd{$-0.51$}, textbook Monte Carlo. The
 stratification is worth the fabric.
 \end{darkbox}
 \end{column}
@@ -159,7 +159,15 @@ stratification is worth the fabric.
 \end{frame}
 
 \begin{frame}[t]
-\head{03}{Before any RTL}{And so was every fixed-point width}
+\head{03}{Before any RTL}{What ``low-discrepancy'' actually looks like}
+\vspace{4pt}
+\begin{center}\includegraphics[width=0.72\linewidth]{dia_stratification.pdf}\end{center}
+\subnote{Every clump on the left is wasted work and every hole is part of the
+lobe nobody sampled. That is the variance on the previous slide, drawn.}
+\end{frame}
+
+\begin{frame}[t]
+\head{04}{Before any RTL}{And so was every fixed-point width}
 \vspace{2pt}
 \begin{columns}[T]
 \begin{column}{0.53\textwidth}
@@ -180,7 +188,7 @@ qmc\_convergence.py & Sobol + Owen vs LFSR\\
 \vspace{-2pt}
 \begin{darkbox}[the discipline]
 Every width in the datapath was picked in Python against a double-precision
-model, \emph{then} written as RTL --- and the RTL is checked bit-for-bit against
+model, \emph{then} written as RTL, and the RTL is checked bit-for-bit against
 that same model.
 
 \vspace{4pt}
@@ -191,27 +199,27 @@ is why Oct32 is 16\,+\,16, and it was known before a line of Verilog.
 \end{columns}
 \end{frame}
 
-%%--- architecture ------------------------------------------------------------
+%%,  architecture , , , , , , , , , , , , , , , , , , , , 
 \begin{frame}[t]
-\head{04}{Architecture}{Five blocks, and one idea}
+\head{05}{Architecture}{Five blocks, and one idea}
 \vspace{-2pt}
 \begin{center}\includegraphics[width=\linewidth]{block_diagram_bare.png}\end{center}
-\subnote{Per-Burst work is folded onto one sequential engine --- that alone cost
-\textbf{$\sim$75$\times$ fewer flip-flops}, bit-identical --- so only the
+\subnote{Per-Burst work is folded onto one sequential engine, that alone cost
+\textbf{$\sim$75$\times$ fewer flip-flops}, bit-identical, so only the
 per-Sample path has to hold 200\,MHz.}
 \end{frame}
 
 \begin{frame}[t]
-\head{05}{Architecture}{Inside the part that runs every cycle}
+\head{06}{Architecture}{Inside the part that runs every cycle}
 \vspace{-2pt}
 \begin{center}\includegraphics[width=\linewidth]{block_diagram_datapath_bare.png}\end{center}
-\subnote{The two expensive blocks are \textbf{not} here --- the inverse square root
+\subnote{The two expensive blocks are \textbf{not} here, the inverse square root
 was folded to per-Burst, and the normalize was deleted outright.}
 \end{frame}
 
-%%--- decisions ---------------------------------------------------------------
+%%,  decisions , , , , , , , , , , , , , , , , , , , , , 
 \begin{frame}[t]
-\head{06}{Decision}{A 32$\times$32 multiply has nowhere to put a register}
+\head{07}{Decision}{A 32$\times$32 multiply has nowhere to put a register}
 \vspace{4pt}
 \begin{center}\includegraphics[width=0.90\linewidth]{dia_dsp.pdf}\end{center}
 \subnote{Retiming cannot help when the cascade presents zero logic levels. The only
@@ -219,16 +227,16 @@ lever left is a smaller multiply.}
 \end{frame}
 
 \begin{frame}[t]
-\head{07}{Decision}{Delete the block, do not optimize it}
+\head{08}{Decision}{Delete the block, do not optimize it}
 \vspace{4pt}
 \begin{center}\includegraphics[width=0.92\linewidth]{dia_oct.pdf}\end{center}
 \subnote{The normalize was a $\sim$151-cycle block and the holder of worst negative
 slack. Scale invariance made it unnecessary rather than faster.}
 \end{frame}
 
-%%--- closure -----------------------------------------------------------------
+%%,  closure , , , , , , , , , , , , , , , , , , , , , --
 \begin{frame}[t]
-\head{08}{Closure}{The same RTL, asked two different questions}
+\head{09}{Closure}{The same RTL, asked two different questions}
 \vspace{4pt}
 \begin{center}\includegraphics[width=0.90\linewidth]{dia_context.pdf}\end{center}
 \subnote{Out of context is fast, deterministic, and the wrong instrument. Every
@@ -236,7 +244,7 @@ number in this deck is in context.}
 \end{frame}
 
 \begin{frame}[t]
-\head{09}{Closure}{How it actually got there}
+\head{10}{Closure}{How it actually got there}
 \vspace{-2pt}
 \begin{columns}[T]
 \begin{column}{0.63\textwidth}
@@ -248,13 +256,13 @@ number in this deck is in context.}
 
 \vspace{5pt}
 The biggest was an AXI stream-width mismatch of my own making. The last one was
-a clock model --- no RTL changed.
+a clock model, no RTL changed.
 \end{column}
 \end{columns}
 \end{frame}
 
 \begin{frame}[t]
-\head{10}{Closure}{Same netlist, five answers}
+\head{11}{Closure}{Same netlist, five answers}
 \vspace{-2pt}
 \begin{columns}[T]
 \begin{column}{0.60\textwidth}
@@ -262,7 +270,7 @@ a clock model --- no RTL changed.
 \end{column}
 \begin{column}{0.37\textwidth}
 \vspace{14pt}
-\small Identical RTL and constraints --- only the Vivado preset differs.
+\small Identical RTL and constraints, only the Vivado preset differs.
 
 \vspace{5pt}
 The \bad{0.307\,ns spread} beats most of my individual RTL changes, so every
@@ -271,17 +279,17 @@ comparison here is best-of-sweep against best-of-sweep.
 \end{columns}
 \end{frame}
 
-%%--- the finding -------------------------------------------------------------
+%%,  the finding , , , , , , , , , , , , , , , , , , , , -
 \begin{frame}[t]
-\head{11}{The finding}{The clock was never 200\,MHz}
+\head{12}{The finding}{The clock was never 200\,MHz}
 \vspace{6pt}
 \begin{center}\includegraphics[width=0.95\linewidth]{dia_pll.pdf}\end{center}
 \subnote{I spent a campaign blaming DDR bandwidth. Burst length, register slices,
-cache maintenance --- all three measured null.}
+cache maintenance. All three moved throughput by 0.5\% or less.}
 \end{frame}
 
 \begin{frame}[t]
-\head{12}{The finding}{One sweep settled it}
+\head{13}{The finding}{One sweep settled it}
 \vspace{-2pt}
 \begin{columns}[T]
 \begin{column}{0.62\textwidth}
@@ -292,7 +300,7 @@ cache maintenance --- all three measured null.}
 \small Rate tracks the clock at exactly \textbf{1.000 Sample/cycle}.
 
 \vspace{5pt}
-A bandwidth-bound design flattens at the top. This does not --- so the memory
+A bandwidth-bound design flattens at the top. This does not, so the memory
 system was never the limit.
 
 \vspace{6pt}
@@ -301,9 +309,9 @@ Fixing the model: \pos{$+19.8\%$}.
 \end{columns}
 \end{frame}
 
-%%--- validation --------------------------------------------------------------
+%%,  validation , , , , , , , , , , , , , , , , , , , , --
 \begin{frame}[t]
-\head{13}{Validation}{A test that cannot fail is worse than no test}
+\head{14}{Validation}{A test that cannot fail is worse than no test}
 \vspace{4pt}
 \begin{center}\includegraphics[width=0.94\linewidth]{dia_gate.pdf}\end{center}
 \subnote{The question to ask of any suite: \textbf{what would have to break for
@@ -311,7 +319,7 @@ this to go red?}}
 \end{frame}
 
 \begin{frame}[t]
-\head{14}{Validation}{24 hours on silicon}
+\head{15}{Validation}{24 hours on silicon}
 \vspace{-2pt}
 \begin{columns}[T]
 \begin{column}{0.63\textwidth}
@@ -328,9 +336,9 @@ this to go red?}}
 \end{columns}
 \end{frame}
 
-%%--- scaling -----------------------------------------------------------------
+%%,  scaling , , , , , , , , , , , , , , , , , , , , , --
 \begin{frame}[t]
-\head{15}{Scaling}{The binding resource was not the one I modeled}
+\head{16}{Scaling}{The binding resource was not the one I modeled}
 \vspace{-2pt}
 \begin{columns}[T]
 \begin{column}{0.62\textwidth}
@@ -338,7 +346,7 @@ this to go red?}}
 \end{column}
 \begin{column}{0.35\textwidth}
 \vspace{14pt}
-\small One Lane uses 23\% of LUTs but \textbf{47.5\% of slices} --- it is spread.
+\small One Lane uses 23\% of LUTs but \textbf{47.5\% of slices}, it is spread.
 
 \vspace{5pt}
 Two Lanes was built, not estimated: DSP fits at 71.8\%, and \bad{slice hits
@@ -347,7 +355,45 @@ Two Lanes was built, not estimated: DSP fits at 71.8\%, and \bad{slice hits
 \end{columns}
 \end{frame}
 
-%%--- close -------------------------------------------------------------------
+%%,  where it goes , , , , , , , , , , , , , , , , , , , --
+\begin{frame}[t]
+\head{17}{Direction}{Where I would take it next}
+\vspace{2pt}
+\begin{columns}[T]
+\begin{column}{0.50\textwidth}
+\begin{tcolorbox}[colback=white, colframe=hair, boxrule=0.4pt, arc=3pt,
+                  left=8pt, right=8pt, top=6pt, bottom=6pt]
+\ttfamily\scriptsize
+\begin{tabular*}{\linewidth}{@{}l@{\extracolsep{\fill}}r@{}}
+\color{muted}FREE ON THE DIE & \color{muted}AFTER ONE LANE\\[4pt]
+Slice      & \num{7,331} of 13,300\\[3pt]
+DSP48E1    & 141 of 220\\[3pt]
+Block RAM  & 130 of 140\\[3pt]
+MMCM / PLL & all 4 / 4\\
+\end{tabular*}
+\end{tcolorbox}
+\subnote{A traversal engine competes for \textbf{slices}, not LUTs. Roughly
+7,300 is the real budget.}
+\end{column}
+\begin{column}{0.47\textwidth}
+\vspace{-2pt}
+\begin{darkbox}[the honest problem]
+One Lane already oversupplies a traversal unit by \textbf{20 to 60$\times$}. A
+second Lane doubles a supply that is not scarce.
+
+\vspace{4pt}
+So the next thing is not more sampling. It is consuming Samples in the fabric,
+and the traversal unit that eats them.
+
+\vspace{4pt}
+Before any of that: a software cache-hit study on a real scene. Nodes-per-ray
+sets everything, and I do not have that number yet.
+\end{darkbox}
+\end{column}
+\end{columns}
+\end{frame}
+
+%%,  close , , , , , , , , , , , , , , , , , , , , , , -
 {\setbeamercolor{background canvas}{bg=darkcard}
 \begin{frame}[plain]
 \color{cream}
@@ -364,9 +410,9 @@ Three times I was about to rewrite the wrong block.}\par
 {\ttfamily\scriptsize\color{muted}github.com/dbrad03/FPGA-GGX-Sampler}
 \end{frame}}
 
-%%--- backup ------------------------------------------------------------------
+%%,  backup , , , , , , , , , , , , , , , , , , , , , , 
 \begin{frame}[t]
-\head{16}{Backup}{The numbers, and where each one comes from}
+\head{18}{Backup}{The numbers, and where each one comes from}
 \vspace{-2pt}
 \begin{tcolorbox}[colback=white, colframe=hair, boxrule=0.4pt, arc=3pt,
                   left=8pt, right=8pt, top=5pt, bottom=5pt]
