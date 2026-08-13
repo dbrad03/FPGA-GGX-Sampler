@@ -36,6 +36,16 @@ sim/harness_runs/
 # --- compiled benchmark binary (source bench/benchmark.cpp is tracked) ---
 bench/benchmark
 
+# --- BVH cache study (docs/BVH_CACHE_STUDY.md) ---
+# Binaries, ~26 MB of downloaded scene OBJ, and ~3 GB of node-access traces.
+# All three are regenerable: `make -C bvh verify traces`. The tracked artefacts
+# are the sources, fetch_scenes.sh's URLs+checksums, and the three
+# sim/results/bvh_*.csv the study derives.
+bvh/trace
+bvh/replay
+bvh/assets/
+bvh/out/
+
 # --- LaTeX intermediates (the .tex AND the built .pdf are both tracked) ---
 # *.log and *.out are already covered by the Vivado rules above.
 *.aux
