@@ -419,7 +419,48 @@ traversal wants.
 \end{frame}
 
 \begin{frame}[t]
-\head{21}{Direction}{What I would build, in order}
+\head{21}{Direction}{What that actually renders}
+\vspace{2pt}
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}
+\begin{tcolorbox}[colback=white, colframe=hair, boxrule=0.4pt, arc=3pt,
+                  left=8pt, right=8pt, top=6pt, bottom=6pt]
+\ttfamily\scriptsize
+\begin{tabular*}{\linewidth}{@{}l@{\extracolsep{\fill}}r@{}}
+\color{muted}REAL TIME, 1 SPP & \color{muted}AT 15 MRAY/S\\[4pt]
+320$\times$240 & \pos{195 fps}\\[3pt]
+480p           & \pos{49 fps}\\[3pt]
+720p           & 16 fps\\[3pt]
+1080p          & 7 fps\\[6pt]
+\color{muted}OFFLINE, ONE 1080p FRAME & \\[4pt]
+16 spp         & 2.2 s\\[3pt]
+64 spp         & \pos{8.8 s}\\[3pt]
+256 spp        & 35 s\\
+\end{tabular*}
+\end{tcolorbox}
+\subnote{Three units at 40 nodes per ray. Estimated, and the node count is the
+part I have not measured.}
+\end{column}
+\begin{column}{0.45\textwidth}
+\vspace{-2pt}
+\begin{darkbox}[the honest ceiling]
+1080p at 60\,Hz and 1 spp is \textbf{124 Mray/s}. That is 25 traversal units,
+about \textbf{950 DSPs}. The die has 220.
+
+\vspace{4pt}
+Out of reach by roughly 4$\times$ on area alone, before a single cache miss is
+counted.
+
+\vspace{4pt}
+What it does reach is \textbf{480p interactive}, or a 1080p frame at 64 spp in
+under ten seconds. That is a working ray tracer.
+\end{darkbox}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[t]
+\head{22}{Direction}{What I would build, in order}
 \vspace{2pt}
 \begin{columns}[T]
 \begin{column}{0.50\textwidth}
@@ -482,7 +523,7 @@ cost weeks to guess at.}\par
 
 %%--- backup ------------------------------------------------------------------
 \begin{frame}[t]
-\head{22}{Backup}{The numbers, and where each one comes from}
+\head{23}{Backup}{The numbers, and where each one comes from}
 \vspace{-2pt}
 \begin{tcolorbox}[colback=white, colframe=hair, boxrule=0.4pt, arc=3pt,
                   left=8pt, right=8pt, top=5pt, bottom=5pt]
