@@ -22,7 +22,8 @@ from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.patches import FancyBboxPatch, FancyArrowPatch, Circle, Polygon
+from matplotlib.patches import (FancyBboxPatch, FancyArrowPatch, Circle,
+                                Polygon, Rectangle)
 
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "sim"))
@@ -333,7 +334,144 @@ def dia_stratification():
     save(fig, "dia_stratification")
 
 
+def dia_octerror():
+    """The Oct32 field-width decision, as a curve rather than two numbers.
+
+    Computed from the tracked model (`sim/oct32_model.py`), not transcribed:
+    round-trip 60k uniform directions at each width and take the p99 angle
+    between the original direction and the one that survives quantization.
+
+    The reference line is what makes it a decision. An angular error only
+    matters relative to the lobe it perturbs, and the narrowest lobe the design
+    targets (alpha = 0.12) is 6.86 degrees wide.
+    """
+    import numpy as np
+    import sys as _sys
+    _sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "sim"))
+    import oct32_model as om
+
+    rng = np.random.default_rng(1234)
+    v = rng.normal(size=(60000, 3))
+    v /= np.linalg.norm(v, axis=-1, keepdims=True)
+    bits = list(range(6, 19, 2))
+    p99 = []
+    for b in bits:
+        qu, qw = om.oct_encode(v, bits=b)
+        p99.append(float(np.percentile(om.angle_deg(v, om.oct_decode(qu, qw, bits=b)), 99)))
+
+    LOBE = 6.8576   # alpha = 0.12, the narrowest the design targets
+
+    fig, ax = plt.subplots(figsize=(7.6, 3.5))
+    fig.patch.set_facecolor(WHITE)
+    ax.set_facecolor(WHITE)
+    ax.set_yscale("log")
+
+    ax.axhline(LOBE, color=CORAL, linewidth=1.2, zorder=2)
+    ax.text(18.2, LOBE, "  narrowest lobe, 6.9°", va="center", ha="left",
+            fontsize=7.5, color=CORAL, fontweight="bold")
+    ax.axhline(LOBE / 100, color=MUTED, linewidth=1.0, zorder=2)
+    ax.text(18.2, LOBE / 100, "  1% of it", va="center", ha="left",
+            fontsize=7.5, color=MUTED)
+
+    ax.plot(bits, p99, color=ACCENT, linewidth=2.0, zorder=3,
+            solid_capstyle="round")
+    ax.plot(bits, p99, "o", markersize=6, color=ACCENT, zorder=4,
+            markeredgecolor=WHITE, markeredgewidth=1.5)
+
+    for b, e, lbl, col in ((8, p99[1], "8 bit: 11% of the lobe", CORAL),
+                           (16, p99[5], "16 bit: 0.04%", GOOD)):
+        ax.plot([b], [e], "o", markersize=9, color=col, zorder=5,
+                markeredgecolor=WHITE, markeredgewidth=1.5)
+        ax.annotate(lbl, xy=(b, e), xytext=(0, -22 if b == 8 else 16),
+                    textcoords="offset points", ha="center", fontsize=8,
+                    color=col, fontweight="bold")
+
+    for s in ("top", "right"):
+        ax.spines[s].set_visible(False)
+    for s in ("left", "bottom"):
+        ax.spines[s].set_color(HAIR)
+    ax.grid(axis="y", color="#EFEDE8", linewidth=0.8)
+    ax.set_axisbelow(True)
+    ax.tick_params(length=0, labelsize=8, colors=MUTED)
+    ax.set_xticks(bits)
+    ax.set_xlim(5.4, 18.1)
+    ax.set_xlabel("bits per octahedral field", fontsize=8.5, color=INK)
+    ax.set_ylabel("p99 angular error (degrees)", fontsize=8.5, color=INK)
+    fig.tight_layout(rect=(0, 0, 0.80, 1))
+    save(fig, "dia_octerror")
+
+
+def dia_bvh():
+    """What a BVH traversal unit is, for an audience that does not do graphics.
+
+    Left: the data structure. Geometry is wrapped in nested axis-aligned boxes,
+    so a ray that misses a box skips everything inside it. Right: the loop that
+    walks it, which is the thing that would become hardware.
+    """
+    fig, ax = canvas(9.6, 3.6)
+
+    # ---- left: the hierarchy ------------------------------------------------
+    def aabb(x, y, w, h, ec, lw=1.2, ls="-"):
+        ax.add_patch(Rectangle((x, y), w, h, facecolor="none", edgecolor=ec,
+                               linewidth=lw, linestyle=ls, zorder=3))
+
+    aabb(4, 6, 40, 26, CORAL, 1.4)
+    ax.text(4.6, 33.2, "ROOT", fontsize=6.5, color=CORAL, fontweight="bold")
+
+    aabb(6.5, 8.5, 16, 21, ACCENT)
+    ax.text(7.1, 30.2, "INNER NODE", fontsize=6, color=ACCENT, fontweight="bold")
+    aabb(25.5, 8.5, 16, 21, ACCENT)
+
+    for (bx, by) in [(8.5, 20), (8.5, 10.5), (27.5, 20), (27.5, 10.5)]:
+        aabb(bx, by, 12, 7.5, GOOD, 1.0)
+    ax.text(9.1, 28.2, "LEAF", fontsize=6, color=GOOD, fontweight="bold")
+
+    tri = [[(10, 21.5), (17, 22), (13, 26)],
+           [(10, 12), (19, 11.5), (14.5, 16.5)],
+           [(29, 21.5), (37, 22.5), (33, 26)],
+           [(29.5, 12), (38, 12.5), (34, 16.5)]]
+    for pts in tri:
+        ax.add_patch(Polygon(pts, closed=True, facecolor="#DCEBE2",
+                             edgecolor=GOOD, linewidth=0.9, zorder=4))
+
+    ax.add_patch(FancyArrowPatch((0.5, 30), (34, 15), arrowstyle="-|>",
+                                 mutation_scale=11, color=INK, linewidth=1.5,
+                                 zorder=6))
+    ax.text(1.0, 31.6, "ray", fontsize=7.5, color=INK, fontweight="bold")
+    caption(ax, 24, 2.6, "miss a box and you skip everything inside it",
+            INK, 8, weight="bold")
+    caption(ax, 24, -1.2, "that is the whole point of the hierarchy")
+
+    ax.plot([50, 50], [-3, 34], color=HAIR, linewidth=1.0, zorder=1)
+
+    # ---- right: the loop ----------------------------------------------------
+    box(ax, 56, 26, 38, 7, "POP A NODE", "from a small stack", ec=MUTED,
+        fs=8, subfs=6.5)
+    arrow(ax, 75, 26, 75, 22.5)
+    box(ax, 56, 15.5, 38, 7, "SLAB TEST", "does the ray hit this box?",
+        ec=ACCENT, fs=8, subfs=6.5)
+    arrow(ax, 75, 15.5, 75, 12)
+    box(ax, 56, 5, 38, 7, "LEAF? TEST TRIANGLES", "Moller-Trumbore",
+        ec=GOOD, fs=8, subfs=6.5)
+
+    # miss -> straight back to the pop, one clean path
+    ax.plot([56, 53, 53, 56], [19, 19, 29.5, 29.5], color=MUTED,
+            linewidth=1.0, zorder=3, solid_joinstyle="round")
+    ax.add_patch(FancyArrowPatch((54.5, 29.5), (56, 29.5), arrowstyle="-|>",
+                                 mutation_scale=9, color=MUTED, linewidth=1.0,
+                                 zorder=4, shrinkA=0, shrinkB=0))
+    caption(ax, 52, 24.2, "miss", MUTED, 7, ha="right")
+
+    caption(ax, 75, 1.2, "one slab test per cycle when pipelined", INK, 8,
+            weight="bold")
+    caption(ax, 75, -2.4, "so rays/s = clock / nodes-per-ray")
+
+    save(fig, "dia_bvh")
+
+
 DIAGRAMS = {
+    "dia_bvh": dia_bvh,
+    "dia_octerror": dia_octerror,
     "dia_stratification": dia_stratification,
     "dia_perburst": dia_perburst,
     "dia_dsp": dia_dsp,

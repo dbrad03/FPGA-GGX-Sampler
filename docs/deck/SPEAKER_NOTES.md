@@ -138,7 +138,32 @@ before every DMA.
 
 ---
 
-## 05 · Architecture — five blocks, and one idea
+## 05 · Before any RTL — the width was a decision, not a default
+
+**One line.** "Here is that decision as a curve instead of two numbers."
+
+Every two bits of field width is 4x less error, which is just what you expect
+from a uniform quantizer: one more bit halves the step. The curve is straight
+on a log axis for exactly that reason.
+
+The line that turns it into a decision is the red one. **An angular error only
+means something relative to the lobe it perturbs.** The narrowest lobe this
+design targets, alpha = 0.12, is 6.86 degrees wide.
+
+- 8-bit fields sit at 0.75 degrees, about **11% of that lobe**. That is a
+  visible smear on a sharp highlight.
+- 16-bit fields sit at 0.0029 degrees, about **0.04%**. Invisible, with margin.
+
+Anything past 16 is paying bits for error that is already two orders of
+magnitude below the thing it is measured against. So 16+16, which is a 32-bit
+sample, which is one clean word.
+
+Computed from `sim/oct32_model.py`, the same model the RTL is checked against,
+so this curve and the hardware are talking about the same quantizer.
+
+---
+
+## 06 · Architecture — five blocks, and one idea
 
 **One line.** "The whole design is one split: per-burst versus per-sample."
 
@@ -153,8 +178,25 @@ hundreds of samples, so its *latency* is nearly free. That means it can be
 over many cycles instead of a deep pipeline. Per-sample work has no such
 freedom; it must produce a result every cycle forever.
 
-**"How did you actually fold the inverse square root?"** — expect this, the
-slide claims 75×.
+**"Did you take the inverse square root out with a lookup table?"** — no, and
+this is worth getting straight because two different things happened to two
+different inverse square roots.
+
+1. **The per-sample one was deleted, not moved.** The per-sample L2 normalize
+   needed an inverse square root. Octahedral encoding is scale-invariant, so
+   that normalize became unnecessary and the whole block came out. No table, no
+   substitute, nothing left behind. That is slide 09.
+2. **The per-burst one still exists, and was folded.** Building the orthonormal
+   frame needs to normalize the warped view vector, once per burst. That inverse
+   square root is still computed exactly, just differently.
+
+Also worth knowing: the *old* design did use a table, a 16,384-entry BRAM lookup
+plus a Newton-Raphson refinement step. The shipping design does not. It computes
+a square root by non-restoring digit recurrence and then divides, using **no
+DSPs and no BRAM**. So the direction of travel was away from the table, not
+toward it.
+
+**"How did you actually fold it?"** — expect this, the slide claims 75x.
 
 The pipelined version fully **unrolls** two digit recurrences: a square root
 over 26 stages and a split divider over 116 stages. Every stage needs its own
@@ -177,7 +219,7 @@ goes low while it is busy.
 
 ---
 
-## 06 · Architecture — inside the part that runs every cycle
+## 07 · Architecture — inside the part that runs every cycle
 
 **One line.** "Five stages, initiation interval of 1, and nothing in here
 carries state between samples."
@@ -192,7 +234,7 @@ folded; the L2 normalize was deleted outright. That is the payoff of the split.
 
 ---
 
-## 07 · Decision — a 32×32 multiply has nowhere to put a register
+## 08 · Decision — a 32×32 multiply has nowhere to put a register
 
 **One line.** "This is the constraint that set the whole numeric format."
 
@@ -218,7 +260,7 @@ nothing else.
 
 ---
 
-## 08 · Decision — delete the block, do not optimize it
+## 09 · Decision — delete the block, do not optimize it
 
 **One line.** "The best thing I did to the critical path was remove the block
 that was on it."
@@ -241,7 +283,7 @@ emptied, and the field mapping is an add and a shift rather than a table.
 
 ---
 
-## 09 · Closure — the same RTL, asked two different questions
+## 10 · Closure — the same RTL, asked two different questions
 
 **One line.** "Out of context is fast, deterministic, and answers a question I
 was not actually asking."
@@ -258,7 +300,7 @@ three findings I would claim generalize.
 
 ---
 
-## 10 · Closure — how it actually got there
+## 11 · Closure — how it actually got there
 
 **One line.** "Five steps, best-of-sweep at every one."
 
@@ -273,7 +315,7 @@ The honest part: the two largest recoveries were not clever datapath work.
 
 ---
 
-## 11 · Closure — same netlist, five answers
+## 12 · Closure — same netlist, five answers
 
 **One line.** "Identical RTL, identical constraints. Only the Vivado
 implementation strategy differs, and the spread is 0.307 ns."
@@ -291,7 +333,7 @@ best-of-sweep, and I will say that unprompted if someone quotes me a delta.
 
 ---
 
-## 12 · The finding — the clock was never 200 MHz
+## 13 · The finding — the clock was never 200 MHz
 
 **One line.** "Throughput was 164 MSample/s where I expected 200, and I spent a
 campaign blaming the memory system."
@@ -323,7 +365,7 @@ failure mode as the test suite on slide 14.
 
 ---
 
-## 13 · The finding — one sweep settled it
+## 14 · The finding — one sweep settled it
 
 **One line.** "Instead of another memory experiment, I swept the datapath clock
 and measured the rate at each one."
@@ -344,7 +386,7 @@ time, this is the one to keep — the PLL story can be told over it.
 
 ---
 
-## 14 · Validation — a test that cannot fail is worse than no test
+## 15 · Validation — a test that cannot fail is worse than no test
 
 **One line.** "For most of this project the cocotb suite was green while the
 sampler was corrupt."
@@ -378,7 +420,7 @@ back the value you just wrote and calling it a measurement.
 
 ---
 
-## 15 · Validation — 24 hours on silicon
+## 16 · Validation — 24 hours on silicon
 
 **One line.** "+0.107 ns is 2.1% margin against a *model*. This is the
 empirical counterpart."
@@ -415,7 +457,7 @@ voltage and temperature.
 
 ---
 
-## 16 · Scaling — the binding resource was not the one I modeled
+## 17 · Scaling — the binding resource was not the one I modeled
 
 **One line.** "One Lane uses 23% of the LUTs but 47.5% of the slices. That gap
 is the whole scaling story."
@@ -443,48 +485,124 @@ reasoning about the wrong axis.
 
 ---
 
-## 17 · Direction — where I would take it next
+## 18 · Direction — what the samples are actually for
 
-**One line.** "The next thing is not a second Lane. It is something to consume
-the samples."
+**One line.** "Everything so far produces sample directions. This is what
+consumes them, and it is where the project goes next."
 
-Free after one Lane: **7,331 slices**, 141 DSPs, 130 BRAMs, all 4 PLLs.
+**What a ray tracer is doing, in one sentence.** For each ray, find the closest
+thing it hits. Do that a few hundred million times a second.
 
-The load-bearing argument against scaling sampling: a BVH traversal unit runs at
-roughly f / (nodes_per_ray × cycles_per_node). At 200 MHz and 20 to 60 nodes per
-ray, that is 3.3 to 10 Mray/s per unit. Against ~200 MSample/s of supply in the
-fabric, **one Lane already oversupplies one traversal unit by 20 to 60×**. A
-second Lane doubles a supply that is not scarce, while spending 79 DSPs a
-traversal unit wants.
+**Why a hierarchy.** Testing a ray against every triangle in a scene is
+hopeless: a million triangles is a million tests per ray. So you wrap the
+geometry in nested axis-aligned bounding boxes, a **bounding volume hierarchy**.
+If a ray misses a box, you skip everything inside it in one test. A scene of a
+million triangles becomes a few dozen box tests plus a handful of triangle
+tests.
 
-So the order is: consume samples in the fabric rather than round-tripping
-through DDR, then build traversal, then scale traversal against *slices* and
-BRAM rather than DSP.
+**What a traversal unit is, concretely.** The hardware that walks that tree:
 
-**And the honest first step.** Before any of that, a software cache-hit-rate
-study on a real scene. Nodes-per-ray and miss rate set every number above, and
-I do not have them measured yet — everything in section 2 of the scoping doc is
-an estimate and flagged as one. Given how this project went, the cheap
-measurement comes first.
+- pop a node off a small stack,
+- do a **slab test**: intersect the ray against the box's six planes, three
+  axis-aligned pairs, hence "slabs". It is a handful of multiplies, compares and
+  min/max, and it pipelines cleanly to one test per cycle,
+- if the ray misses, pop the next node,
+- if it hits an inner node, push its children,
+- if it hits a leaf, test the actual triangles, usually with Moller-Trumbore.
 
-**Frame-rate reality check if someone asks "is this useful?"** 1080p at 60 Hz
-and 1 sample per pixel is 124 Mray/s. No configuration of this die reaches that.
-Three units at 40 nodes/ray is ~15 Mray/s, about 1080p at 7 fps. The envelope is
-set by traversal, not by sampling — which is the same conclusion from the other
-direction.
+That loop is the traversal unit. It is the thing I would build next, and it is
+what the Lane's output would feed.
+
+**Why it is the interesting problem rather than the sampler.** The sampler is
+arithmetic with a fixed shape, so it pipelines perfectly. Traversal is
+*data-dependent*: how many nodes a ray visits depends on the scene and on where
+the ray points, so its throughput is set by memory behaviour and branch
+behaviour rather than by the clock. Different, harder problem.
+
+---
+
+## 19 · Direction — why the next block is not a second Lane
+
+**One line.** "The obvious next step is a second sampler Lane. The arithmetic
+says that is the wrong move."
+
+The governing equation, and it is not complicated:
+
+```
+rays/s  =  clock / (nodes per ray)
+```
+
+with a pipelined slab test doing about one node per cycle in steady state. At
+200 MHz and 20 to 60 nodes per ray for a moderate scene, one unit does 3.3 to
+10 Mray/s. Three units do 10 to 30.
+
+Against that, the Lane supplies **200 MSample/s** in the fabric.
+
+So one Lane oversupplies one traversal unit by **20 to 60x**. Even three units
+at an optimistic 20 nodes per ray is still a **6.7x** oversupply. A second Lane
+would double a supply that is already far past what anything on this die can
+consume, and spend 79 DSPs that traversal wants.
+
+**The reality check, if someone asks whether this is useful.** 1080p at 60 Hz
+and one sample per pixel is 124 Mray/s. No configuration of this die gets there.
+Three units at 40 nodes/ray is about 15 Mray/s, roughly 1080p at 7 fps. The
+performance envelope is set by traversal, not by sampling, which is the same
+conclusion arrived at from the other direction.
+
+---
+
+## 20 · Direction — what I would build, in order
+
+**One line.** "And the first step is not RTL."
+
+Free after one Lane: 7,331 slices, 141 DSPs, 130 BRAMs, all four PLLs. Note
+BRAM is almost untouched, which matters because the top few levels of a BVH are
+exactly what you want to keep in on-chip memory.
+
+The order:
+
+1. **A software cache-hit-rate study on a real scene.** Nodes-per-ray and miss
+   rate set every number on the previous slide, and I have not measured them.
+   Everything in section 2 of the scoping document is an estimate and flagged as
+   one.
+2. **Synthesise one slab test out of context**, to replace the area estimate
+   with a measurement. This project has already been burned once by an area
+   guess that was 5x pessimistic.
+3. **One traversal unit in the block design**, fed straight from the Lane rather
+   than round-tripping through DDR, and re-sweep the implementation strategy
+   because it is a large netlist change.
+4. **Scale against slices and BRAM**, not DSP, per the previous slide.
+
+**Why this order and not "just build it".** Same lesson as the rest of the deck:
+the cheap measurement first. If nodes-per-ray turns out to be 60 rather than 20,
+the whole design point moves, and I would rather find that out in an afternoon
+of Python than after a month of RTL.
 
 ---
 
 ## Closing slide
 
-**One line.** "The cheap measurement that localizes the bottleneck beats the
-expensive redesign of the thing you assumed was slow."
+**One line.** "Three times on this project I was about to rewrite the wrong
+block."
 
-Three times: the host (assumed the fabric was the limit, it was a 450 µs
-per-transfer software cost), the memory system (assumed DDR bandwidth, it was
-the clock), and the clock itself (assumed 200 MHz because the tool said so).
+The slide lists them, so do not read it out. Add the shape instead:
 
-Each time I was one decision away from rewriting the wrong block.
+- **The host.** Throughput was low, so I assumed the fabric was the limit. It
+  was 450 µs of software per transfer, and the fix was a C loop over the same
+  registers. No RTL.
+- **The memory system.** Still low, so I assumed DDR bandwidth and ran three
+  experiments against that hypothesis. All null, because the denominator was
+  wrong.
+- **The clock.** I assumed 200 MHz because the tool reported 200 MHz. It was
+  166.667, and the tool was reporting back the number I had asked for.
+
+Each was found by a measurement that took an afternoon: a C timer, a clock
+sweep, a divisor read. Each would have cost weeks if I had trusted the
+assumption and started redesigning.
+
+**If you want one sentence to close on:** "the cheap measurement that localizes
+the bottleneck beats the expensive redesign of the thing you assumed was slow,
+and I learned that three times on one project." 
 
 ---
 
