@@ -1,0 +1,20 @@
+# Out-of-context synth + place + route at 5 ns, no phys_opt.
+# These numbers SIZE the block. They do NOT say it closes:
+# the same RTL in this project read -0.097 OOC and -2.083 in context.
+commit,dirty,date,top,synth_directive,place_directive,route_directive,wns,tns,failing_endpoints,total_endpoints,whs,dsp,lut,ff,slice,bram,carry4,note
+8ee9863,True,2026-08-13T16:00:47Z,axis_bvh_slab2,default,default,default,-1.198,-244.724,600,3466,0.096,12,1745,1566,656,0.0,307,baseline: 43-bit ceil add on the DSP output path
+8ee9863,True,2026-08-13T16:00:47Z,axis_bvh_slab2,PerformanceOptimized,Explore,Explore,-1.059,-254.37,656,3466,0.096,12,1745,1566,660,0.0,307,baseline: 43-bit ceil add on the DSP output path
+8ee9863,True,2026-08-13T16:00:47Z,axis_bvh_slab2,default,ExtraNetDelay_high,Explore,-1.296,-320.189,696,3608,0.098,12,1745,1637,681,0.0,307,baseline: 43-bit ceil add on the DSP output path
+8ee9863,True,2026-08-13T16:00:47Z,axis_bvh_slab2,AlternateRoutability,Explore,NoTimingRelaxation,-4.628,-868.839,632,3594,0.096,12,1812,1637,649,0.0,204,baseline: 43-bit ceil add on the DSP output path
+8ee9863,True,2026-08-13T16:00:47Z,axis_bvh_slab2,FewerCarryChains,Explore,Explore,-1.059,-254.37,656,3466,0.096,12,1745,1566,660,0.0,307,baseline: 43-bit ceil add on the DSP output path
+8ee9863,True,2026-08-13T16:19:18Z,axis_bvh_slab2,default,default,default,-1.205,-75.695,258,4752,0.148,12,1927,1981,676,0.0,226,EPS and the ceil constant folded into the DSP post-adder
+8ee9863,True,2026-08-13T16:19:18Z,axis_bvh_slab2,PerformanceOptimized,Explore,Explore,-0.947,-80.162,304,4752,0.11,12,1927,1981,674,0.0,226,EPS and the ceil constant folded into the DSP post-adder
+8ee9863,True,2026-08-13T16:19:18Z,axis_bvh_slab2,default,ExtraNetDelay_high,Explore,-0.989,-105.597,416,4654,0.109,12,1926,1932,742,0.0,226,EPS and the ceil constant folded into the DSP post-adder
+8ee9863,True,2026-08-13T16:19:18Z,axis_bvh_slab2,AlternateRoutability,Explore,NoTimingRelaxation,-4.558,-467.296,380,4642,0.123,12,1983,1930,709,0.0,108,EPS and the ceil constant folded into the DSP post-adder
+8ee9863,True,2026-08-13T16:19:18Z,axis_bvh_slab2,FewerCarryChains,Explore,Explore,-0.947,-80.162,304,4752,0.11,12,1927,1981,674,0.0,226,EPS and the ceil constant folded into the DSP post-adder
+8ee9863,True,2026-08-13T16:36:38Z,axis_bvh_slab2,default,default,default,-1.2,-195.022,590,4716,0.096,12,1927,1963,697,0.0,226,reduction rebalanced from a chain to a tree
+8ee9863,True,2026-08-13T16:36:38Z,axis_bvh_slab2,PerformanceOptimized,Explore,Explore,-1.086,-144.422,534,4716,0.096,12,1927,1963,695,0.0,226,reduction rebalanced from a chain to a tree
+8ee9863,True,2026-08-13T16:36:38Z,axis_bvh_slab2,default,ExtraNetDelay_high,Explore,-1.275,-93.926,267,4754,0.113,12,1931,1982,731,0.0,226,reduction rebalanced from a chain to a tree
+8ee9863,True,2026-08-13T16:36:38Z,axis_bvh_slab2,AlternateRoutability,Explore,NoTimingRelaxation,-4.101,-940.057,882,4692,0.101,12,2016,1955,665,0.0,108,reduction rebalanced from a chain to a tree
+8ee9863,True,2026-08-13T16:36:38Z,axis_bvh_slab2,FewerCarryChains,Explore,Explore,-1.086,-144.422,534,4716,0.096,12,1927,1963,695,0.0,226,reduction rebalanced from a chain to a tree
+8ee9863,True,2026-08-13T16:51:58Z,axis_bvh_slab2,PerformanceOptimized,Explore,Explore,-0.947,-80.162,304,4752,0.11,12,1927,1981,674,0.0,226,revert to the chain reduction; confirms the -0.947 row reproduces
