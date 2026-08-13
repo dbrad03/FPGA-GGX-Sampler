@@ -53,6 +53,7 @@ bench/benchmark
 bvh/trace
 bvh/replay
 bvh/quant
+bvh/render
 bvh/assets/
 bvh/out/
 
