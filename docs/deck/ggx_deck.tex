@@ -1,0 +1,394 @@
+%%=============================================================================
+%% GGX VNDF Sampler -- talk deck
+%%
+%% Build:  pdflatex ggx_deck.tex   (twice)
+%%
+%% SHAPE: a panel wants key architectural decisions, the thing working in
+%% practice, validation, and evidence that the hard choices were modeled before
+%% any RTL was written. So every slide is one graphic and at most a couple of
+%% lines -- the talking happens out loud, not on the slide.
+%%
+%% ENGINE: pdflatex, deliberately. lualatex's luaotfload database on this
+%% machine cannot load fonts (even lmsans10 fails) and there is no xelatex.fmt.
+%% Helvetica + Latin Modern Typewriter are the closest available match to the
+%% reference deck's grotesque + mono pairing.
+%%
+%% Styled to match the Neural Retina Encoder deck: warm cream page, near-black
+%% ink, coral brand mark, mono eyebrows, inverted dark cards for the one line
+%% that matters on a slide.
+%%
+%% Every graphic is generated, none drawn by hand:
+%%   ../report/figures/*.pdf          docs/report/figures/make_figures.py
+%%   ../report/figures/renders/*.png  bench/render_compare.py
+%%   dia_*.pdf                        docs/deck/make_diagrams.py
+%%   ../../block_diagram*.png         block_diagram.py
+%% Regenerate those rather than editing anything here. Numbers match the report
+%% and the README; if one changes it changes in all three.
+%%=============================================================================
+\documentclass[aspectratio=169,10pt]{beamer}
+\usetheme{default}
+\usefonttheme{professionalfonts}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[scaled=0.94]{helvet}
+\usepackage{lmodern}
+\renewcommand{\familydefault}{\sfdefault}
+\renewcommand{\ttdefault}{lmtt}
+
+\usepackage{graphicx}
+\usepackage{tcolorbox}
+\tcbuselibrary{skins}
+\usepackage{xcolor}
+
+\graphicspath{{./}{../report/figures/}{../report/figures/renders/}{../../}}
+
+\definecolor{page}{HTML}{F0EEE9}
+\definecolor{ink}{HTML}{1A1A1A}
+\definecolor{muted}{HTML}{8A8781}
+\definecolor{hair}{HTML}{D8D4CC}
+\definecolor{coral}{HTML}{B8452F}
+\definecolor{accent}{HTML}{2F5FD0}
+\definecolor{good}{HTML}{1E7A4A}
+\definecolor{darkcard}{HTML}{211F1D}
+\definecolor{cream}{HTML}{EDEAE4}
+%% lifted steps for use on the dark cards -- the page-surface green and coral
+%% are too dim against #211F1D
+\definecolor{goodlt}{HTML}{5CC98A}
+\definecolor{corallt}{HTML}{E8785C}
+
+\setbeamercolor{background canvas}{bg=page}
+\setbeamercolor{normal text}{fg=ink}
+\setbeamertemplate{navigation symbols}{}
+\setbeamersize{text margin left=12mm, text margin right=12mm}
+
+\newcommand{\num}[1]{\textcolor{accent}{\textbf{#1}}}
+\newcommand{\pos}[1]{\textcolor{good}{\textbf{#1}}}
+\newcommand{\bad}[1]{\textcolor{coral}{\textbf{#1}}}
+%% dark-card variants
+\newcommand{\posd}[1]{\textcolor{goodlt}{\textbf{#1}}}
+\newcommand{\badd}[1]{\textcolor{corallt}{\textbf{#1}}}
+
+%% eyebrow + title + rule -- the deck's one structural element
+\newcommand{\head}[3]{%
+  {\ttfamily\scriptsize\color{muted}#1 $\cdot$ \MakeUppercase{#2}}%
+  \hfill{\ttfamily\scriptsize\color{coral}FPGA GGX SAMPLER}\par
+  \vspace{2pt}
+  {\fontsize{16}{19}\selectfont\bfseries #3}\par
+  \vspace{3pt}
+  {\color{hair}\rule{\textwidth}{0.4pt}}\par
+  \vspace{6pt}
+}
+
+%% one line under a graphic -- the only body text most slides get
+\newcommand{\subnote}[1]{\par\vspace{5pt}{\small #1}}
+
+\newcommand{\darkchip}[1]{%
+  \tcbox[on line, colback=darkcard, colframe=muted, boxrule=0.4pt, arc=2pt,
+         left=4pt, right=4pt, top=2pt, bottom=2pt]{\ttfamily\scriptsize\color{cream}#1}}
+
+\newtcolorbox{darkbox}[1][THE POINT]{%
+  colback=darkcard, colframe=darkcard, arc=4pt,
+  left=9pt, right=9pt, top=6pt, bottom=7pt, coltext=cream,
+  before upper={\raggedright{\ttfamily\scriptsize\color{coral}\MakeUppercase{#1}}\par\vspace{3pt}}}
+
+\begin{document}
+
+%%--- title -------------------------------------------------------------------
+{\setbeamercolor{background canvas}{bg=darkcard}
+\begin{frame}[plain]
+\color{cream}
+{\ttfamily\scriptsize\color{muted}GGX VNDF SAMPLER $\cdot$ ZYNQ-7020}\hfill
+{\ttfamily\scriptsize\color{coral}ENGINEERING INTERVIEW}\par
+\vspace{18pt}
+{\ttfamily\small\color{coral}FROM SIMULATION TO SILICON}\par
+\vspace{6pt}
+{\fontsize{25}{29}\selectfont\bfseries A GGX importance sampler\\ that runs on real hardware}\par
+\vspace{14pt}
+{\large 200\,MHz closed \emph{in context}. \textbf{197.0\,MSample/s} measured on the board.\\
+551{,}724{,}960 samples soaked with zero mismatches.}\par
+\vspace{20pt}
+{\bfseries Dylan Bradford}\\[1pt]
+{\ttfamily\scriptsize\color{muted}MIT EECS $\cdot$ BS 2026}
+\hfill
+\darkchip{Zynq-7020} \darkchip{WNS +0.107 ns} \darkchip{24 h soak}
+\end{frame}}
+
+%%--- it works ----------------------------------------------------------------
+\begin{frame}[t]
+\head{01}{In practice}{What it buys, in the only units that matter}
+\vspace{-2pt}
+\begin{columns}[c]
+\begin{column}{0.325\textwidth}\centering
+\includegraphics[width=\linewidth]{render_cpu_4spp.png}\\[2pt]
+{\ttfamily\scriptsize C++ O3 $\cdot$ 4 spp}
+\end{column}
+\begin{column}{0.325\textwidth}\centering
+\includegraphics[width=\linewidth]{render_fpga_123spp.png}\\[2pt]
+{\ttfamily\scriptsize\color{accent} FPGA $\cdot$ 123 spp}
+\end{column}
+\begin{column}{0.325\textwidth}\centering
+\includegraphics[width=\linewidth]{render_reference_2048spp.png}\\[2pt]
+{\ttfamily\scriptsize REFERENCE $\cdot$ 2,048 spp}
+\end{column}
+\end{columns}
+\subnote{Same scene, same sampler, same estimator. The only difference is how many
+samples one millisecond buys --- \num{30$\times$} more on the FPGA.}
+\end{frame}
+
+%%--- modeled first -----------------------------------------------------------
+\begin{frame}[t]
+\head{02}{Before any RTL}{The front end was chosen by measurement}
+\vspace{-2pt}
+\begin{columns}[T]
+\begin{column}{0.58\textwidth}
+\includegraphics[width=\linewidth]{fig7_qmc.pdf}
+\end{column}
+\begin{column}{0.39\textwidth}
+\vspace{10pt}
+\begin{darkbox}[why pay for it]
+A Sobol draw plus Owen scrambling costs a 32-bit XOR tree, four constant
+multiplies and a hash. An LFSR costs almost nothing.
+
+\vspace{4pt}
+Measured slope \posd{$-0.68$} against \badd{$-0.51$} --- textbook Monte Carlo. The
+stratification is worth the fabric.
+\end{darkbox}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[t]
+\head{03}{Before any RTL}{And so was every fixed-point width}
+\vspace{2pt}
+\begin{columns}[T]
+\begin{column}{0.53\textwidth}
+\begin{tcolorbox}[colback=white, colframe=hair, boxrule=0.4pt, arc=3pt,
+                  left=8pt, right=8pt, top=6pt, bottom=6pt]
+\ttfamily\scriptsize
+\begin{tabular}{@{}p{0.42\linewidth}p{0.50\linewidth}@{}}
+\color{muted}MODEL & \color{muted}DECIDES\\[4pt]
+oct32\_model.py     & Oct32 field width\\[3pt]
+cordic\_precision   & iterations, internal W\\[3pt]
+sweep\_sqrt.py      & sqrt SIG\_BITS = 24\\[3pt]
+ggx\_command.py     & the Command layout\\[3pt]
+qmc\_convergence.py & Sobol + Owen vs LFSR\\
+\end{tabular}
+\end{tcolorbox}
+\end{column}
+\begin{column}{0.44\textwidth}
+\vspace{-2pt}
+\begin{darkbox}[the discipline]
+Every width in the datapath was picked in Python against a double-precision
+model, \emph{then} written as RTL --- and the RTL is checked bit-for-bit against
+that same model.
+
+\vspace{4pt}
+8-bit fields give 0.75$^\circ$ of error. 16-bit give \posd{0.003$^\circ$}. That
+is why Oct32 is 16\,+\,16, and it was known before a line of Verilog.
+\end{darkbox}
+\end{column}
+\end{columns}
+\end{frame}
+
+%%--- architecture ------------------------------------------------------------
+\begin{frame}[t]
+\head{04}{Architecture}{Five blocks, and one idea}
+\vspace{-2pt}
+\begin{center}\includegraphics[width=\linewidth]{block_diagram_bare.png}\end{center}
+\subnote{Per-Burst work is folded onto one sequential engine --- that alone cost
+\textbf{$\sim$75$\times$ fewer flip-flops}, bit-identical --- so only the
+per-Sample path has to hold 200\,MHz.}
+\end{frame}
+
+\begin{frame}[t]
+\head{05}{Architecture}{Inside the part that runs every cycle}
+\vspace{-2pt}
+\begin{center}\includegraphics[width=\linewidth]{block_diagram_datapath_bare.png}\end{center}
+\subnote{The two expensive blocks are \textbf{not} here --- the inverse square root
+was folded to per-Burst, and the normalize was deleted outright.}
+\end{frame}
+
+%%--- decisions ---------------------------------------------------------------
+\begin{frame}[t]
+\head{06}{Decision}{A 32$\times$32 multiply has nowhere to put a register}
+\vspace{4pt}
+\begin{center}\includegraphics[width=0.90\linewidth]{dia_dsp.pdf}\end{center}
+\subnote{Retiming cannot help when the cascade presents zero logic levels. The only
+lever left is a smaller multiply.}
+\end{frame}
+
+\begin{frame}[t]
+\head{07}{Decision}{Delete the block, do not optimize it}
+\vspace{4pt}
+\begin{center}\includegraphics[width=0.92\linewidth]{dia_oct.pdf}\end{center}
+\subnote{The normalize was a $\sim$151-cycle block and the holder of worst negative
+slack. Scale invariance made it unnecessary rather than faster.}
+\end{frame}
+
+%%--- closure -----------------------------------------------------------------
+\begin{frame}[t]
+\head{08}{Closure}{The same RTL, asked two different questions}
+\vspace{4pt}
+\begin{center}\includegraphics[width=0.90\linewidth]{dia_context.pdf}\end{center}
+\subnote{Out of context is fast, deterministic, and the wrong instrument. Every
+number in this deck is in context.}
+\end{frame}
+
+\begin{frame}[t]
+\head{09}{Closure}{How it actually got there}
+\vspace{-2pt}
+\begin{columns}[T]
+\begin{column}{0.63\textwidth}
+\includegraphics[width=\linewidth]{fig2_timing_closure.pdf}
+\end{column}
+\begin{column}{0.34\textwidth}
+\vspace{16pt}
+\small The two largest recoveries were \textbf{not datapath work}.
+
+\vspace{5pt}
+The biggest was an AXI stream-width mismatch of my own making. The last one was
+a clock model --- no RTL changed.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[t]
+\head{10}{Closure}{Same netlist, five answers}
+\vspace{-2pt}
+\begin{columns}[T]
+\begin{column}{0.60\textwidth}
+\includegraphics[width=\linewidth]{fig3_strategy_sweep.pdf}
+\end{column}
+\begin{column}{0.37\textwidth}
+\vspace{14pt}
+\small Identical RTL and constraints --- only the Vivado preset differs.
+
+\vspace{5pt}
+The \bad{0.307\,ns spread} beats most of my individual RTL changes, so every
+comparison here is best-of-sweep against best-of-sweep.
+\end{column}
+\end{columns}
+\end{frame}
+
+%%--- the finding -------------------------------------------------------------
+\begin{frame}[t]
+\head{11}{The finding}{The clock was never 200\,MHz}
+\vspace{6pt}
+\begin{center}\includegraphics[width=0.95\linewidth]{dia_pll.pdf}\end{center}
+\subnote{I spent a campaign blaming DDR bandwidth. Burst length, register slices,
+cache maintenance --- all three measured null.}
+\end{frame}
+
+\begin{frame}[t]
+\head{12}{The finding}{One sweep settled it}
+\vspace{-2pt}
+\begin{columns}[T]
+\begin{column}{0.62\textwidth}
+\includegraphics[width=\linewidth]{fig1_clock_discovery.pdf}
+\end{column}
+\begin{column}{0.35\textwidth}
+\vspace{14pt}
+\small Rate tracks the clock at exactly \textbf{1.000 Sample/cycle}.
+
+\vspace{5pt}
+A bandwidth-bound design flattens at the top. This does not --- so the memory
+system was never the limit.
+
+\vspace{6pt}
+Fixing the model: \pos{$+19.8\%$}.
+\end{column}
+\end{columns}
+\end{frame}
+
+%%--- validation --------------------------------------------------------------
+\begin{frame}[t]
+\head{13}{Validation}{A test that cannot fail is worse than no test}
+\vspace{4pt}
+\begin{center}\includegraphics[width=0.94\linewidth]{dia_gate.pdf}\end{center}
+\subnote{The question to ask of any suite: \textbf{what would have to break for
+this to go red?}}
+\end{frame}
+
+\begin{frame}[t]
+\head{14}{Validation}{24 hours on silicon}
+\vspace{-2pt}
+\begin{columns}[T]
+\begin{column}{0.63\textwidth}
+\includegraphics[width=\linewidth]{fig4_soak.pdf}
+\end{column}
+\begin{column}{0.34\textwidth}
+\vspace{14pt}
+\small $+0.107$\,ns is 2.1\% margin against a static-timing \emph{model}.
+
+\vspace{5pt}
+\textbf{551,724,960 samples}, every burst checked against the golden baseline,
+\pos{zero mismatches}, at the temperature the part actually runs at.
+\end{column}
+\end{columns}
+\end{frame}
+
+%%--- scaling -----------------------------------------------------------------
+\begin{frame}[t]
+\head{15}{Scaling}{The binding resource was not the one I modeled}
+\vspace{-2pt}
+\begin{columns}[T]
+\begin{column}{0.62\textwidth}
+\includegraphics[width=\linewidth]{fig5_resources.pdf}
+\end{column}
+\begin{column}{0.35\textwidth}
+\vspace{14pt}
+\small One Lane uses 23\% of LUTs but \textbf{47.5\% of slices} --- it is spread.
+
+\vspace{5pt}
+Two Lanes was built, not estimated: DSP fits at 71.8\%, and \bad{slice hits
+86.9\%}, where the placer has no freedom left.
+\end{column}
+\end{columns}
+\end{frame}
+
+%%--- close -------------------------------------------------------------------
+{\setbeamercolor{background canvas}{bg=darkcard}
+\begin{frame}[plain]
+\color{cream}
+\vspace{14pt}
+{\ttfamily\small\color{coral}WHAT I TOOK FROM IT}\par
+\vspace{10pt}
+{\fontsize{19}{25}\selectfont\bfseries The cheap measurement that localizes the\\
+bottleneck beats the expensive redesign of\\
+the thing you assumed was slow.}\par
+\vspace{14pt}
+{\large True of the host. True of the memory system. True of the clock.\\
+Three times I was about to rewrite the wrong block.}\par
+\vspace{18pt}
+{\ttfamily\scriptsize\color{muted}github.com/dbrad03/FPGA-GGX-Sampler}
+\end{frame}}
+
+%%--- backup ------------------------------------------------------------------
+\begin{frame}[t]
+\head{16}{Backup}{The numbers, and where each one comes from}
+\vspace{-2pt}
+\begin{tcolorbox}[colback=white, colframe=hair, boxrule=0.4pt, arc=3pt,
+                  left=8pt, right=8pt, top=5pt, bottom=5pt]
+\ttfamily\scriptsize
+\begin{tabular}{@{}p{0.30\linewidth}p{0.30\linewidth}p{0.34\linewidth}@{}}
+\color{muted}QUANTITY & \color{muted}VALUE & \color{muted}SOURCE\\[3pt]
+Datapath / infra clock  & 200.000 / 125.000 MHz      & bitstream manifest\\
+WNS / TNS, in context   & +0.107 / 0.000 ns          & routed timing summary\\
+Failing endpoints       & 0 of 77,980                & same\\
+DSP48E1                 & 79 of 220 (35.9\%)         & utilization report\\
+Slice                   & 6,323 of 13,300 (47.5\%)   & same\\
+Block RAM               & 10 of 140 (7.1\%)          & same\\
+End-to-end throughput   & 197.0 MSample/s            & 332.68 us at n=65,536\\
+Host fixed cost         & 5.18 us, 98.5\% duty       & C driver\\
+Soak                    & 24.00 h, 551,724,960       & 0 mismatches\\
+Die temperature         & 46.51 / 47.79 / 49.46 C    & min / mean / max\\
+CPU baseline            & 6.42 M samples/s           & bench/benchmark.cpp, O3\\
+QMC vs PRNG slope       & $-$0.676 vs $-$0.506       & sim/qmc\_convergence.py\\
+Oct32 error, 16 bit     & 0.0029 deg p99             & sim/oct32\_model.py\\
+Two Lanes               & slice 86.9\%, WNS $-$0.164 & built, not estimated\\
+\end{tabular}
+\end{tcolorbox}
+\end{frame}
+
+\end{document}

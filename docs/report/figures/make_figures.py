@@ -282,6 +282,32 @@ def read_clock_sweep():
     return rows
 
 
+def read_qmc():
+    """RMSE vs sample count for the real front end against a PRNG.
+
+    Produced by sim/qmc_convergence.py; the fitted slopes live in the CSV
+    header, so they are read rather than re-fitted here.
+    """
+    path = REPO / "sim" / "results" / "qmc_convergence.csv"
+    slopes = {}
+    rows = []
+    with path.open() as fh:
+        for line in fh:
+            if line.startswith("#"):
+                if "fitted log-log slope" in line:
+                    for part in line.split(":", 1)[1].split("(")[0].split(","):
+                        k, v = part.strip().split()
+                        slopes[k] = float(v)
+                continue
+            rows.append(line)
+    data = {}
+    for row in csv.DictReader(rows):
+        data.setdefault(row["source"], []).append((int(row["n"]), float(row["rmse"])))
+    for v in data.values():
+        v.sort()
+    return data, slopes
+
+
 def read_soak():
     path = RESULTS / "soak__ggx_2clk_125_200_f200__200MHz.decimated100.csv"
     hours, temp = [], []
@@ -500,6 +526,43 @@ def fig_throughput(theme):
     return fig
 
 
+def fig_qmc(theme):
+    data, slopes = read_qmc()
+    fig, ax = plt.subplots(figsize=(6.0, 3.5))
+    chrome(ax, theme)
+    ax.set_xscale("log", base=2)
+    ax.set_yscale("log")
+
+    series = [
+        ("sobol_owen", "Sobol + Owen (the design)", theme["pos"]),
+        ("prng", "pseudo-random (an LFSR)", theme["deemph"]),
+    ]
+    for key, label, color in series:
+        xs = [n for n, _ in data[key]]
+        ys = [e for _, e in data[key]]
+        ax.plot(xs, ys, color=color, linewidth=2.0, label=label,
+                solid_capstyle="round", solid_joinstyle="round", zorder=3)
+        ax.plot(xs, ys, "o", markersize=7, color=color, zorder=4,
+                markeredgecolor=theme["surface"], markeredgewidth=1.8)
+        ax.annotate(f"slope {slopes[key]:+.2f}",
+                    xy=(xs[-1], ys[-1]), xytext=(-4, -14 if key == "prng" else 10),
+                    textcoords="offset points", ha="right",
+                    color=theme["ink"], fontsize=8.5)
+
+    leg = ax.legend(frameon=False, fontsize=8.5, loc="lower left",
+                    handlelength=1.6, labelspacing=0.35)
+    for t in leg.get_texts():
+        t.set_color(theme["ink2"])
+
+    ax.set_xticks([n for n, _ in data["prng"]])
+    ax.set_xticklabels([str(n) for n, _ in data["prng"]], fontsize=8)
+    ax.set_xlabel("Samples per estimate")
+    ax.set_ylabel("RMSE against the reference")
+    ax.set_title("Why the front end is Sobol + Owen, not an LFSR",
+                 color=theme["ink"], fontsize=10.5, loc="left", pad=12)
+    return fig
+
+
 FIGURES = {
     "fig1_clock_discovery": fig_clock_discovery,
     "fig2_timing_closure": fig_timing_closure,
@@ -507,6 +570,7 @@ FIGURES = {
     "fig4_soak": fig_soak,
     "fig5_resources": fig_resources,
     "fig6_throughput": fig_throughput,
+    "fig7_qmc": fig_qmc,
 }
 
 

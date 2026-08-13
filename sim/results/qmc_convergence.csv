@@ -1,0 +1,19 @@
+# GGX VNDF integral, RMSE vs sample count, 24 replicates each.
+# reference = 0.493083160 (12 x 32768 Owen-scrambled)
+# view = [0.3107, -0.441, 0.842], alpha = 0.35
+# fitted log-log slope: sobol_owen -0.676, prng -0.506  (ideal MC is -0.5)
+source,n,rmse,replicates
+sobol_owen,64,1.108406e-02,24
+sobol_owen,128,9.155091e-03,24
+sobol_owen,256,1.740483e-03,24
+sobol_owen,512,1.238701e-03,24
+sobol_owen,1024,9.322834e-04,24
+sobol_owen,2048,9.300909e-04,24
+sobol_owen,4096,7.908665e-04,24
+prng,64,3.231956e-02,24
+prng,128,1.920146e-02,24
+prng,256,1.483574e-02,24
+prng,512,1.332401e-02,24
+prng,1024,9.238779e-03,24
+prng,2048,5.269800e-03,24
+prng,4096,3.383292e-03,24
