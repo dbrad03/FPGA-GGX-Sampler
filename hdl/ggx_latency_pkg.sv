@@ -164,6 +164,24 @@ package ggx_latency_pkg;
   localparam int OCT32_DIV_FRAC  = 18;
 
   //--------------------------------------------------------------------------
+  // BVH traversal
+  //--------------------------------------------------------------------------
+
+  // axis_bvh_slab2: the ray-box slab test, both children of an interior node
+  // per beat. Fixed structural depth, so the module cannot size itself from
+  // this the way sqrt and div do -- it checks against it in an elaboration
+  // $fatal instead. The stages are named in the module header:
+  //
+  //   00a  capture, near/far coordinate swap, drift
+  //   00d  the 12 subtracts
+  //   00p  operand registers the DSPs absorb as AREG/BREG
+  //   mul  the 12 products, plus the degenerate-axis compares beside them
+  //   sat  directed shift, per-axis EPS, saturate into the t range
+  //   red  reduce across the three axes
+  //   m00  output register
+  localparam int BVH_SLAB2_LATENCY = 7;
+
+  //--------------------------------------------------------------------------
   // Elastic buffers
   //--------------------------------------------------------------------------
   // An exact-match sideband delay line must EQUAL the latency it rides

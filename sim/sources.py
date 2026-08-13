@@ -41,6 +41,9 @@ def _hdl(*names):
 
 # Keyed by `hdl_toplevel`. Order is preserved as each runner had it.
 SOURCES = {
+    "axis_bvh_slab2": _hdl(
+        "axis_bvh_slab2.sv",
+    ),
     "axis_cordic_normalize": _hdl(
         "axis_cordic_normalize.sv",
     ),
