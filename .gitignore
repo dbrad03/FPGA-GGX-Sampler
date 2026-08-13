@@ -33,16 +33,26 @@ vivado/ggx_floorplan/
 # and sim/baselines/ is the tracked baseline. Both are deliberately NOT ignored.
 sim/harness_runs/
 
+# --- Per-module OOC run directories (sim/ooc_sweep.py) ---
+# Same arrangement: per-run reports and checkpoints are scratch,
+# sim/results/*_ooc.csv is the tracked record.
+sim/ooc_runs/
+
 # --- compiled benchmark binary (source bench/benchmark.cpp is tracked) ---
 bench/benchmark
 
 # --- BVH cache study (docs/BVH_CACHE_STUDY.md) ---
 # Binaries, ~26 MB of downloaded scene OBJ, and ~3 GB of node-access traces.
 # All three are regenerable: `make -C bvh verify traces`. The tracked artefacts
-# are the sources, fetch_scenes.sh's URLs+checksums, and the three
-# sim/results/bvh_*.csv the study derives.
+# are the sources, fetch_scenes.sh's URLs+checksums, and the four
+# sim/results/bvh_*.csv the studies derive.
+#
+# bvh/out/ also holds slab_vectors.txt, the RTL test vectors. Regenerate it with
+# `python3 sim/bvh_quant_study.py`; sim/test_bvh_slab2.py says so when it is
+# missing rather than quietly testing nothing.
 bvh/trace
 bvh/replay
+bvh/quant
 bvh/assets/
 bvh/out/
 
