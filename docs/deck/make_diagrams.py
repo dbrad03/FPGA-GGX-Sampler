@@ -469,7 +469,81 @@ def dia_bvh():
     save(fig, "dia_bvh")
 
 
+def dia_lobe():
+    """Why importance sampling is not a tuning optimisation.
+
+    The lobe is drawn TO SCALE at alpha = 0.12: 6.86 degrees out of a
+    180-degree cross-section. It looks like a sliver because it is one, and
+    that is the entire argument.
+
+    Note the picture is generous. A 2D cross-section makes the lobe look like
+    ~4% of the arc; in 3D it is 0.18% of the solid angle, because solid angle
+    goes as the square. The caption says so rather than letting the drawing
+    flatter the result.
+    """
+    import numpy as np
+    rng = np.random.default_rng(5)
+
+    MIRROR = 62.0     # degrees from the surface, arbitrary but representative
+    LOBE = 6.8576     # alpha = 0.12, measured in sim/oct32_model.py
+
+    fig, axes = plt.subplots(1, 2, figsize=(9.4, 3.5))
+    fig.patch.set_facecolor(WHITE)
+
+    for ax, (title, mode, col) in zip(axes, [
+            ("UNIFORM OVER THE HEMISPHERE", "uniform", CORAL),
+            ("IMPORTANCE SAMPLED  (GGX VNDF)", "vndf", GOOD)]):
+        ax.set_facecolor(WHITE)
+        ax.set_xlim(-1.25, 1.25); ax.set_ylim(-0.30, 1.20)
+        ax.set_aspect("equal"); ax.axis("off")
+
+        th = np.linspace(0, np.pi, 400)
+        ax.plot(np.cos(th), np.sin(th), color=HAIR, linewidth=1.4, zorder=2)
+        ax.plot([-1.18, 1.18], [0, 0], color=INK, linewidth=1.6, zorder=3)
+        ax.text(1.20, -0.10, "surface", fontsize=7, color=MUTED, ha="right")
+
+        # the lobe, to scale
+        lo, hi = np.radians(MIRROR - LOBE / 2), np.radians(MIRROR + LOBE / 2)
+        wedge = np.linspace(lo, hi, 40)
+        ax.fill(np.concatenate([[0], np.cos(wedge)]),
+                np.concatenate([[0], np.sin(wedge)]),
+                facecolor="#DCEBE2", edgecolor=GOOD, linewidth=0.9, zorder=3)
+
+        # view direction in, mirror direction out
+        vin = np.radians(180 - MIRROR)
+        ax.add_patch(FancyArrowPatch((np.cos(vin) * 1.12, np.sin(vin) * 1.12),
+                                     (0, 0), arrowstyle="-|>", mutation_scale=10,
+                                     color=INK, linewidth=1.4, zorder=6))
+        ax.text(np.cos(vin) * 1.16, np.sin(vin) * 1.16 + 0.05, "from the eye",
+                fontsize=7, color=INK, ha="center")
+
+        n = 44
+        if mode == "uniform":
+            a = np.radians(rng.uniform(3, 177, n))
+        else:
+            a = np.radians(np.clip(rng.normal(MIRROR, LOBE / 4.5, n), 3, 177))
+        r = rng.uniform(0.55, 0.97, n)
+        inside = np.abs(np.degrees(a) - MIRROR) <= LOBE / 2
+        ax.scatter(np.cos(a) * r, np.sin(a) * r, s=11, zorder=5, linewidths=0,
+                   color=[GOOD if i else MUTED for i in inside])
+
+        hit = int(inside.sum())
+        ax.set_title(title, fontsize=9, color=col, fontweight="bold", pad=8)
+        ax.text(0, -0.24, f"{hit} of {n} draws land in the lobe",
+                ha="center", fontsize=8, color=col, fontweight="bold")
+
+    fig.text(0.5, 0.015,
+             "drawn to scale as a cross-section: 6.9° of 180° at roughness "
+             "α = 0.12.  In three dimensions that lobe is 0.18% of the "
+             "hemisphere,\nso the real miss rate is far worse than the picture "
+             "makes it look: about 1 uniform draw in 559.",
+             ha="center", fontsize=8, color=INK)
+    fig.tight_layout(rect=(0, 0.05, 1, 1))
+    save(fig, "dia_lobe")
+
+
 DIAGRAMS = {
+    "dia_lobe": dia_lobe,
     "dia_bvh": dia_bvh,
     "dia_octerror": dia_octerror,
     "dia_stratification": dia_stratification,

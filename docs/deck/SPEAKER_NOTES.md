@@ -42,7 +42,66 @@ samples bit-exact, every remaining one within a single Oct32 quantization step
 
 ---
 
-## 02 · Before any RTL — the front end was chosen by measurement
+## 02 · The problem — a sample is a direction, not a pixel
+
+**One line.** "Before any of the engineering: this is what the thing produces,
+and why it is hard."
+
+**The chain, and say it slowly.** A camera ray goes through one pixel and hits a
+surface point. *Then* the sampling starts. At that point you need to know how
+much of the light arriving from every direction in the hemisphere bounces toward
+the eye. That is an integral with no closed form, so you estimate it: pick
+directions, evaluate, average.
+
+```
+1 pixel -> 1 camera ray -> 1 surface point -> N sampled directions -> average
+```
+
+**So "samples per pixel" is that N.** Slide 01's noisy panel tests 4 directions
+per pixel; the reference tests 2048. Same geometry, same pixels. Only the number
+of directions changes. Worth saying explicitly, because "sample" sounds like it
+should mean "pixel" and it does not.
+
+**Why the lobe is the whole story.** Model the surface as microscopic mirrors,
+microfacets. Roughness controls how spread out their orientations are. Only
+facets tilted just right bounce light from a given direction into the eye, so
+the directions that contribute at all form a narrow lobe around the mirror
+direction.
+
+Measured on this design:
+
+| roughness | lobe | share of hemisphere | uniform draws per hit |
+|---|---|---|---|
+| α = 0.12 | 6.9° | 0.18% | ~559 |
+| α = 0.35 | 19.2° | 1.4% | ~71 |
+| α = 0.62 | 31.8° | 3.8% | ~26 |
+
+On a shiny surface **558 of every 559 uniform draws are wasted**: evaluated,
+contributing nothing, adding only noise. Importance sampling draws directions
+with probability proportional to their contribution, so essentially every draw
+lands in the lobe. That is not a tuning optimisation, it is the difference
+between a renderer that converges and one that does not.
+
+**VNDF specifically** is Heitz's refinement: at grazing angles many microfacets
+are hidden behind others, so sample only the ones actually visible from the view
+direction. Sampling facets you cannot see puts the waste straight back.
+
+**Be honest about the drawing.** It is a 2D cross-section, so the lobe looks
+like ~4% of the arc. In 3D it is 0.18% of the solid angle, because solid angle
+goes as the square. The picture flatters uniform sampling; the caption says so.
+
+**The two layers, which is the setup for the next two slides.** Importance
+sampling picks the right *region* of the hemisphere. Sobol + Owen then spreads
+the draws evenly *within* it. The first stops you sampling where there is no
+light; the second stops you clumping once you are in the right place.
+
+**What the hardware actually emits** is the half-vector, the microfacet
+orientation. Reflect the view direction about it and you have the direction to
+trace.
+
+---
+
+## 03 · Before any RTL — the front end was chosen by measurement
 
 **One line.** "The front end is a Sobol sequence with Owen scrambling. That
 costs real fabric, so I measured what it buys before committing to it."
@@ -86,7 +145,7 @@ plot are meaningful at all.
 
 ---
 
-## 03 · Before any RTL — what low-discrepancy looks like
+## 04 · Before any RTL — what low-discrepancy looks like
 
 **One line.** "This is the same thing the previous slide measured, drawn. Same
 256 draws, in the unit square the sampler actually draws from."
@@ -108,7 +167,7 @@ pattern in the output.
 
 ---
 
-## 04 · Before any RTL — and so was every fixed-point width
+## 05 · Before any RTL — and so was every fixed-point width
 
 **One line.** "Every width in the datapath was picked in Python against a
 double-precision model, then written as RTL. The RTL is checked bit-for-bit
@@ -138,7 +197,7 @@ before every DMA.
 
 ---
 
-## 05 · Before any RTL — the width was a decision, not a default
+## 06 · Before any RTL — the width was a decision, not a default
 
 **One line.** "Here is that decision as a curve instead of two numbers."
 
@@ -163,7 +222,7 @@ so this curve and the hardware are talking about the same quantizer.
 
 ---
 
-## 06 · Architecture — five blocks, and one idea
+## 07 · Architecture — five blocks, and one idea
 
 **One line.** "The whole design is one split: per-burst versus per-sample."
 
@@ -219,7 +278,7 @@ goes low while it is busy.
 
 ---
 
-## 07 · Architecture — inside the part that runs every cycle
+## 08 · Architecture — inside the part that runs every cycle
 
 **One line.** "Five stages, initiation interval of 1, and nothing in here
 carries state between samples."
@@ -234,7 +293,7 @@ folded; the L2 normalize was deleted outright. That is the payoff of the split.
 
 ---
 
-## 08 · Decision — a 32×32 multiply has nowhere to put a register
+## 09 · Decision — a 32×32 multiply has nowhere to put a register
 
 **One line.** "This is the constraint that set the whole numeric format."
 
@@ -260,7 +319,7 @@ nothing else.
 
 ---
 
-## 09 · Decision — delete the block, do not optimize it
+## 10 · Decision — delete the block, do not optimize it
 
 **One line.** "The best thing I did to the critical path was remove the block
 that was on it."
@@ -283,7 +342,7 @@ emptied, and the field mapping is an add and a shift rather than a table.
 
 ---
 
-## 10 · Closure — the same RTL, asked two different questions
+## 11 · Closure — the same RTL, asked two different questions
 
 **One line.** "Out of context is fast, deterministic, and answers a question I
 was not actually asking."
@@ -300,7 +359,7 @@ three findings I would claim generalize.
 
 ---
 
-## 11 · Closure — how it actually got there
+## 12 · Closure — how it actually got there
 
 **One line.** "Five steps, best-of-sweep at every one."
 
@@ -315,7 +374,7 @@ The honest part: the two largest recoveries were not clever datapath work.
 
 ---
 
-## 12 · Closure — same netlist, five answers
+## 13 · Closure — same netlist, five answers
 
 **One line.** "Identical RTL, identical constraints. Only the Vivado
 implementation strategy differs, and the spread is 0.307 ns."
@@ -333,7 +392,7 @@ best-of-sweep, and I will say that unprompted if someone quotes me a delta.
 
 ---
 
-## 13 · The finding — the clock was never 200 MHz
+## 14 · The finding — the clock was never 200 MHz
 
 **One line.** "Throughput was 164 MSample/s where I expected 200, and I spent a
 campaign blaming the memory system."
@@ -365,7 +424,7 @@ failure mode as the test suite on slide 14.
 
 ---
 
-## 14 · The finding — one sweep settled it
+## 15 · The finding — one sweep settled it
 
 **One line.** "Instead of another memory experiment, I swept the datapath clock
 and measured the rate at each one."
@@ -386,7 +445,7 @@ time, this is the one to keep — the PLL story can be told over it.
 
 ---
 
-## 15 · Validation — a test that cannot fail is worse than no test
+## 16 · Validation — a test that cannot fail is worse than no test
 
 **One line.** "For most of this project the cocotb suite was green while the
 sampler was corrupt."
@@ -420,7 +479,7 @@ back the value you just wrote and calling it a measurement.
 
 ---
 
-## 16 · Validation — 24 hours on silicon
+## 17 · Validation — 24 hours on silicon
 
 **One line.** "+0.107 ns is 2.1% margin against a *model*. This is the
 empirical counterpart."
@@ -457,7 +516,7 @@ voltage and temperature.
 
 ---
 
-## 17 · Scaling — the binding resource was not the one I modeled
+## 18 · Scaling — the binding resource was not the one I modeled
 
 **One line.** "One Lane uses 23% of the LUTs but 47.5% of the slices. That gap
 is the whole scaling story."
@@ -485,7 +544,7 @@ reasoning about the wrong axis.
 
 ---
 
-## 18 · Direction — what the samples are actually for
+## 19 · Direction — what the samples are actually for
 
 **One line.** "Everything so far produces sample directions. This is what
 consumes them, and it is where the project goes next."
@@ -521,7 +580,7 @@ behaviour rather than by the clock. Different, harder problem.
 
 ---
 
-## 19 · Direction — why the next block is not a second Lane
+## 20 · Direction — why the next block is not a second Lane
 
 **One line.** "The obvious next step is a second sampler Lane. The arithmetic
 says that is the wrong move."
@@ -551,7 +610,7 @@ conclusion arrived at from the other direction.
 
 ---
 
-## 20 · Direction — what I would build, in order
+## 21 · Direction — what I would build, in order
 
 **One line.** "And the first step is not RTL."
 
