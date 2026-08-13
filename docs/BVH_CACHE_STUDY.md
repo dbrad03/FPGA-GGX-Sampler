@@ -281,7 +281,7 @@ same measured rates, with the three units that fit today:
 |---|---:|---|
 | **primary rays only** — direct visibility, GGX-shaded | 12.4 Mray/s | **848×480 at 30 fps**, 720p at 13.5 |
 | **primary + 1 GGX bounce** | 5.1 Mpx/s | **512×288 at 34 fps**, 640×360 at 22 |
-| primary + 1 bounce, **4 units** (sampler folded) | 6.8 Mpx/s | **640×360 at 30 fps** |
+| ~~primary + 1 bounce, **4 units** (sampler folded)~~ | ~~6.8 Mpx/s~~ | ~~640×360 at 30 fps~~ — **retracted, see §5.5** |
 | **progressive accumulation**, static camera | 8.6 Mray/s | 720p, 256 spp in ~27 s |
 
 Three of these are real demos:
@@ -290,9 +290,11 @@ Three of these are real demos:
    visibility with hardware GGX shading — and it is the configuration where the
    Lane is doing the most visible work per ray. The most honest headline the
    die supports.
-2. **640×360 at 30 fps with one bounce**, if the sampler is folded to free the
-   DSPs for a fourth unit. One bounce is what makes it look ray-traced rather
-   than rasterised.
+2. ~~**640×360 at 30 fps with one bounce**, if the sampler is folded to free the
+   DSPs for a fourth unit.~~ **Retracted — see §5.5.** A fourth unit from a
+   folded sampler rests on a DSP saving that was never measured and whose cited
+   precedent freed nothing. The two demos either side of this one stand; this
+   one does not.
 3. **A converged still.** Static camera, accumulate 256 samples per pixel at
    720p in under 30 seconds. This is the demo that shows the sampler off, since
    convergence quality is exactly what Sobol+Owen buys over an LFSR — and
@@ -319,11 +321,40 @@ existing infrastructure; a real video-out pipeline is not.
 4. **Replace §2's 38-DSP estimate with a synthesis of one slab-test unit.** It
    is now the last unmeasured number in the chain, and unit count is what the
    verdict turns on. §5 step 2 already asks for this; it is now the top item.
-5. **Fold the sampler.** One Lane is 79 DSP for II=1, and three units consume
-   ~8.6 Mray/s of Samples against 200 MSample/s — a 23× oversupply. Folding it
-   the way the inverse sqrt was folded (~79 → ~20 DSP) frees ~59 DSP, roughly
-   1.5 more traversal units: 720p goes from 5.5 to ~7.4 fps at 1 primary + 1
-   bounce. Worth doing, and it does not reach 30 fps.
+5. ~~**Fold the sampler.**~~ **RETRACTED 2026-08-13 — the arithmetic behind this
+   was wrong, and it is left here rather than deleted because it was quoted in
+   the deck and the handoff.**
+
+   It read: "One Lane is 79 DSP for II=1, and three units consume ~8.6 Mray/s of
+   Samples against 200 MSample/s — a 23× oversupply. Folding it the way the
+   inverse sqrt was folded (~79 → ~20 DSP) frees ~59 DSP, roughly 1.5 more
+   traversal units." **The oversupply is real. The ~59 DSP is not**, for three
+   reasons:
+
+   - **The cited precedent freed no DSPs at all.** The inverse-sqrt fold went
+     85 → 85 DSP. It traded flip-flops and congestion — LUT 14,899 → 11,992,
+     FF 32,680 → 25,925, `u_basis` from six clock regions to two — on a block
+     that was already DSP-free by construction. The engine is named
+     `axis_fixed_inv_sqrt_nodsp`. Folding it could not have freed a DSP.
+   - **The only real DSP-reduction experiment cost 2.4 ns of WNS.**
+     `use_dsp = "no"` on `axis_nested_uniform_scramble` (`sim/timing_history.csv`
+     row `4933c24`) freed 24 DSPs and took WNS −0.105 → −2.526, TNS −0.441 →
+     −1553, failing endpoints 8 → 3,732. Reverted. Its own RTL comment records
+     why — a DSP48E1 had been supplying AREG/MREG/PREG for free — and says a
+     fair retry must pipeline `cmul_pp` first, so it settles nothing either way.
+   - **DSPs are not the binding resource.** §2a of `BVH_SCOPING.md` measures the
+     slab test at 12 DSP as estimated but **1,927 LUT against ~1,500**, and puts
+     slices, not DSPs, on the critical axis. Moving multiplies out of DSPs into
+     fabric trades the non-binding resource for the binding one.
+
+   Where the 79 actually are (`sim/census.out`, sums to 79 exactly): **48 (61%)
+   in the QMC front end** — hash and scramble constant multiplies, per-Sample —
+   15 in the per-Burst basis, 11 in reproject, 5 in projected area. A genuine
+   saving would have to time-multiplex the per-Sample multiplies, which is a
+   different and unmeasured change.
+
+   **Any figure for a fourth traversal unit from a folded sampler is unfounded
+   until someone synthesises it.**
 6. **Re-target the frame.** 640×360 at 30 fps with a primary and a bounce ray
    per pixel is reachable with the units that fit today (22 fps at 3 units, 30
    at 4). 720p30 needs a larger part.

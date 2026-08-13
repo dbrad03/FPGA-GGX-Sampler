@@ -645,12 +645,31 @@ one GGX bounce**. Two headline frames:
 three fit. Short by 3.3x, and the shortfall is traversal compute. Not the
 sampler, and not the cache.
 
-**Be ready for "why not just add more units".** Because 38 DSPs each is itself
-still an estimate, and it is the next thing I would measure. Folding the sampler
-the way I folded the inverse square root would free about 59 DSPs — one and a
-half more units — and takes 640x360 with a bounce from 22 fps to 30. That is the
-honest path to a real-time frame, and it is a sampler change, not a traversal
-change.
+**Be ready for "why not just add more units".** I have since measured the piece
+that decides it. The slab test is built and synthesised out of context: **12
+DSPs, exactly as estimated, and 1,927 LUTs against the 1,500 I guessed** — so
+the DSP column was right and the LUT column was 28% optimistic. It also does not
+close at 200 MHz on its own: −0.947 ns out of context, about 168 MHz.
+
+Two things changed with that measurement. **Slices, not DSPs, are the binding
+axis** — I never costed slices in the original table, and extrapolating the one
+row I have measured puts three units at roughly 8,300 of the 7,331 free. And
+every Mray/s figure here scales with the clock, so they are optimistic by at
+least 16% until a unit closes at 200 MHz in context.
+
+**If asked whether folding the sampler frees DSPs for a fourth unit — I used to
+say yes, and I was wrong.** I had cited my own inverse-sqrt fold as the
+precedent. That fold went 85 DSPs to 85: it traded flip-flops and congestion on
+a block that was already DSP-free, and could not have freed a DSP. The one time
+I did force multiplies out of DSPs, I freed 24 and lost 2.4 ns of WNS, and
+reverted it. And since slices bind rather than DSPs, moving multiplies into
+fabric trades the resource I have for the one I do not. The oversupply is real —
+one Lane against three units is 23× — but the saving I claimed from it was never
+measured, and I have retracted it in the study.
+
+That is a better answer than the one I had: the interesting finding is not a
+speedup, it is that I could measure my own estimate and find out which half of
+it was wrong.
 
 **What does not exist yet.** Shading past the half-vector, a framebuffer,
 triangle streaming, and any display path — there is no HDMI or VDMA in this

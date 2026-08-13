@@ -29,8 +29,10 @@ three traversal units by 23×.
 
 **But real-time rendering is not out.** With the three units that fit:
 848×480 at 30 fps with primary rays only, or 512×288 at 34 fps with one GGX
-bounce, or 640×360 at 30 fps with a bounce if the sampler is folded to free DSPs
-for a fourth unit. Or a converged 720p still at 256 spp in ~27 s, which is the
+bounce. (A fourth line here — "640×360 at 30 fps if the sampler is folded to
+free DSPs for a fourth unit" — was **retracted 2026-08-13**; the DSP saving was
+never measured and its cited precedent freed none. See `BVH_CACHE_STUDY.md`
+§5.5.) Or a converged 720p still at 256 spp in ~27 s, which is the
 demo that actually shows the Sobol+Owen front end off. See `BVH_CACHE_STUDY.md`
 §4a. **None of these have a display path — there is no HDMI or VDMA anywhere in
 this repo.** Render to a DDR framebuffer and ship frames to the host over the
