@@ -8,6 +8,15 @@ Vocabulary follows [CONTEXT.md](../CONTEXT.md). The Lane-count decision is
 [ADR-0004](adr/0004-one-lane-and-a-bvh-engine-not-five-lanes.md); this document
 is the detail behind it.
 
+> **§5's software study has been done: [BVH_CACHE_STUDY.md](BVH_CACHE_STUDY.md)**
+> (2026-08-13). It measures nodes-per-ray and the cache hit rate on Sponza and
+> the Stanford bunny, and supersedes the estimates in §3 and the reasoning in
+> §4. Headline: **one traversal unit sustains 2.9 Mray/s on bounce rays and
+> 4.2 Mray/s on primaries, so 720p30 needs 10 units and 3 fit.** The estimates
+> below survive better than expected — §3's nodes-per-ray band is right once
+> fetches and visits are distinguished — but §4's conclusions about what to do
+> with the BRAM are wrong. Read the study before acting on §4.
+
 ## 1. What the die actually has left
 
 Measured, routed, in context — `vivado/ggx_bd_2clk_Performance_Explore_util.rpt`
@@ -77,6 +86,14 @@ rays/s  =  f / (nodes_per_ray * cycles_per_node)
 At 200 MHz with a pipelined slab test (`cycles_per_node` ≈ 1 in steady state,
 ignoring cache misses) and a typical 20-60 nodes per ray for a moderate scene:
 
+> **MEASURED** ([BVH_CACHE_STUDY.md](BVH_CACHE_STUDY.md) §1). Sponza is 41.2
+> node *visits* per primary ray and 57.2 per bounce ray — inside the band below.
+> But the table understates the cost by omitting triangle tests (7.0 and 12.3
+> per ray), and "nodes per ray" must be read as visits, not fetches: an interior
+> node's two children are both fetched, so the trace shows 83.3 and 115.5. The
+> real per-unit rates are **4.15 Mray/s** (primary) and **2.88** (bounce), not
+> the 5.0 and 3.3 below.
+
 | nodes/ray | rays/s (1 unit) | rays/s (3 units) |
 |---:|---:|---:|
 | 20 | 10.0 M | 30.0 M |
@@ -99,6 +116,20 @@ performance envelope and it is set by traversal, not by sampling.
 
 ## 4. The memory system is the actual design problem
 
+> **SUPERSEDED** by [BVH_CACHE_STUDY.md](BVH_CACHE_STUDY.md) §2-§3, which
+> measured all of it. Three corrections, in order of how wrong they were:
+>
+> 1. **Traversal is bandwidth-bound, not latency-bound.** 64 rays in flight
+>    costs ~1e-5 of hit rate at 585 KB, so the latency below is hideable. What
+>    binds is DDR traffic: unsorted Sponza bounce rays need 4.96 GB/s at 720p30,
+>    over the part's 4.26 GB/s peak.
+> 2. **Do not pin the top of the tree.** Measured at equal total BRAM, pinning
+>    loses to spending everything on one cache (93.7% vs 95.2%) — an LRU cache
+>    already keeps the top resident, because that is what every ray touches.
+> 3. **The cache hit rate is not "the design" for primary rays.** 32 KB gets
+>    98.8% on primaries. It is the design for *bounce* rays, and the lever that
+>    works there is sorting rays by direction, not enlarging the cache.
+
 DDR3 is ~4.26 GB/s and the *measured* S2MM path reaches 666 MB/s (16% of it), so
 raw bandwidth is not scarce — but BVH traversal is **latency**-bound and
 **random-access**, which is the opposite of the sampler's sequential streaming.
@@ -120,14 +151,20 @@ raw bandwidth is not scarce — but BVH traversal is **latency**-bound and
 software, before any RTL.** It sets nodes-per-ray, miss rate and therefore the
 only performance number that matters. Everything in §2 and §3 is downstream of it.
 
+**This was the right call.** The study cost an afternoon and no RTL, and it
+changed three of the four recommendations in this section.
+
 ## 5. Recommended sequence
 
-1. **Software study first**: build a BVH for a target scene, instrument
-   nodes-visited-per-ray and the hit rate of an N-entry cache. Cheap, no RTL,
-   and it produces the inputs §2 and §3 are currently guessing.
+1. ~~**Software study first**~~ — **DONE**, 2026-08-13:
+   [BVH_CACHE_STUDY.md](BVH_CACHE_STUDY.md). `bvh/`, `sim/bvh_cache_study.py`,
+   `sim/results/bvh_*.csv`.
 2. **Synthesise one slab-test unit OOC** to replace the LUT estimate with a
    measurement — the estimate is the weakest number here and this project has
-   been burned by a 5x-pessimistic LUT guess before.
+   been burned by a 5x-pessimistic LUT guess before. **This is now the top
+   item**: with the study done, the 38-DSP figure in §2 is the last unmeasured
+   number in the chain, and unit count is exactly what decides whether any
+   target frame rate is reachable.
 3. **One traversal unit in the BD**, fed directly from the Lane's stream rather
    than through DDR. Measure rays/s and re-sweep the implementation strategy —
    the winner belongs to the netlist, and this is a large netlist change.

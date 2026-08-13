@@ -1,0 +1,14 @@
+# Nodes fetched per ray, front-to-back nearest-child traversal, leaf size 4.
+# A node FETCH, not a node visit: an interior node's two children are both
+# fetched and slab-tested, so this is ~2x the 'nodes visited' figure usually
+# quoted in the literature, and it is the number hardware pays for.
+# Produced by bvh/trace; see docs/BVH_CACHE_STUDY.md.
+scene,ray_type,rays,hit_frac,nodes_mean,nodes_p50,nodes_p95,nodes_p99,nodes_max,leaves_mean,tri_tests_mean
+bunny,primary,921600,0.1502,9.60,1.0,45.0,67.0,229,0.29,0.96
+bunny,bounce_a010,136562,0.1059,45.50,39.0,83.0,115.0,283,1.98,6.63
+bunny,bounce_a035,123663,0.1195,46.85,41.0,85.0,117.0,257,2.16,7.24
+bunny,bounce_a080,94214,0.1398,49.15,43.0,89.0,121.0,263,2.46,8.26
+sponza,primary,921600,1.0000,83.31,79.0,129.0,157.0,253,2.15,7.04
+sponza,bounce_a010,904252,0.9849,117.10,113.0,169.0,199.0,371,3.65,12.42
+sponza,bounce_a035,833652,0.9645,115.45,113.0,167.0,197.0,353,3.63,12.34
+sponza,bounce_a080,683077,0.9634,113.45,111.0,165.0,195.0,341,3.63,12.39
