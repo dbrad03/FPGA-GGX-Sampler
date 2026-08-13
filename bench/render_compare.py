@@ -72,6 +72,11 @@ FPGA_MSPS = 197.0
 CPU_MSPS = 6.42
 CPU_SPP = 4
 
+# The converged reference pane. Not a budget -- it is where the integral is
+# going, so a reader can see that the FPGA pane has essentially arrived and the
+# CPU pane has not. Rendering it takes minutes; the other two take seconds.
+REF_SPP = 2048
+
 
 def budgets() -> tuple[int, int, float]:
     """(cpu_spp, fpga_spp, ratio) derived from the measured rates."""
@@ -288,6 +293,8 @@ def main() -> int:
     ap.add_argument("--height", type=int, default=560)
     ap.add_argument("--alpha", type=float, default=0.30, help="GGX roughness^2")
     ap.add_argument("--seeds", type=int, default=256)
+    ap.add_argument("--skip-reference", action="store_true",
+                    help=f"skip the {REF_SPP} spp converged pane (it takes minutes)")
     args = ap.parse_args()
 
     if args.validate:
@@ -298,12 +305,22 @@ def main() -> int:
     print(f"budget  {FPGA_MSPS} / {CPU_MSPS} MSample/s = {ratio:.2f}x"
           f"  ->  {cpu_spp} spp vs {fpga_spp} spp")
 
-    pool = sobol_pool(args.seeds, fpga_spp)
+    panes = [("cpu", cpu_spp), ("fpga", fpga_spp)]
+    if not args.skip_reference:
+        panes.append(("reference", REF_SPP))
+
+    # One pool, deep enough for the deepest pane, so every pane draws the same
+    # prefix of the same sequence -- the panes differ in count, nothing else.
+    need = max(spp for _, spp in panes)
+    seeds = args.seeds if need <= fpga_spp else max(32, args.seeds // 8)
+    print(f"building Sobol pool: {seeds} seeds x {need} samples")
+    pool = sobol_pool(seeds, need)
+
     rng = np.random.default_rng(1234)
-    seed_ids = rng.integers(0, args.seeds, size=(args.height, args.width))
+    seed_ids = rng.integers(0, seeds, size=(args.height, args.width))
 
     OUT.mkdir(parents=True, exist_ok=True)
-    for name, spp in (("cpu", cpu_spp), ("fpga", fpga_spp)):
+    for name, spp in panes:
         img = render(args.width, args.height, spp, args.alpha, pool, seed_ids)
         path = OUT / f"render_{name}_{spp}spp.png"
         Image.fromarray(img).save(path, optimize=True)
