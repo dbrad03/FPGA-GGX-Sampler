@@ -34,10 +34,10 @@ from ggx_command import Command, make_view                                      
 from sources import sources_for                                                 # noqa: E402
 from test_ggx_control import ensure_inv_sqrt_rom, ensure_trig_rom, reset        # noqa: E402
 
-# One pass of the folded inverse-sqrt, accept to accept, inside u_basis: 24 sqrt
-# steps, 57 divide steps and 3 cycles of handshake. Two such engines run in
+# One pass of the folded inverse-sqrt, accept to accept, inside u_basis: 12 sqrt
+# steps, 16 divide steps and 3 cycles of handshake. Two such engines run in
 # series on different Commands, so this is the interval and twice it is not.
-BASIS_INTERVAL = 84
+BASIS_INTERVAL = 31
 
 
 class Lane:
@@ -98,7 +98,7 @@ async def command_interval(dut):
     lane = Lane(dut)
     await lane.start()
     rng = np.random.default_rng(5)
-    for n in (1, 16, 64, 100, 200):
+    for n in (1, 16, 30, 31, 64, 200):
         first = len(lane.bursts)
         for k in range(8):
             await lane.send(Command(n - 1, 100 + k, make_view(rng), 0.3))
@@ -119,7 +119,7 @@ async def neighbours_do_not_change_a_burst(dut):
     rng = np.random.default_rng(11)
     # One-Sample Bursts are the hard case (every beat is a hand-over), so they
     # come in runs; long ones let the basis queue fill behind them.
-    sizes = [1, 1, 1, 1, 90, 1, 2, 3, 1, 150, 40, 1, 1, 85, 84, 83, 7, 1, 260, 1, 2, 1]
+    sizes = [1, 1, 1, 1, 90, 1, 2, 3, 1, 150, 40, 1, 1, 32, 31, 30, 7, 1, 260, 1, 2, 1]
     cmds = [Command(n - 1, int(rng.integers(1 << 32)), make_view(rng),
                     float(rng.uniform(0.02, 0.98)), start=int(rng.integers(1 << 16)))
             for n in sizes]
@@ -221,7 +221,7 @@ async def matte_is_the_long_form(dut):
         assert runs[0] == runs[1], f"glossy at {glossy}: a blocked output changed the words"
     lane.ready = lambda: 1
 
-    # Alternating: the matte ones should ride along in the glossy ones' 84 cycles.
+    # Alternating: the matte ones should ride along in the glossy ones' 31 cycles.
     first = len(lane.bursts)
     for k in range(40):
         await lane.send(Command(0, k, up, 0.3, matte=bool(k & 1)))

@@ -29,15 +29,15 @@ and for the tracer if it closes there, else 142.857.
 8. [ ] The head's face texture, if memory allows.
 9. [ ] Top level: tracer, sampler, frame buffer writes, simulated end to end.
 
-10. [ ] On the board, once item 1 closes and `sudo` works there: the golden Commands,
+10. [ ] On the board, once it is free (`sudo` is sorted): the golden Commands,
         then matte and start-index Commands against words from simulation, then the
         real cycle cost of short Commands. The PL last held `tandem` (its bitstream is
         still in `~/tandem`); a run replaces it until it is loaded again.
 
 ## Questions, with what I am doing meanwhile
 
-- **`sudo` on the Zybo asks for a password I do not have**, and loading a bitstream
-  needs it. Until then: everything that does not need the board.
+- **When is the Zybo free?** Dylan's other project was on it on the evening of
+  2026-12-26. I look before each run and leave it alone unless it is clearly idle.
 - **May the robot's picture go to an outside model API?** Assuming no. Claude answers
   the weights prompt inside a session instead.
 - **How much worse may the background get to clean up the robot?** Using the model's

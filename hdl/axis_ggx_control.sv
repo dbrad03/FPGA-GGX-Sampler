@@ -38,14 +38,14 @@ module axis_ggx_control #
   // A MATTE Command is Beat0 alone, with TLAST. It means view = the normal and
   // alpha = 1, whose Samples are cosine distributed, and gives the same words as
   // spelling that out in three beats. Its basis is a constant, so it never enters
-  // u_basis and can follow the last Command by 2 cycles instead of 84.
+  // u_basis and can follow the last Command by 2 cycles instead of 31.
   // ---------------------------------------------------------------------------
   // COMMANDS OVERLAP. The FSM only parses and dispatches; it does not follow a
   // Burst through the Lane. It used to, from B0 to the Burst's last output beat,
   // which made every Command cost ~440 cycles + N: ~200 of basis and ~240 of
   // pipeline drain, both spent with the per-sample path idle. Now a Command is
   // handed to the basis and to the sampler in one cycle and the next is parsed
-  // behind it, so the cost is max(N + 1, ~84) -- 84 being one pass of the
+  // behind it, so the cost is max(N + 1, 31) -- 31 being one pass of the
   // folded inverse-sqrt inside u_basis.
   //
   // Order is what keeps this correct, and nothing else does: u_basis, u_sampler
@@ -72,7 +72,7 @@ module axis_ggx_control #
   // projected_area, all of it entering reproject -- so near a Burst boundary the
   // two points are working on different Commands. Each gets its own current copy
   // and advances on ITS OWN last beat. The next one waits in vhz_next and in
-  // u_unstretch's output, or is the matte constant; matte_q says which.
+  // u_basis_wait, or is the matte constant; matte_q says which.
   //   vhz_*   : for projected_area
   //   basis_* : for reproject
   logic vhz_valid_reg, vhz_next_valid;
@@ -141,7 +141,7 @@ module axis_ggx_control #
   //
   // Vh.z is what the unstretch leaves alone, and projected_area wants it ~67
   // cycles before reproject wants the basis, so it is taken from u_basis directly
-  // and this step's 33 cycles never reach the first Sample.
+  // and this step's 18 cycles never reach the first Sample.
   // ---------------------------------------------------------------------------
   localparam int ALPHA_DEPTH = 32;
   // LUTRAM, not the block RAM Vivado picks by itself: that one's clock-to-out
@@ -193,8 +193,8 @@ module axis_ggx_control #
     if (dispatch_fire) matte_q[matte_wr[MATTE_AW-1:0]] <= matte_reg;
   end
 
-  wire unst_valid, unst_ready;
-  wire signed [95:0] unst_vh, unst_t1, unst_t2;
+  wire unst_m_valid, unst_m_ready;
+  wire signed [95:0] unst_m_vh, unst_m_t1, unst_m_t2;
 
   axis_ggx_basis_unstretch u_unstretch (
     .clk(s00_axis_aclk),
@@ -205,11 +205,31 @@ module axis_ggx_control #
     .s_t1(basis_out_t1),
     .s_t2(basis_out_t2),
     .s_alpha(alpha_q[alpha_rd]),
+    .m_axis_tvalid(unst_m_valid),
+    .m_axis_tready(unst_m_ready),
+    .m_vh(unst_m_vh),
+    .m_t1(unst_m_t1),
+    .m_t2(unst_m_t2)
+  );
+
+  // Bases waiting for their first Sample. It reaches reproject ~67 cycles after
+  // Vh.z was handed out, two Commands later at one every 31 cycles. Without these
+  // two places the wait backs up through u_unstretch and stalls u_basis.
+  wire unst_valid, unst_ready;
+  wire signed [95:0] unst_vh, unst_t1, unst_t2;
+  axis_fifo_2deep #(
+    .DATA_WIDTH(288)
+  ) u_basis_wait (
+    .clk(s00_axis_aclk),
+    .resetn(s00_axis_aresetn),
+    .s_axis_tvalid(unst_m_valid),
+    .s_axis_tready(unst_m_ready),
+    .s_axis_tdata({unst_m_t2, unst_m_t1, unst_m_vh}),
+    .s_axis_tlast(1'b1),
     .m_axis_tvalid(unst_valid),
     .m_axis_tready(unst_ready),
-    .m_vh(unst_vh),
-    .m_t1(unst_t1),
-    .m_t2(unst_t2)
+    .m_axis_tdata({unst_t2, unst_t1, unst_vh}),
+    .m_axis_tlast()
   );
 
   // ---------------------------------------------------------------------------

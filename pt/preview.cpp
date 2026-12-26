@@ -676,9 +676,9 @@ int main(int argc, char** argv) {
     std::printf("per frame (1 path/pixel): %.0f rays, %.0f culled at the root, %.0f Commands (%.0f matte)\n", s.rays / fr, s.culled / fr, s.commands / fr, s.matte / fr);
     std::printf("per traversed ray: %.1f box steps, %.1f triangle tests; deepest stack %d\n",
                 double(s.steps) / (s.rays - s.culled), double(s.tris) / (s.rays - s.culled), s.stack);
-    double special = ((s.commands - s.matte) * 84 + s.matte * 5) / fr / 200e3;
-    double box = s.steps / fr / 150e3, tri = s.tris / fr / 150e3, cmd = s.commands / fr * 84 / 200e3;
-    std::printf("floor on frame time: box %.1f ms, triangles %.1f ms at 150 MHz; Commands %.1f ms at 84 cycles,\n  or %.1f ms if matte Commands skipped the basis (5 cycles)\n", box, tri, cmd, special);
+    // One step or test a clock; 31 clocks a glossy Command, and matte ones ride along.
+    double khz = 1e6 / 6, box = s.steps / fr / khz, tri = s.tris / fr / khz, cmd = (s.commands - s.matte) / fr * 31 / khz;
+    std::printf("floor on frame time at 166.667 MHz: box %.1f ms, triangles %.1f ms, Commands %.1f ms\n", box, tri, cmd);
     if (opt.hw) std::printf("operand bits: s %d, e %d, d %d, p/q %d, sums %d; origins out of range %llu\n", bits(s.w.s), bits(s.w.e), bits(s.w.d), bits(s.w.pq), bits(s.w.acc), (unsigned long long)s.origin_oob);
     std::printf("%.1f s on this CPU\n", sec);
 }

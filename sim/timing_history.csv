@@ -34,3 +34,4 @@ c643ff5,True,2026-08-02T09:42:21Z,-0.097,-0.199,4,79,9725,4.0,1346,"A1+A2: satq1
 cc65f12,False,2026-12-26T16:38:15Z,-0.06,-0.286,10,80,10067,4.0,1414,"Back to 79 DSP: shift-add unstretch, both basis squares share one DSP, alpha queue in LUTRAM"
 3e4f6df,False,2026-12-26T16:55:02Z,0.006,0.0,0,79,10146,4.0,1425,Basis length adder pinned to fabric; undoes the +1 DSP of cc65f12
 59f3c93,False,2026-12-26T22:39:20Z,-0.453,-4.578,57,79,10350,4.0,1429,Sobol start index and matte Commands
+38e5023,False,2026-12-26T23:10:02Z,0.42,0.0,0,79,10336,4.0,1429,"[6.000 ns] same RTL as 59f3c93, new clock target"

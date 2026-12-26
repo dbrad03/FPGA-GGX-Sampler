@@ -17,9 +17,10 @@
 // and scaling six basis components once per Command does the work of two
 // multiplies per Sample. Nothing on the per-sample path changes.
 //
-// No DSP: a Command has 84 cycles to spare, so each product is 32 shift-adds, one
-// alpha bit per clock, LSB first. The bits shifted out are final, so the result
-// is the exact product rounded down to Q1.31.
+// No DSP: a Command has 31 cycles, so each product is 16 shift-adds, two alpha bits
+// a clock, LSB first, after one clock that prepares 3w. The bits shifted out are
+// final, so the result is the exact product rounded down to Q1.31. One Command every
+// 19 clocks.
 //
 // z needs no max(0, .): Nh.z is non-negative by construction and rounding was
 // measured to reach -3e-7 at worst, below one Oct32 step.
@@ -40,14 +41,15 @@ module axis_ggx_basis_unstretch
   );
 
   localparam int WORDS = 6;   // t1.x t1.y t2.x t2.y vh.x vh.y
-  localparam int BITS  = 32;
+  localparam int STEPS = 16;
 
   logic signed [31:0] w   [0:WORDS-1];
+  logic signed [33:0] w3  [0:WORDS-1];   // 3w
   logic signed [31:0] acc [0:WORDS-1];
   logic [31:0] vh_z, t1_z, t2_z;
   logic [31:0] alpha_sr;
-  logic [$clog2(BITS)-1:0] step;
-  logic busy;
+  logic [$clog2(STEPS)-1:0] step;
+  logic busy, ready3;                    // ready3: w3 is there, steps may run
 
   assign s_axis_tready = !busy && !m_axis_tvalid;
 
@@ -56,14 +58,17 @@ module axis_ggx_basis_unstretch
       busy          <= 1'b0;
       m_axis_tvalid <= 1'b0;
       step          <= '0;
+      ready3        <= 1'b0;
     end else begin
+      ready3 <= busy;
       if (s_axis_tvalid && s_axis_tready) begin
         busy <= 1'b1;
         step <= '0;
-      end else if (busy) begin
+      end else if (busy && ready3) begin
         step <= step + 1'b1;
-        if (step == BITS-1) begin
+        if (step == STEPS-1) begin
           busy          <= 1'b0;
+          ready3        <= 1'b0;
           m_axis_tvalid <= 1'b1;
         end
       end else if (m_axis_tvalid && m_axis_tready) begin
@@ -72,12 +77,17 @@ module axis_ggx_basis_unstretch
     end
   end
 
-  // 33 bits: neither addend exceeds 32, so the sum cannot wrap, and halving it
-  // brings it back to 32.
-  logic signed [32:0] sum [0:WORDS-1];
+  // 34 bits: |acc| <= |w| and the multiple is at most 3w, so the sum stays within 4w,
+  // and dropping two bits brings it back to 32. One LUT a bit, plus the carry.
+  logic signed [33:0] sum [0:WORDS-1];
   always_comb begin
     for (int i = 0; i < WORDS; i++)
-      sum[i] = {acc[i][31], acc[i]} + (alpha_sr[0] ? {w[i][31], w[i]} : 33'd0);
+      case (alpha_sr[1:0])
+        2'd0:    sum[i] = 34'(acc[i]);
+        2'd1:    sum[i] = 34'(acc[i]) + 34'(w[i]);
+        2'd2:    sum[i] = 34'(acc[i]) + $signed({w[i][31], w[i], 1'b0});
+        default: sum[i] = 34'(acc[i]) + w3[i];
+      endcase
   end
 
   always_ff @(posedge clk) begin
@@ -88,10 +98,11 @@ module axis_ggx_basis_unstretch
       t1_z <= s_t1[95:64];  t2_z <= s_t2[95:64];  vh_z <= s_vh[95:64];
       alpha_sr <= s_alpha;
       for (int i = 0; i < WORDS; i++) acc[i] <= '0;
-    end else if (busy) begin
-      alpha_sr <= alpha_sr >> 1;
-      for (int i = 0; i < WORDS; i++) acc[i] <= sum[i][32:1];
+    end else if (busy && ready3) begin
+      alpha_sr <= alpha_sr >> 2;
+      for (int i = 0; i < WORDS; i++) acc[i] <= sum[i][33:2];
     end
+    for (int i = 0; i < WORDS; i++) w3[i] <= $signed({w[i][31], w[i], 1'b0}) + 34'(w[i]);
   end
 
   assign m_t1 = {t1_z, acc[1], acc[0]};
