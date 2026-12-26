@@ -29,3 +29,4 @@ b994b8b,False,2026-08-02T04:06:54Z,-0.159,-2.487,36,79,9423,4.0,1324,#32 clean-t
 5a2619e,True,2026-08-02T08:49:00Z,-0.243,-1.771,25,79,9762,4.0,1366,SQP: fanout-1 operand pair for the vhz squaring DSP; its B port had no register in front of the array
 4933c24,True,2026-08-02T09:11:37Z,-2.526,-1553.27,3732,55,11285,4.0,1731,EXPERIMENT: use_dsp=no on axis_nested_uniform_scramble -- 24 constant multiplies out of DSPs into shift-add fabric; hash_combine_2d left as control
 c643ff5,True,2026-08-02T09:42:21Z,-0.097,-0.199,4,79,9725,4.0,1346,"A1+A2: satq131 by overflow decode (no carry chains), and stage SQP reinstated on top of it"
+55b74ed,False,2026-12-26T07:17:02Z,0.074,0.0,0,79,9751,4.0,1346,Commands overlap: basis hand-over registers replace the one-Command FSM
