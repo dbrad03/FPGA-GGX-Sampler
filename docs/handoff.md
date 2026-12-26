@@ -34,19 +34,32 @@ bar to hide a regression in.
 
 ## Overlapped Commands, the missing alpha, and a precision bug (branch `command-overlap`, 2026-12-26)
 
-**The branch tip is not timed.** Simulation passes; both P&R runs on `b5e5dc8` were stopped by the
-host running out of memory. No bitstream has been built from this branch and nothing here has run on
-the board. Before it ships: `harness.py pnr`, then the in-context build with a strategy sweep.
+**`3e4f6df` closes in context at 200 MHz with 79 DSP, on `Performance_NetDelay_high`: WNS +0.009,
+0 failing endpoints.** The margin is thin, and the shipping `f200` build had +0.107. No bitstream has
+been written from this branch and nothing here has run on the board.
 
-Out-of-context results so far (`sim/timing_history.csv`):
+In context (`build_bd_project_2clk.tcl`, `c_sg_length_width` 20):
+
+| commit | strategy | WNS | TNS | failing | DSP | LUT |
+|---|---|---|---|---|---|---|
+| `cc65f12` | Explore | -0.029 | -0.056 | 2 | 80 | 12,560 |
+| `3e4f6df` | Explore | -0.076 | -0.180 | 4 | 79 | 12,658 |
+| `3e4f6df` | **NetDelay_high** | **+0.009** | 0.000 | 0 | 79 | 12,747 |
+
+The winning strategy changed again, as it did for the packer. ExploreWithRemap was not run. The worst
+path of the passing build is new here: `u_basis/h2_q241_reg -> lensq_sub_reg_reg[0]`, an add and a
+saturate in one cycle. It is per-burst, so a register between them is the first slack to go for.
+
+Out of context (`sim/timing_history.csv`):
 
 | commit | what | WNS | failing | DSP |
 |---|---|---|---|---|
 | `9e87d65` | before the branch, re-run the same day | -0.097 | 4 | 79 |
 | `55b74ed` | Commands overlap | **+0.074** | 0 | 79 |
 | `90c57f4` | unstretch, first version | **-0.869** | 250 | 80 |
-| `0d6f11f` | basis length from x^2 + y^2 | not run | | 81 expected |
-| `b5e5dc8` | both, without the extra DSPs | **not run** | | 79 expected |
+| `0d6f11f` | basis length from x^2 + y^2 | not run | | |
+| `cc65f12` | shift-add unstretch, shared square | -0.060 | 10 | 80 |
+| `3e4f6df` | basis length adder pinned to fabric | +0.006 | 0 | 79 |
 
 **1. Overlap.** The FSM used to wait for a Burst's last Sample before reading the next Command:
 about 440 cycles plus the Burst. Now a Command costs `max(N + 1, 84)`. On the board the host still
@@ -64,6 +77,8 @@ allows 0.12 on T1/T2, which hid it.
 
 **The golden baseline changed with 2 and 3.** Compare an older bitstream against the baseline as of
 `55b74ed`, not the current one.
+
+**Trap:** Vivado also pulls an adder fed by a DSP into a second DSP and clones the multiplier for it.
 
 **Trap:** Vivado puts a 32 x 32 queue in a block RAM unless told otherwise. Read asynchronously into a
 rounding carry chain, that alone was the -0.869.
