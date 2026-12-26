@@ -384,7 +384,9 @@ module axis_ggx_event_basis #
 	wire hs_sub_ready   = !hs_sub_valid   || hs_clamp_ready;
 	wire hs_sq_ready    = !hs_sq_valid    || hs_sub_ready;
 	wire hs_sqp_ready   = !hs_sqp_valid   || hs_sq_ready;
-	wire hs_zop_ready   = !hs_zop_valid   || hs_sqp_ready;
+	// ZOP feeds SQP twice, x then y, and is free only once y has gone.
+	logic zop_on_y;
+	wire hs_zop_ready   = !hs_zop_valid   || (hs_sqp_ready && zop_on_y);
 
 	// A load is also exactly the condition under which the PRECEDING stage's
 	// payload leaves, so each stage clears on its successor's load.
@@ -393,6 +395,7 @@ module axis_ggx_event_basis #
 	wire hs_sq_load    = hs_sqp_valid   && hs_sq_ready;
 	wire hs_sub_load   = hs_sq_valid    && hs_sub_ready;
 	wire hs_clamp_load = hs_sub_valid   && hs_clamp_ready;
+	wire hs_zop_done   = hs_sqp_load    && zop_on_y;
 
 	// event_basis is once-per-burst: fold this norm3's inv_sqrt (bit-identical,
 	// removes its scattered sideband delay lines = the biggest route-bound bucket).
@@ -416,7 +419,10 @@ module axis_ggx_event_basis #
 
 	/// STAGE 2 computes lensq = Vh.x^2 + Vh.y^2, the squared length T1 divides by.
 	///
-	/// It used to be 1 - Vh.z^2, one multiply cheaper and equal on paper. Near
+	/// Both squares go through ONE DSP, x then y: SQP and SQ carry two beats per
+	/// Command and SUB adds them.
+	///
+	/// It used to be 1 - Vh.z^2, equal on paper. Near
 	/// normal incidence that subtracts two numbers close to 1, so the 18-bit
 	/// rounding of z (2^-18) became the answer: with alpha 0.35 and the view 1
 	/// degree off normal, lensq is 3.7e-5 and T1 and T2 came out the wrong length,
@@ -446,16 +452,18 @@ module axis_ggx_event_basis #
 	logic [95:0] Vh_2r;
 
 	/// STAGE SQP payload: the operand pair the squaring DSP absorbs as AREG/BREG.
-	logic signed [17:0] hx_p18, hy_p18;
-	logic signed [24:0] hx_p25, hy_p25;
+	logic signed [17:0] h_p18;
+	logic signed [24:0] h_p25;
+	logic sqp_is_y, sq_is_y;
 	logic [95:0] Vh_2p;
 
 	/// STAGE 2: COMPUTE LENGTH SQAURED (vhx^2 + vhy^2)
-	logic signed [42:0] x2_q241, y2_q241;   // Q2.41
+	logic signed [42:0] h2_q241;   // Q2.41, x^2 then y^2
+	logic signed [42:0] x2_hold;
 	logic [95:0] Vh_20;
 
 	// Both squares are non-negative and sum to at most 1 plus rounding.
-	wire [42:0] sum_q241 = x2_q241 + y2_q241;
+	wire [42:0] sum_q241 = x2_hold + h2_q241;
 
 	// Payload registers for the clamp stage (was "stage 2b")
 	logic [31:0] lensq_xy_reg;
@@ -479,24 +487,27 @@ module axis_ggx_event_basis #
 				hx_r18 <= rnd_s18(vh_x);  hx_r25 <= rnd_s25(vh_x);
 				hy_r18 <= rnd_s18(vh_y);  hy_r25 <= rnd_s25(vh_y);
 				Vh_2r   <= norm_out[95:0];
-			end else if (hs_sqp_load) begin
+			end else if (hs_zop_done) begin
 				hs_zop_valid <= 1'b0;
 			end
 		end
 	end
 
-	// STAGE SQP -- the operand pair the squaring DSP absorbs as AREG/BREG. Plain
-	// copies; every bit of arithmetic is in ZOP above, which `keep` pins in fabric.
+	// STAGE SQP -- the operand pair the squaring DSP absorbs as AREG/BREG. The
+	// x/y select sits ahead of it; the rounding is in ZOP, which `keep` pins in fabric.
 	always_ff @(posedge s00_axis_aclk) begin
 		if (s00_axis_aresetn==0) begin
 			hs_sqp_valid <= 1'b0;
-			hx_p18 <= '0; hx_p25 <= '0; hy_p18 <= '0; hy_p25 <= '0;
+			h_p18 <= '0; h_p25 <= '0;
+			sqp_is_y <= 1'b0; zop_on_y <= 1'b0;
 			Vh_2p <= '0;
 		end else begin
 			if (hs_sqp_load) begin
 				hs_sqp_valid <= 1'b1;
-				hx_p18 <= hx_r18;  hx_p25 <= hx_r25;
-				hy_p18 <= hy_r18;  hy_p25 <= hy_r25;
+				h_p18    <= zop_on_y ? hy_r18 : hx_r18;
+				h_p25    <= zop_on_y ? hy_r25 : hx_r25;
+				sqp_is_y <= zop_on_y;
+				zop_on_y <= !zop_on_y;
 				Vh_2p   <= Vh_2r;
 			end else if (hs_sq_load) begin
 				hs_sqp_valid <= 1'b0;
@@ -509,12 +520,13 @@ module axis_ggx_event_basis #
 		if (s00_axis_aresetn==0) begin
 			hs_sq_valid <= 1'b0;
 			Vh_20			<= '0;
-			x2_q241 <= '0; y2_q241 <= '0;
+			h2_q241 <= '0;
+			sq_is_y <= 1'b0;
 		end else begin
 			if (hs_sq_load) begin
 				hs_sq_valid <= 1'b1;
-				x2_q241 <= mul_pre_q131_q131_to_q241(hx_p18, hx_p25);
-				y2_q241 <= mul_pre_q131_q131_to_q241(hy_p18, hy_p25);
+				h2_q241 <= mul_pre_q131_q131_to_q241(h_p18, h_p25);
+				sq_is_y <= sqp_is_y;
 				Vh_20		<= Vh_2p;
 			end else if (hs_sub_load) begin
 				hs_sq_valid <= 1'b0;
@@ -527,10 +539,13 @@ module axis_ggx_event_basis #
 		if (s00_axis_aresetn == 0) begin
 			hs_sub_valid        <= 1'b0;
 			lensq_sub_reg       <= '0;
+			x2_hold             <= '0;
 			Vh_21a_reg          <= '0;
 		end else begin
 			if (hs_sub_load) begin
-				hs_sub_valid        <= 1'b1;
+				// The x beat is only held; the y beat completes the Command.
+				hs_sub_valid        <= sq_is_y;
+				if (!sq_is_y) x2_hold <= h2_q241;
 				lensq_sub_reg       <= (sum_q241[42] | sum_q241[41]) ? ONE_Q0 : sum_q241[40:9];
 				Vh_21a_reg          <= Vh_20;
 			end else if (hs_clamp_load) begin

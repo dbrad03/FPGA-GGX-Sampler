@@ -61,13 +61,13 @@ module axis_ggx_control #
   // The basis is consumed at two points ~67 cycles apart -- Vh.z entering
   // projected_area, all of it entering reproject -- so near a Burst boundary the
   // two points are working on different Commands. Each gets its own current copy
-  // and advances on ITS OWN last beat. The next one waits in u_unstretch, whose
-  // output holds still until both have taken it.
+  // and advances on ITS OWN last beat. The next one waits in vhz_next and in
+  // u_unstretch's output.
   //   vhz_*   : for projected_area
   //   basis_* : for reproject
-  logic vhz_valid_reg, vhz_taken;
-  logic signed [31:0] vhz_reg;
-  logic basis_valid_reg, basis_taken;
+  logic vhz_valid_reg, vhz_next_valid;
+  logic signed [31:0] vhz_reg, vhz_next;
+  logic basis_valid_reg;
   logic signed [95:0] basis_vh_reg;
   logic signed [95:0] basis_t1_reg;
   logic signed [95:0] basis_t2_reg;
@@ -85,9 +85,10 @@ module axis_ggx_control #
   wire scmd_in_valid  = dispatching && basis_in_ready;
   wire dispatch_fire  = dispatching && basis_in_ready && scmd_in_ready;
   wire basis_out_valid;
-  // Flops only (u_unstretch's state): this is the enable of u_basis's whole back
-  // half, so no per-sample handshake may reach it combinationally.
-  wire basis_out_ready;
+  // Flops only: this is the enable of u_basis's whole back half, so no per-sample
+  // handshake may reach it combinationally.
+  wire unst_in_ready;
+  wire basis_out_ready = !vhz_next_valid && unst_in_ready;
   wire basis_out_fire = basis_out_valid && basis_out_ready;
   wire signed [95:0] basis_out_vh;
   wire signed [95:0] basis_out_t1;
@@ -125,9 +126,15 @@ module axis_ggx_control #
   //
   // u_basis does not carry alpha through, so it queues here from dispatch. The
   // depth bounds the Commands inside u_basis; dispatch waits when it is full.
+  //
+  // Vh.z is what the unstretch leaves alone, and projected_area wants it ~67
+  // cycles before reproject wants the basis, so it is taken from u_basis directly
+  // and this step's 33 cycles never reach the first Sample.
   // ---------------------------------------------------------------------------
   localparam int ALPHA_DEPTH = 32;
-  logic [31:0] alpha_q [0:ALPHA_DEPTH-1];
+  // LUTRAM, not the block RAM Vivado picks by itself: that one's clock-to-out
+  // held WNS at -0.869.
+  (* ram_style = "distributed" *) logic [31:0] alpha_q [0:ALPHA_DEPTH-1];
   logic [$clog2(ALPHA_DEPTH)-1:0] alpha_wr, alpha_rd;
   logic [$clog2(ALPHA_DEPTH):0]   alpha_count;
   assign alpha_full = alpha_count[$clog2(ALPHA_DEPTH)];
@@ -149,8 +156,8 @@ module axis_ggx_control #
   axis_ggx_basis_unstretch u_unstretch (
     .clk(s00_axis_aclk),
     .resetn(s00_axis_aresetn),
-    .s_axis_tvalid(basis_out_valid),
-    .s_axis_tready(basis_out_ready),
+    .s_axis_tvalid(basis_out_fire),
+    .s_axis_tready(unst_in_ready),
     .s_vh(basis_out_vh),
     .s_t1(basis_out_t1),
     .s_t2(basis_out_t2),
@@ -241,8 +248,8 @@ module axis_ggx_control #
   wire skid_proj_out_valid;
   wire skid_proj_out_last;
   wire skid_to_reproj_ready;
-  // No gate on basis_valid_reg here, and none is needed. Both copies are offered
-  // by u_unstretch in the same cycle, so a Sample that got past the vhz gate already
+  // No gate on basis_valid_reg here, and none is needed. Both leave u_basis
+  // in the same cycle, so a Sample that got past the vhz gate already
   // has its basis one hand-over away, and that hand-over is the previous Burst's
   // last beat leaving this very port. The check below holds the design to it.
   // synthesis translate_off
@@ -380,47 +387,40 @@ module axis_ggx_control #
   end
 
   // ---------------------------------------------------------------------------
-  // Basis hand-over: u_unstretch's output forks to the two consumers. Each takes
-  // it when its current copy is empty or its Burst's last beat is leaving, so a
-  // basis that is ready in time costs no bubble. *_taken records which has.
+  // Basis hand-over. Each consumer refills when its current copy is empty or its
+  // Burst's last beat is leaving, so a basis that is ready in time costs no bubble.
   // ---------------------------------------------------------------------------
-  wire vhz_done    = proj_in_valid && proj_in_ready && sampler_out_last;
-  wire vhz_load    = !vhz_valid_reg || vhz_done;
-  wire vhz_offer   = unst_valid && !vhz_taken;
-  wire basis_done  = skid_proj_out_valid && skid_to_reproj_ready && skid_proj_out_last;
-  wire basis_load  = !basis_valid_reg || basis_done;
-  wire basis_offer = unst_valid && !basis_taken;
-
-  assign unst_ready = (vhz_taken || vhz_load) && (basis_taken || basis_load);
+  wire vhz_done   = proj_in_valid && proj_in_ready && sampler_out_last;
+  wire vhz_load   = !vhz_valid_reg || vhz_done;
+  wire basis_done = skid_proj_out_valid && skid_to_reproj_ready && skid_proj_out_last;
+  assign unst_ready = !basis_valid_reg || basis_done;
 
   always_ff @(posedge s00_axis_aclk) begin
     if (s00_axis_aresetn==0) begin
       vhz_valid_reg   <= 1'b0;
-      vhz_taken       <= 1'b0;
+      vhz_next_valid  <= 1'b0;
       basis_valid_reg <= 1'b0;
-      basis_taken     <= 1'b0;
       vhz_reg      <= '0;
+      vhz_next     <= '0;
       basis_vh_reg <= '0;
       basis_t1_reg <= '0;
       basis_t2_reg <= '0;
     end else begin
       if (vhz_load) begin
-        vhz_valid_reg <= vhz_offer;
-        vhz_reg       <= unst_vh[95:64];
+        vhz_valid_reg  <= vhz_next_valid;
+        vhz_reg        <= vhz_next;
+        vhz_next_valid <= 1'b0;
       end
-      if (basis_load) begin
-        basis_valid_reg <= basis_offer;
+      // Exclusive with the clear above: this needs vhz_next_valid low.
+      if (basis_out_fire) begin
+        vhz_next_valid <= 1'b1;
+        vhz_next       <= basis_out_vh[95:64];
+      end
+      if (unst_ready) begin
+        basis_valid_reg <= unst_valid;
         basis_vh_reg    <= unst_vh;
         basis_t1_reg    <= unst_t1;
         basis_t2_reg    <= unst_t2;
-      end
-
-      if (unst_valid && unst_ready) begin
-        vhz_taken   <= 1'b0;
-        basis_taken <= 1'b0;
-      end else begin
-        if (vhz_offer   && vhz_load)   vhz_taken   <= 1'b1;
-        if (basis_offer && basis_load) basis_taken <= 1'b1;
       end
     end
   end
