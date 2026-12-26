@@ -253,7 +253,15 @@ module axis_ggx_event_basis #
 
 	wire norm_in_ready;
 	wire norm_out_valid;
-	wire norm_en = pipe_en && norm_in_ready;
+	// Front enable (s0r, s0p, s0): advances on norm3's handshake alone.
+	//
+	// This was `pipe_en && norm_in_ready`. norm3 accepts on `s0_valid &&
+	// norm_in_ready`, so whenever the output was stalled and norm3 was not, s0
+	// stood still while norm3 took it, once per free slot: 12 Commands in, 18
+	// bases out. Unreachable with one Command in flight, which was the rule until
+	// Commands overlapped. sim/test_ggx_event_basis.py keeps the case.
+	logic s0_valid;
+	wire norm_en = !s0_valid || norm_in_ready;
 
 	assign s00_axis_tready = norm_en;
 
@@ -323,7 +331,7 @@ module axis_ggx_event_basis #
 	end
 
 	/// STAGE 0: WARP VIEW VECTOR
-	logic s0_valid;
+	// s0_valid is declared beside norm_en, which reads it.
 	logic signed [31:0] vx_scaled, vy_scaled, vz_00; // Q1.31
 	always_ff @(posedge s00_axis_aclk) begin
 		if (s00_axis_aresetn==0) begin

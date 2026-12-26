@@ -32,14 +32,23 @@ module axis_ggx_control #
   // Beat1: {view_y(Q1.31), view_x(Q1.31)}
   // Beat2: {alpha(UQ0.32), view_z(Q1.31)}
   // ---------------------------------------------------------------------------
-  typedef enum logic [2:0] {
-    ST_WAIT_B0     = 3'd0,
-    ST_WAIT_B1     = 3'd1,
-    ST_WAIT_B2     = 3'd2,
-    ST_BASIS_REQ   = 3'd3,
-    ST_WAIT_BASIS  = 3'd4,
-    ST_SAMPLER_CMD = 3'd5,
-    ST_RUN_BURST   = 3'd6
+  // COMMANDS OVERLAP. The FSM only parses and dispatches; it does not follow a
+  // Burst through the Lane. It used to, from B0 to the Burst's last output beat,
+  // which made every Command cost ~440 cycles + N: ~200 of basis and ~240 of
+  // pipeline drain, both spent with the per-sample path idle. Now a Command is
+  // handed to the basis and to the sampler in one cycle and the next is parsed
+  // behind it, so the cost is max(N + 1, ~84) -- 84 being one pass of the
+  // folded inverse-sqrt inside u_basis.
+  //
+  // Order is what keeps this correct, and nothing else does: u_basis, u_sampler
+  // and every per-sample block are FIFOs, so the k-th basis out belongs to the
+  // k-th Burst. TLAST is the only thing that advances a basis (see below), so a
+  // lost or spurious TLAST would mis-pair every Burst after it.
+  typedef enum logic [1:0] {
+    ST_WAIT_B0  = 2'd0,
+    ST_WAIT_B1  = 2'd1,
+    ST_WAIT_B2  = 2'd2,
+    ST_DISPATCH = 2'd3
   } state_t;
 
   state_t state;
@@ -49,19 +58,34 @@ module axis_ggx_control #
   logic [31:0] alpha_reg;
   logic signed [31:0] view_x_reg, view_y_reg, view_z_reg;
 
-  // Stored basis (per shading event)
-  logic basis_valid_reg;
-  logic signed [95:0] basis_vh_reg;
-  logic signed [95:0] basis_t1_reg;
-  logic signed [95:0] basis_t2_reg;
+  // The basis is consumed at two points ~67 cycles apart -- Vh.z entering
+  // projected_area, all of it entering reproject -- so near a Burst boundary the
+  // two points are working on different Commands. Each gets its own copy, a
+  // current one and a next one, and advances on ITS OWN last beat.
+  //   vhz_*   : for projected_area
+  //   basis_* : for reproject
+  logic vhz_valid_reg, vhz_next_valid;
+  logic signed [31:0] vhz_reg, vhz_next;
+  logic basis_valid_reg, basis_next_valid;
+  logic signed [95:0] basis_vh_reg, basis_vh_next;
+  logic signed [95:0] basis_t1_reg, basis_t1_next;
+  logic signed [95:0] basis_t2_reg, basis_t2_next;
 
   // ---------------------------------------------------------------------------
-  // Event-basis stage (run once per command)
+  // Event-basis stage (once per Command, several Commands in flight)
   // ---------------------------------------------------------------------------
-  wire basis_in_valid = (state == ST_BASIS_REQ);
   wire basis_in_ready;
+  wire scmd_in_ready;
+  // Dispatch hands one Command to both consumers in the same cycle or to
+  // neither, so each valid waits on the OTHER consumer's ready.
+  wire dispatching    = (state == ST_DISPATCH);
+  wire basis_in_valid = dispatching && scmd_in_ready;
+  wire scmd_in_valid  = dispatching && basis_in_ready;
+  wire dispatch_fire  = dispatching && basis_in_ready && scmd_in_ready;
   wire basis_out_valid;
-  wire basis_out_ready = (state == ST_WAIT_BASIS);
+  // Flops only: this is the enable of u_basis's whole back half, so no
+  // per-sample handshake may reach it combinationally.
+  wire basis_out_ready = !vhz_next_valid && !basis_next_valid;
   wire basis_out_fire = basis_out_valid && basis_out_ready;
   wire signed [95:0] basis_out_vh;
   wire signed [95:0] basis_out_t1;
@@ -97,9 +121,28 @@ module axis_ggx_control #
   // ---------------------------------------------------------------------------
   // Per-sample u generation (u2,u1)
   // ---------------------------------------------------------------------------
-  wire sampler_cmd_valid = (state == ST_SAMPLER_CMD);
+  // The sampler needs nothing from the basis, so it starts as soon as it is free
+  // and its first Sample waits at projected_area for Vh.z. Two queued Commands
+  // plus the running one keep u_basis busy; more would only add storage.
+  wire sampler_cmd_valid;
   wire sampler_cmd_ready;
-  wire [63:0] sampler_cmd_data = {16'b0, burst_len_reg, seed_base_reg};
+  wire [47:0] sampler_cmd_q;
+  wire [63:0] sampler_cmd_data = {16'b0, sampler_cmd_q};
+
+  axis_fifo_2deep #(
+    .DATA_WIDTH(48)
+  ) u_sampler_cmd_fifo (
+    .clk(s00_axis_aclk),
+    .resetn(s00_axis_aresetn),
+    .s_axis_tvalid(scmd_in_valid),
+    .s_axis_tready(scmd_in_ready),
+    .s_axis_tdata({burst_len_reg, seed_base_reg}),
+    .s_axis_tlast(1'b1),
+    .m_axis_tvalid(sampler_cmd_valid),
+    .m_axis_tready(sampler_cmd_ready),
+    .m_axis_tdata(sampler_cmd_q),
+    .m_axis_tlast()
+  );
 
   wire sampler_out_valid;
   wire sampler_out_ready;
@@ -129,7 +172,7 @@ module axis_ggx_control #
   // input  {Vh.z, u2, u1}
   // output {t2, t1}
   // ---------------------------------------------------------------------------
-  wire proj_in_valid = (state == ST_RUN_BURST) && basis_valid_reg && sampler_out_valid;
+  wire proj_in_valid = vhz_valid_reg && sampler_out_valid;
   wire proj_in_ready;
   wire proj_out_valid;
   wire proj_out_last;
@@ -142,18 +185,27 @@ module axis_ggx_control #
   wire [31:0] reproj_out_h;   // Oct32 fields
 
   wire [95:0] proj_in_data = {
-    basis_vh_reg[95:64],     // Vh.z (Q1.31)
+    vhz_reg,                 // Vh.z (Q1.31)
     sampler_out_data[63:32], // u2 (UQ0.32)
     sampler_out_data[31:0]   // u1 (UQ0.32)
   };
 
-  assign sampler_out_ready = basis_valid_reg && (state == ST_RUN_BURST) && proj_in_ready;
+  assign sampler_out_ready = vhz_valid_reg && proj_in_ready;
 
   wire proj_to_skid_ready;
   wire [63:0] skid_proj_out_t2_t1;
   wire skid_proj_out_valid;
   wire skid_proj_out_last;
   wire skid_to_reproj_ready;
+  // No gate on basis_valid_reg here, and none is needed. Both copies are filled
+  // by the same basis_out_fire, so a Sample that got past the vhz gate already
+  // has its basis one hand-over away, and that hand-over is the previous Burst's
+  // last beat leaving this very port. The check below holds the design to it.
+  // synthesis translate_off
+  always @(posedge s00_axis_aclk)
+    if (s00_axis_aresetn && skid_proj_out_valid && !basis_valid_reg)
+      $fatal(1, "axis_ggx_control: a Sample reached reproject before its basis");
+  // synthesis translate_on
 
   axis_fifo_2deep #(
     .DATA_WIDTH(64)
@@ -224,7 +276,6 @@ module axis_ggx_control #
   // Control FSM
   // ---------------------------------------------------------------------------
   wire cmd_fire = s00_axis_tvalid && s00_axis_tready;
-  wire reproj_fire = reproj_out_valid && m00_axis_tready;
 
   always_ff @(posedge s00_axis_aclk) begin
     if (s00_axis_aresetn==0) begin
@@ -235,15 +286,10 @@ module axis_ggx_control #
       view_x_reg <= '0;
       view_y_reg <= '0;
       view_z_reg <= '0;
-      basis_valid_reg <= 1'b0;
-      basis_vh_reg <= '0;
-      basis_t1_reg <= '0;
-      basis_t2_reg <= '0;
     end else begin
       case (state)
         ST_WAIT_B0: begin
           if (cmd_fire) begin
-            basis_valid_reg <= 1'b0;
             if (s00_axis_tlast) begin
               state <= ST_WAIT_B0;
             end else begin
@@ -273,41 +319,67 @@ module axis_ggx_control #
             end else begin
               view_z_reg <= $signed(s00_axis_tdata[31:0]);
               alpha_reg <= s00_axis_tdata[63:32];
-              state <= ST_BASIS_REQ;
+              state <= ST_DISPATCH;
             end
           end
         end
 
-        ST_BASIS_REQ: begin
-          if (basis_in_valid && basis_in_ready) begin
-            state <= ST_WAIT_BASIS;
-          end
-        end
-
-        ST_WAIT_BASIS: begin
-          if (basis_out_fire) begin
-            basis_vh_reg <= basis_out_vh;
-            basis_t1_reg <= basis_out_t1;
-            basis_t2_reg <= basis_out_t2;
-            basis_valid_reg <= 1'b1;
-            state <= ST_SAMPLER_CMD;
-          end
-        end
-
-        ST_SAMPLER_CMD: begin
-          if (sampler_cmd_valid && sampler_cmd_ready) begin
-            state <= ST_RUN_BURST;
-          end
-        end
-
-        ST_RUN_BURST: begin
-          if (reproj_fire && reproj_out_last) begin
+        ST_DISPATCH: begin
+          if (dispatch_fire) begin
             state <= ST_WAIT_B0;
           end
         end
 
         default: state <= ST_WAIT_B0;
       endcase
+    end
+  end
+
+  // ---------------------------------------------------------------------------
+  // Basis hand-over. For each consumer: `next` fills from u_basis, and moves to
+  // current when current is empty or its Burst's last beat is leaving, so a basis
+  // that is ready in time costs no bubble.
+  // ---------------------------------------------------------------------------
+  wire vhz_done    = proj_in_valid && proj_in_ready && sampler_out_last;
+  wire vhz_load    = !vhz_valid_reg || vhz_done;
+  wire basis_done  = skid_proj_out_valid && skid_to_reproj_ready && skid_proj_out_last;
+  wire basis_load  = !basis_valid_reg || basis_done;
+
+  always_ff @(posedge s00_axis_aclk) begin
+    if (s00_axis_aresetn==0) begin
+      vhz_valid_reg    <= 1'b0;
+      vhz_next_valid   <= 1'b0;
+      basis_valid_reg  <= 1'b0;
+      basis_next_valid <= 1'b0;
+      vhz_reg       <= '0;  vhz_next      <= '0;
+      basis_vh_reg  <= '0;  basis_vh_next <= '0;
+      basis_t1_reg  <= '0;  basis_t1_next <= '0;
+      basis_t2_reg  <= '0;  basis_t2_next <= '0;
+    end else begin
+      // basis_out_fire implies both `next` slots are empty, so a fill and a move
+      // of the same slot never coincide.
+      if (basis_out_fire) begin
+        vhz_next         <= basis_out_vh[95:64];
+        basis_vh_next    <= basis_out_vh;
+        basis_t1_next    <= basis_out_t1;
+        basis_t2_next    <= basis_out_t2;
+      end
+
+      if (basis_out_fire)  vhz_next_valid <= 1'b1;
+      else if (vhz_load)   vhz_next_valid <= 1'b0;
+      if (basis_out_fire)  basis_next_valid <= 1'b1;
+      else if (basis_load) basis_next_valid <= 1'b0;
+
+      if (vhz_load) begin
+        vhz_valid_reg <= vhz_next_valid;
+        vhz_reg       <= vhz_next;
+      end
+      if (basis_load) begin
+        basis_valid_reg <= basis_next_valid;
+        basis_vh_reg    <= basis_vh_next;
+        basis_t1_reg    <= basis_t1_next;
+        basis_t2_reg    <= basis_t2_next;
+      end
     end
   end
 

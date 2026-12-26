@@ -471,6 +471,23 @@ STALL_CYCLES = 900      # tready held low from cycle 0; outlasts a folded norm3 
 @cocotb.test()
 async def test_event_basis_dropped_payload_under_stall(dut):
     """Issue #11: multiple in-flight items under backpressure must not be dropped."""
+    await stalled_items_come_out_once(dut, N=6, stall_cycles=STALL_CYCLES)
+
+
+@cocotb.test()
+async def test_event_basis_duplicated_payload_under_stall(dut):
+    """The front must not re-present a beat norm3 already took.
+
+    The mirror image of issue #11, one block upstream. The s0 enable used to
+    include pipe_en while norm3 accepted on valid && ready alone, so an output
+    stall left s0 standing and norm3 took it again: 12 in, 18 out. Six items do
+    not reach it -- the pipe has to fill back to s0 first -- which is why the
+    test above passed throughout. Overlapped Commands make it reachable.
+    """
+    await stalled_items_come_out_once(dut, N=12, stall_cycles=1500)
+
+
+async def stalled_items_come_out_once(dut, N, stall_cycles):
     got = []
 
     def collect_cb(sample):
@@ -485,7 +502,6 @@ async def test_event_basis_dropped_payload_under_stall(dut):
     await reset(dut.s00_axis_aclk, dut.s00_axis_aresetn, cycles_held=5, polarity=0)
 
     np.random.seed(7)
-    N = 6
     input_data, expected_vh = [], []
     for _ in range(N):
         v = np.random.randn(3)
@@ -505,10 +521,10 @@ async def test_event_basis_dropped_payload_under_stall(dut):
 
     # Consume nothing at first: the first result parks at the output with tvalid
     # high against tready low, holding pipe_en low across the whole window.
-    outd.append({"type": "pause", "duration": STALL_CYCLES})
+    outd.append({"type": "pause", "duration": stall_cycles})
     outd.append({"type": "read_burst", "duration": N})
 
-    await ClockCycles(dut.s00_axis_aclk, STALL_CYCLES + 1200 * N)
+    await ClockCycles(dut.s00_axis_aclk, stall_cycles + 1200 * N)
 
     # Match outputs against inputs in order, allowing gaps, so a dropped item is
     # named rather than showing up as an unrelated value mismatch. Deliberately

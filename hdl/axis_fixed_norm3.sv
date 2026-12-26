@@ -18,10 +18,10 @@
 //   out_*           : signed Q1.31  (normalized vector)
 //
 // Handshake:
-//   Fully backpressure-safe. We only accept an input when BOTH:
-//     - downstream can accept (pipe_en)
-//     - inv_sqrt input can accept (inv_in_ready)
-//   All internal delay lines advance with the same enable, so alignment is preserved.
+//   Fully backpressure-safe, with two independent enables either side of the
+//   inverse-sqrt: norm_en (front, set by the engine's input handshake) and
+//   pipe_en (back, set by the output). See the note at norm_en for why the
+//   front must not look at pipe_en.
 //
 // NOTE: Set INV_SQRT_LATENCY to your measured inv_sqrt latency (you said ~8 cycles).
 // ============================================================
@@ -99,7 +99,18 @@ module axis_fixed_norm3#
 
   wire inv_in_ready;
   wire inv_out_valid;
-  wire norm_en = pipe_en && inv_in_ready;
+  // The FRONT (00a..lensq) advances on its own handshake with the inverse-sqrt.
+  // `!lensq_valid` lets the next beat walk up to the engine while it is busy, so
+  // back to back beats leave one engine pass apart (84 cycles folded). The old
+  // `pipe_en && inv_in_ready` froze the whole front while the engine ran and
+  // added the walk to every interval.
+  //
+  // pipe_en stays out of it on purpose: the engine accepts on `lensq_valid &&
+  // inv_in_ready` alone, so an enable needing anything more can leave a beat
+  // standing that has already been taken. Here the folded engine's spacing keeps
+  // that unreachable; the same shape in axis_ggx_event_basis was a live bug.
+  logic lensq_valid;
+  wire norm_en = !lensq_valid || inv_in_ready;
 
   assign s00_axis_tready = norm_en;
   assign m00_axis_tlast = 1'b0;
@@ -316,7 +327,7 @@ module axis_fixed_norm3#
   logic signed [31:0] x01, y01, z01;
   logic [3:0] lensq_shift_reg;
   logic [31:0] lensq_u32;
-  logic lensq_valid;
+  // lensq_valid is declared beside norm_en, which reads it.
 
   always_ff @(posedge s00_axis_aclk) begin
     if (s00_axis_aresetn==0) begin
