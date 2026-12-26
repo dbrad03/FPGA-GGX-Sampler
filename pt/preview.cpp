@@ -13,6 +13,8 @@
 // between them is still double, and the sampler is its reference formula followed
 // by the Oct32 rounding, not the Lane bit for bit.
 //
+// --allocate even|noise|hero   where each frame's paths go; see allocate()
+//
 // It also counts what the hardware would do (box steps, triangle tests, stack
 // depth, Commands), which is where the frame-time estimate comes from.
 
@@ -35,7 +37,7 @@ struct SceneMaterial { float base[3], alpha, metal, emit[3]; };
 struct Corner { Vec3 n[3]; uint32_t mat; };
 
 struct Options {
-    std::string scene, out = "pt/out/preview";
+    std::string scene, out = "pt/out/preview", allocate = "even";
     int width = 640, height = 360, bounces = 2, frames = 1, first_index = 0, check = 0;
     std::vector<int> spp{64};
     double yaw = 24, pitch = 7, dist = 6.3, fov = 34, yaw_step = 0, lift = 0.10;
@@ -447,20 +449,62 @@ static Vec3 path(Vec3 o, Vec3 d, uint32_t pixel, uint32_t index, Stats& st) {
 // Frames
 // ---------------------------------------------------------------------------
 
-static void write_image(const std::string& name, const std::vector<Vec3>& sum, int n) {
+static double display(double x) {
+    x *= 1.3;
+    x = x * (2.51 * x + .03) / (x * (2.43 * x + .59) + .14);
+    return std::pow(std::min(1.0, std::max(0.0, x)), 1 / 2.2);
+}
+
+static void write_image(const std::string& name, const std::vector<Vec3>& sum, const std::vector<int>& n) {
+    std::vector<Vec3> im(sum.size());
+    for (size_t i = 0; i < sum.size(); ++i) im[i] = sum[i] * (1.0 / std::max(1, n[i]));
     if (opt.raw) {
         FILE* f = std::fopen((name + ".f32").c_str(), "wb");
-        for (Vec3 p : sum) { float v[3] = {float(p.x / n), float(p.y / n), float(p.z / n)}; std::fwrite(v, 4, 3, f); }
+        for (Vec3 p : im) { float v[3] = {float(p.x), float(p.y), float(p.z)}; std::fwrite(v, 4, 3, f); }
         std::fclose(f);
     }
     FILE* f = std::fopen((name + ".ppm").c_str(), "wb");
     std::fprintf(f, "P6\n%d %d\n255\n", opt.width, opt.height);
-    for (Vec3 p : sum) for (int a = 0; a < 3; ++a) {
-        double x = p[a] / n * 1.3;
-        x = x * (2.51 * x + .03) / (x * (2.43 * x + .59) + .14);
-        std::fputc(int(255 * std::pow(std::min(1.0, std::max(0.0, x)), 1 / 2.2) + .5), f);
-    }
+    for (Vec3 p : im) for (int a = 0; a < 3; ++a) std::fputc(int(255 * display(p[a]) + .5), f);
     std::fclose(f);
+}
+
+// Where the next frame's paths go. `n` is what each pixel has had; the result adds
+// up to one path per pixel over the image, whichever rule chose it.
+//   even    one each
+//   noise   a tile's share of all paths so far follows the spread of its samples,
+//           as displayed. Two sums per 8 x 8 tile, which hardware can keep.
+//   hero    everything to the pixels that show the model: a perfect mask of the
+//           subject, so the most that "look here" advice could give
+constexpr int TILE = 8;
+struct TileSum { double n = 0, x = 0, xx = 0; };
+
+static std::vector<int> allocate(const std::vector<int>& n, const std::vector<TileSum>& tile, const std::vector<char>& hero) {
+    const size_t px = n.size();
+    std::vector<int> add(px, 1);
+    if (opt.allocate == "even") return add;
+    std::vector<double> want(px);
+    double total = 0, had = 0;
+    for (int v : n) had += v;
+    const int across = (opt.width + TILE - 1) / TILE;
+    for (size_t i = 0; i < px; ++i) {
+        if (opt.allocate == "hero") want[i] = hero[i];
+        else {
+            const TileSum& t = tile[(i / opt.width / TILE) * across + i % opt.width / TILE];
+            double m = t.x / t.n;
+            want[i] = std::sqrt(std::max(0.0, t.xx / t.n - m * m)) + .002;   // never quite nothing
+        }
+        total += want[i];
+    }
+    if (opt.allocate == "noise") {   // aim at the ideal split of everything so far
+        double again = 0;
+        for (size_t i = 0; i < px; ++i) { want[i] = std::max(0.0, want[i] / total * (had + px) - n[i]); again += want[i]; }
+        total = again;
+    }
+    // Whole paths, carrying the remainder along so the total comes out exact.
+    double carry = 0;
+    for (size_t i = 0; i < px; ++i) { carry += want[i] / total * px; add[i] = int(carry + 1e-6); carry -= add[i]; }
+    return add;
 }
 
 static Stats render(double yaw, uint32_t first, const std::vector<int>& counts, const std::function<std::string(int)>& name) {
@@ -469,26 +513,39 @@ static Stats render(double yaw, uint32_t first, const std::vector<int>& counts, 
     Vec3 dir{std::sin(yaw * rad) * std::cos(opt.pitch * rad), std::sin(opt.pitch * rad), std::cos(yaw * rad) * std::cos(opt.pitch * rad)};
     Vec3 eye = at + dir * opt.dist, w = -dir, r = normalize(cross(w, {0, 1, 0})), u = cross(r, w);
     const double zoom = 2 * std::tan(opt.fov * rad / 2) / opt.height;
-    std::vector<Vec3> sum(size_t(opt.width) * opt.height);
-    Stats total; int done = 0;
-    for (int n : counts) {
-        std::atomic<int> row{0};
+    const size_t px = size_t(opt.width) * opt.height;
+    std::vector<Vec3> sum(px);
+    std::vector<int> had(px, 0);
+    std::vector<char> hero(px, 0);
+    std::vector<TileSum> tile(size_t((opt.width + TILE - 1) / TILE) * ((opt.height + TILE - 1) / TILE));
+    Stats total;
+    for (int frame = 0; frame < counts.back(); ++frame) {
+        std::vector<int> add = frame ? allocate(had, tile, hero) : std::vector<int>(px, 1);
+        std::atomic<int> row{0};      // a row of tiles, so no two threads share one
         std::vector<Stats> st(std::max(1u, std::thread::hardware_concurrency()));
         std::vector<std::thread> pool;
         for (Stats& s : st) pool.emplace_back([&] {
-            for (int j; (j = row++) < opt.height;) for (int i = 0; i < opt.width; ++i) for (int q = done; q < n; ++q) {
-                uint32_t index = first + uint32_t(q);
-                // One jitter per frame for the whole image: the R2 sequence.
-                double jx = std::fmod(.5 + .7548776662466927 * index, 1), jy = std::fmod(.5 + .5698402909980532 * index, 1);
-                Vec3 d = normalize(w + r * ((i + jx - opt.width * .5) * zoom) + u * ((opt.height * .5 - j - jy) * zoom));
-                Vec3 c = path(eye, d, uint32_t(j * opt.width + i), index, s);
-                sum[size_t(j) * opt.width + i] = sum[size_t(j) * opt.width + i] + Vec3{std::min(c.x, 12.), std::min(c.y, 12.), std::min(c.z, 12.)};
+            for (int tj; (tj = row++) * TILE < opt.height;)
+            for (int j = tj * TILE; j < std::min(opt.height, (tj + 1) * TILE); ++j) for (int i = 0; i < opt.width; ++i) {
+                size_t p = size_t(j) * opt.width + i;
+                TileSum& t = tile[size_t(tj) * ((opt.width + TILE - 1) / TILE) + i / TILE];
+                for (int q = 0; q < add[p]; ++q) {
+                    uint32_t index = first + uint32_t(had[p]++);
+                    // The jitter follows the pixel's own count: the R2 sequence.
+                    double jx = std::fmod(.5 + .7548776662466927 * index, 1), jy = std::fmod(.5 + .5698402909980532 * index, 1);
+                    Vec3 d = normalize(w + r * ((i + jx - opt.width * .5) * zoom) + u * ((opt.height * .5 - j - jy) * zoom));
+                    if (!frame && opt.allocate == "hero") { Stats skip; hero[p] = trace(eye, opt.hw ? round_dir(d) : d, skip).tri >= 0; }
+                    Vec3 c = path(eye, d, uint32_t(p), index, s);
+                    c = {std::min(c.x, 12.), std::min(c.y, 12.), std::min(c.z, 12.)};
+                    sum[p] = sum[p] + c;
+                    double x = display((c.x + 2 * c.y + c.z) / 4);
+                    t.n += 1; t.x += x; t.xx += x * x;
+                }
             }
         });
         for (auto& t : pool) t.join();
         for (Stats& s : st) total.add(s);
-        done = n;
-        write_image(name(n), sum, n);
+        if (std::find(counts.begin(), counts.end(), frame + 1) != counts.end()) write_image(name(frame + 1), sum, had);
     }
     return total;
 }
@@ -513,6 +570,7 @@ int main(int argc, char** argv) {
         else if (a == "--arith") opt.hw = next() == "hw";
         else if (a == "--sequence") opt.index_seq = next() == "index";
         else if (a == "--check") opt.check = std::stoi(next());
+        else if (a == "--allocate") opt.allocate = next();
         else if (a == "--raw") opt.raw = true;
         else if (a == "--spp") {
             opt.spp.clear(); std::string s = next();

@@ -42,7 +42,9 @@ Default view at distance 5.6; nothing here is a hardware measurement.
 | sampler, if matte Commands skipped the basis (5 cycles, assumed) | 56 |
 
 The sampler's Command interval is the bottleneck, not ray tracing. 85 ms is 11.8
-frames a second before any other loss. A path tracer asks for one Sample per
+frames a second before any other loss. **Matte Commands and the start index are now in
+the RTL (simulated).** A matte Command takes 2 cycles and none at all between glossy
+ones, so the 129,000 glossy ones set the floor: 54 ms, 18 frames a second. A path tracer asks for one Sample per
 Command, the case the Lane is worst at.
 
 **Triangle test:** 24 multiplies, each one DSP48E1; `BVH_SCOPING.md` allowed 20.
@@ -59,6 +61,26 @@ index`, the default, against `hash`) needs this many fewer paths for equal noise
 | saving | 1.0x | 1.3x | 1.5x | 2.2x | 2.0x |
 
 RMS error against 4,096 paths per pixel.
+
+## Where to spend the paths
+
+`--allocate` gives each frame the same number of paths and chooses who gets them:
+`even`, `noise` (8 x 8 tiles whose samples still vary) or `hero` (only pixels showing
+the model, a perfect mask of the subject). Equal paths is not equal time, because a
+sky pixel sends no Command, so this compares at equal Command time, glossy Commands
+at 84 cycles and matte ones free. RMS error as displayed, against 3,000 paths per
+pixel, default view:
+
+| time | whole frame: even / noise / hero | robot only: even / noise / hero |
+|---|---|---|
+| 400 ms | .081 / .077 / .112 | .149 / .131 / .114 |
+| 800 ms | .054 / .053 / .106 | .107 / .093 / .073 |
+| 1600 ms | .036 / .035 / .103 | .070 / .066 / .052 |
+
+Following the noise barely helps the frame: the sky it saves on was already nearly
+free. Favouring the subject cuts its error by about a quarter to a third, and leaves the rest
+of the frame as it was after one path, so it should be a weight and not a mask. The
+mask costs nothing: the first hit already says which object a pixel shows.
 
 ## Known gaps
 
