@@ -12,24 +12,19 @@ and for the tracer if it closes there, else 142.857.
 
 ## Queue
 
-1. [ ] Sampler at 166.667 MHz: read the running builds, record the rows and the
-       winning strategy.
-2. [ ] Triangle test: RTL and bench done (`axis_bvh_tri`, `axis_bvh_tri_div`). Left:
-       DSP count and timing alone, at 6.000 ns.
-3. [ ] Glossy Commands under 84 cycles. They set the frame rate. The slower clock
-       leaves room to do more per cycle in the folded inverse square root; find what
-       it costs before building it.
-4. [ ] Traversal unit RTL around the box and triangle tests: many rays in flight,
+1. [ ] The 31-cycle sampler at 166.667 MHz: read the running builds, record the row.
+       Its predecessor `38e5023` closed at +0.286 in the board design and has a
+       bitstream.
+2. [ ] Traversal unit RTL around the box and triangle tests: many rays in flight,
        stacks in block RAM, checked against `trace_hw`.
-5. [ ] Weights and noise in hardware terms: tile sums and shares at real widths, and
+3. [ ] Weights and noise in hardware terms: tile sums and shares at real widths, and
        what a moving camera does to them.
-6. [ ] Ray setup and shading at real widths in the model, so a frame can be compared
+4. [ ] Ray setup and shading at real widths in the model, so a frame can be compared
        bit for bit.
-7. [ ] Trace the 1% darkness of hw frames.
-8. [ ] The head's face texture, if memory allows.
-9. [ ] Top level: tracer, sampler, frame buffer writes, simulated end to end.
-
-10. [ ] On the board, once it is free (`sudo` is sorted): the golden Commands,
+5. [ ] Trace the 1% darkness of hw frames.
+6. [ ] The head's face texture, if memory allows.
+7. [ ] Top level: tracer, sampler, frame buffer writes, simulated end to end.
+8. [ ] On the board, once it is free (`sudo` is sorted): the golden Commands,
         then matte and start-index Commands against words from simulation, then the
         real cycle cost of short Commands. The PL last held `tandem` (its bitstream is
         still in `~/tandem`); a run replaces it until it is loaded again.
@@ -41,10 +36,14 @@ and for the tracer if it closes there, else 142.857.
 - **May the robot's picture go to an outside model API?** Assuming no. Claude answers
   the weights prompt inside a session instead.
 - **How much worse may the background get to clean up the robot?** Using the model's
-  weights as they are; the whole frame's error rises by 11 to 17%.
+  weights as they are; the whole frame's error rises by about 13%.
 
 ## Done
 
+- 2026-12-26 A glossy Command every 31 cycles instead of 84, same words out.
+- 2026-12-26 Sampler `38e5023` closes at 166.667 MHz: +0.286 in the board design.
+- 2026-12-26 Triangle test sized alone at 6.000 ns: 24 DSP, 832 LUT, +0.182. Divider:
+  0 DSP, 334 LUT, +0.531.
 - 2026-12-26 Triangle test and divider RTL, bit for bit with the model; ten deliberate
   faults each fail the bench. A test a clock, 27 clocks a divide.
 - 2026-12-26 Per-part weights, chosen by a language model; compared with even, noise

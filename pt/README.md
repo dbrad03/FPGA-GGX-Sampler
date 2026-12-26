@@ -32,21 +32,19 @@ Default view at distance 5.6; nothing here is a hardware measurement.
 | per ray that enters it | 13.5 box steps, 9.8 triangle tests |
 | Commands per frame | 202,000, of which 73,000 are matte |
 
-**Least possible time per frame, by block:**
+**Least possible time per frame at 166.667 MHz, one turn around the model:**
 
 | block | ms |
 |---|---|
-| box test, 1 step a clock at 150 MHz | 20 |
-| triangle test, 1 a clock at 150 MHz | 15 |
-| sampler, 84 cycles a Command at 200 MHz, the clock then planned | **85** |
-| sampler, if matte Commands skipped the basis (5 cycles, assumed) | 56 |
+| box test, 1 step a clock | 12 |
+| triangle test, 1 a clock | 9 |
+| divider for tests that pass, 27 clocks each | 16 |
+| sampler, 31 clocks a glossy Command, matte ones riding along | **21** |
 
-The sampler's Command interval is the bottleneck, not ray tracing. 85 ms is 11.8
-frames a second before any other loss. **Matte Commands and the start index are now in
-the RTL (simulated).** A matte Command takes 2 cycles and none at all between glossy
-ones, so the 129,000 glossy ones set the floor: 54 ms at 200 MHz and 65 ms, 15 frames a
-second, at 166.667 MHz, the target since. A path tracer asks for one Sample per
-Command, the case the Lane is worst at.
+These run side by side, so the slowest sets the floor: about 48 frames a second,
+before any stall, wait or shading cost. The sampler was the bottleneck at 85 ms, then
+taking 84 cycles for every Command at 200 MHz. Matte Commands, which need no basis,
+and a faster basis changed that. The divider is next in line and cheap to double.
 
 **Triangle test, now RTL** (`hdl/axis_bvh_tri.sv`, simulated): 24 multiplies, each
 meant for one DSP48E1; `BVH_SCOPING.md` allowed 20. One test a clock. About 100,000
@@ -73,7 +71,7 @@ RMS error against 4,096 paths per pixel.
 `even`, `noise` (8 x 8 tiles whose samples still vary) or `hero` (only pixels showing
 the model, a perfect mask of the subject). Equal paths is not equal time, because a
 sky pixel sends no Command, so this compares at equal Command time, glossy Commands
-at 84 cycles and matte ones free. RMS error as displayed, against 3,000 paths per
+at 84 cycles of 200 MHz, as it then was, and matte ones free. RMS error as displayed, against 3,000 paths per
 pixel, default view:
 
 | time | whole frame: even / noise / hero | robot only: even / noise / hero |
@@ -93,26 +91,27 @@ A weight per part of the scene, picked once by a model that looks at a picture o
 (`importance.py` makes the picture and the prompt), then indexed by the part each
 pixel shows. Nothing runs per frame but a table lookup. `spend.py` compares, at equal
 hardware time: the slowest of box test, triangle test and sampler, all at 166.667 MHz.
+The divider is left out, on the assumption that it gets a second copy.
 `hand` is the control, "robot 4, everything else 1", with no model asked. RMS error as
 displayed, one view:
 
 | rule | ms a frame | time | frame | robot | head | feathers | background |
 |---|---|---|---|---|---|---|---|
-| even | 60 | 500 | 0.079 | 0.146 | 0.134 | 0.148 | 0.055 |
-| noise | 91 | 500 | 0.075 | 0.128 | 0.095 | 0.132 | 0.058 |
-| hand | 90 | 500 | 0.090 | 0.112 | 0.101 | 0.114 | 0.084 |
-| hand x noise | 120 | 500 | 0.095 | 0.108 | 0.079 | 0.112 | 0.092 |
-| llm | 85 | 500 | 0.084 | 0.121 | 0.072 | 0.126 | 0.073 |
-| llm x noise | 113 | 500 | 0.088 | 0.116 | 0.061 | 0.122 | 0.081 |
-| even | 60 | 2000 | 0.035 | 0.069 | 0.065 | 0.069 | 0.022 |
-| noise | 91 | 2000 | 0.035 | 0.064 | 0.051 | 0.066 | 0.024 |
-| hand | 90 | 2000 | 0.040 | 0.053 | 0.053 | 0.053 | 0.037 |
-| hand x noise | 120 | 2000 | 0.047 | 0.054 | 0.045 | 0.055 | 0.046 |
-| llm | 85 | 2000 | 0.037 | 0.059 | 0.043 | 0.060 | 0.031 |
-| llm x noise | 113 | 2000 | 0.041 | 0.058 | 0.036 | 0.060 | 0.036 |
+| even | 22 | 250 | 0.067 | 0.126 | 0.114 | 0.128 | 0.045 |
+| noise | 34 | 250 | 0.064 | 0.111 | 0.079 | 0.115 | 0.048 |
+| hand | 33 | 250 | 0.078 | 0.095 | 0.084 | 0.097 | 0.074 |
+| hand x noise | 44 | 250 | 0.085 | 0.093 | 0.069 | 0.096 | 0.083 |
+| llm | 31 | 250 | 0.072 | 0.105 | 0.064 | 0.109 | 0.062 |
+| llm x noise | 42 | 250 | 0.076 | 0.100 | 0.054 | 0.105 | 0.070 |
+| even | 22 | 1000 | 0.030 | 0.061 | 0.059 | 0.061 | 0.017 |
+| noise | 34 | 1000 | 0.029 | 0.055 | 0.046 | 0.057 | 0.019 |
+| hand | 33 | 1000 | 0.035 | 0.049 | 0.047 | 0.049 | 0.031 |
+| hand x noise | 44 | 1000 | 0.039 | 0.048 | 0.041 | 0.049 | 0.037 |
+| llm | 31 | 1000 | 0.031 | 0.049 | 0.039 | 0.050 | 0.026 |
+| llm x noise | 42 | 1000 | 0.034 | 0.050 | 0.032 | 0.052 | 0.030 |
 
-The model's weights with the noise measure cut the head's error by 45 to 55% against
-even. The whole frame gets 11 to 17% worse, because the background pays. The gain over
+The model's weights with the noise measure cut the head's error by 46 to 53% against
+even. The whole frame gets about 13% worse, because the background pays. The gain over
 `hand` is on the head, and comes from giving the head its own weight; a person who
 knew which of 36 unnamed parts was the head could write the same line. The answer was
 given by Claude in the session that built this and was not tuned afterwards.
