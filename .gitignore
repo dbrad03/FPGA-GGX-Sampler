@@ -96,3 +96,8 @@ deploy/*.hwh
 # and the summary's pass/fail counts are computed over the FULL log, not the
 # decimation. Regenerate a full log with sw/ggx_soak.py.
 sw/results/soak__ggx_2clk_125_200_f200__200MHz.csv
+
+# --- Path tracer model (pt/): the scene comes from a private project ---
+pt/preview
+pt/assets/
+pt/out/

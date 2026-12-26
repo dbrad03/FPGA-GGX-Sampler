@@ -1,0 +1,550 @@
+// The live path tracer, on a CPU, before any of it is RTL.
+//
+//   pt/preview --scene pt/assets/seven_5000.pts --spp 1,16,256 --out pt/out/a
+//
+// --arith hw   traversal, triangle hits and everything stored between blocks in
+//              the widths the hardware would carry (default)
+// --arith ref  the same renderer in double precision
+//
+// WHAT IS EXACT AND WHAT IS NOT. In hw mode the box test is bvh/quant.hpp, which
+// the RTL is checked against bit for bit, and the triangle test is pt/tri.hpp, an
+// integer model of a block not built yet. Normals, half-vectors, barycentrics, hit
+// points and the sky are rounded to their planned widths. The shading arithmetic
+// between them is still double, and the sampler is its reference formula followed
+// by the Oct32 rounding, not the Lane bit for bit.
+//
+// It also counts what the hardware would do (box steps, triangle tests, stack
+// depth, Commands), which is where the frame-time estimate comes from.
+
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <functional>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "../bvh/bvh.hpp"
+#include "../bvh/ggx.hpp"
+#include "../bvh/quant.hpp"
+#include "../bvh/shade.hpp"
+#include "tri.hpp"
+
+struct SceneMaterial { float base[3], alpha, metal, emit[3]; };
+struct Corner { Vec3 n[3]; uint32_t mat; };
+
+struct Options {
+    std::string scene, out = "pt/out/preview";
+    int width = 640, height = 360, bounces = 2, frames = 1, first_index = 0, check = 0;
+    std::vector<int> spp{64};
+    double yaw = 24, pitch = 7, dist = 6.3, fov = 34, yaw_step = 0, lift = 0.10;
+    bool hw = true, index_seq = true, raw = false;
+} opt;
+
+struct Stats {
+    uint64_t rays = 0, culled = 0, steps = 0, tris = 0, commands = 0, matte = 0, paths = 0, origin_oob = 0;
+    int stack = 0;
+    TriWidths w;
+    void add(const Stats& s) {
+        rays += s.rays; culled += s.culled; steps += s.steps; tris += s.tris;
+        commands += s.commands; matte += s.matte; paths += s.paths; origin_oob += s.origin_oob;
+        stack = std::max(stack, s.stack);
+        w.up(w.s, s.w.s); w.up(w.e, s.w.e); w.up(w.d, s.w.d); w.up(w.pq, s.w.pq); w.up(w.acc, s.w.acc);
+    }
+};
+
+// ---------------------------------------------------------------------------
+// Scene
+// ---------------------------------------------------------------------------
+
+static Mesh mesh;
+static std::vector<Corner> corner;
+static std::vector<SceneMaterial> mats;
+static BVH bvh;
+static QuantScene qs;
+static std::vector<TriQ> triq;
+static double floor_y;
+
+static double round_to(double x, int frac) { double k = std::ldexp(1.0, frac); return std::floor(x * k + 0.5) / k; }
+// Signed DIR_W + 1 bits: +1.0 itself is not representable.
+static Vec3 round_dir(Vec3 v) {
+    double top = 1 - std::ldexp(1.0, -DIR_W);
+    auto q = [&](double x) { return std::min(top, std::max(-top, round_to(x, DIR_W))); };
+    return {q(v.x), q(v.y), q(v.z)};
+}
+
+// A stored normal: octahedral, 11 bits a field, so three corners and a 6-bit
+// material fill one 72-bit word.
+static Vec3 oct_bits(Vec3 v, int bits) {
+    double u, w; oct_project(v, u, w);
+    double n = double(1 << bits);
+    auto q = [&](double x) { return (std::min(n - 1, std::max(0.0, std::floor((x * 0.5 + 0.5) * n))) + 0.5) / n * 2 - 1; };
+    return oct_unproject(q(u), q(w));
+}
+
+static bool load(const std::string& path) {
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return false;
+    char magic[4]; uint32_t n[2];
+    bool ok = std::fread(magic, 1, 4, f) == 4 && !std::memcmp(magic, "PTS1", 4) && std::fread(n, 4, 2, f) == 2;
+    if (ok) {
+        mats.resize(n[1]);
+        ok = std::fread(mats.data(), sizeof(SceneMaterial), n[1], f) == n[1];
+        for (uint32_t i = 0; ok && i < n[0]; ++i) {
+            float v[18]; uint32_t m;
+            ok = std::fread(v, 4, 18, f) == 18 && std::fread(&m, 4, 1, f) == 1 && m < n[1];
+            auto at = [&](int k) { return Vec3{v[k], v[k + 1], v[k + 2]}; };
+            mesh.tris.push_back({at(0), at(3), at(6)});
+            corner.push_back({{at(9), at(12), at(15)}, m});
+        }
+    }
+    std::fclose(f);
+    return ok;
+}
+
+static void prepare() {
+    mesh.compute_bounds();
+    floor_y = mesh.lo.y - opt.lift;
+    if (opt.hw) {
+        // Snap the vertices to the grid first and build the tree over the snapped
+        // mesh, so the boxes contain what the triangle test will see.
+        QuantScene g = quantize_scene(BVH{}, mesh, QuantFormat{});
+        const double one = std::ldexp(1.0, TRI_W);
+        auto grid = [&](Vec3 p, int a) { return int32_t(std::llround((p[a] - g.origin[a]) * g.scale * one)); };
+        for (Triangle& t : mesh.tris) {
+            TriQ q;
+            for (int a = 0; a < 3; ++a) {
+                q.v0[a] = grid(t.v0, a); q.e1[a] = grid(t.v1, a) - q.v0[a]; q.e2[a] = grid(t.v2, a) - q.v0[a];
+            }
+            triq.push_back(q);
+            for (int a = 0; a < 3; ++a) {
+                t.v0[a] = g.origin[a] + q.v0[a] / (one * g.scale);
+                t.v1[a] = g.origin[a] + (q.v0[a] + q.e1[a]) / (one * g.scale);
+                t.v2[a] = g.origin[a] + (q.v0[a] + q.e2[a]) / (one * g.scale);
+            }
+        }
+        bvh = build_bvh(mesh, 4);
+        // Keep the frame the triangles were snapped in; requantize the boxes in it.
+        qs = quantize_scene(BVH{}, mesh, QuantFormat{});
+        qs.origin = g.origin; qs.scale = g.scale; qs.boxes.resize(bvh.nodes.size());
+        const int64_t k = int64_t(1) << qs.fmt.coord_w;
+        for (size_t i = 0; i < bvh.nodes.size(); ++i) for (int a = 0; a < 3; ++a) {
+            const AABB& b = bvh.nodes[i].box;
+            // 1e-6 of a step absorbs the round trip through double, outward.
+            qs.boxes[i].lo[a] = int32_t(std::max<int64_t>(0, int64_t(std::floor((b.lo[a] - qs.origin[a]) * qs.scale * k - 1e-6))));
+            qs.boxes[i].hi[a] = int32_t(std::min<int64_t>(k, int64_t(std::ceil((b.hi[a] - qs.origin[a]) * qs.scale * k + 1e-6))));
+        }
+        for (Corner& c : corner) for (Vec3& n : c.n) n = oct_bits(n, 11);
+    } else {
+        bvh = build_bvh(mesh, 4);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Sky: a function the host bakes once into a 64 x 64 octahedral map
+// ---------------------------------------------------------------------------
+
+static Vec3 sky_fn(Vec3 d) {
+    double y = d.y;
+    Vec3 a = y > 0 ? Vec3{.055, .075, .13} * (1 - y) + Vec3{.010, .016, .040} * y : Vec3{.02, .02, .026};
+    a = a + Vec3{1.0, .36, .10} * (.55 * std::exp(-90 * y * y) * std::max(0.0, .25 - .75 * d.z));
+    auto soft = [&](Vec3 c, double su, double sw, Vec3 col) {
+        c = normalize(c);
+        Vec3 u = normalize(cross(c, {0, 1, 0})), w = cross(u, c);
+        double k = dot(d, c);
+        if (k > 0 && std::fabs(dot(d, u) / k) < su && std::fabs(dot(d, w) / k) < sw) a = a + col;
+    };
+    soft({.55, .85, .60}, .85, .30, {2.6, 2.8, 3.1});
+    soft({-.95, .35, .15}, .22, .8, {.6, 1.7, 3.0});
+    return a;
+}
+
+constexpr int SKY_N = 64;
+static Vec3 sky_map[SKY_N][SKY_N];
+
+static Vec3 round_rgb9e5(Vec3 c) {
+    double m = std::max(c.x, std::max(c.y, c.z));
+    if (m <= 0) return {};
+    int e; std::frexp(m, &e);
+    double k = std::ldexp(1.0, 9 - e);
+    return {std::floor(c.x * k + .5) / k, std::floor(c.y * k + .5) / k, std::floor(c.z * k + .5) / k};
+}
+
+static void bake_sky() {
+    for (int j = 0; j < SKY_N; ++j) for (int i = 0; i < SKY_N; ++i) {
+        Vec3 s{};
+        for (int k = 0; k < 64; ++k)
+            s = s + sky_fn(oct_unproject((i + (k % 8 + .5) / 8) / SKY_N * 2 - 1, (j + (k / 8 + .5) / 8) / SKY_N * 2 - 1));
+        sky_map[j][i] = round_rgb9e5(s * (1 / 64.));
+    }
+}
+
+static Vec3 sky(Vec3 d) {
+    if (!opt.hw) return sky_fn(d);
+    double u, w; oct_project(d, u, w);
+    double x = (u * .5 + .5) * SKY_N - .5, y = (w * .5 + .5) * SKY_N - .5;
+    int i = int(std::floor(x)), j = int(std::floor(y));
+    double fx = round_to(x - i, 8), fy = round_to(y - j, 8);
+    auto at = [](int i, int j) {   // past an edge the map continues mirrored
+        if (i < 0) { i = 0; j = SKY_N - 1 - j; } else if (i >= SKY_N) { i = SKY_N - 1; j = SKY_N - 1 - j; }
+        if (j < 0) { j = 0; i = SKY_N - 1 - i; } else if (j >= SKY_N) { j = SKY_N - 1; i = SKY_N - 1 - i; }
+        return sky_map[j][i];
+    };
+    return (at(i, j) * (1 - fx) + at(i + 1, j) * fx) * (1 - fy) + (at(i, j + 1) * (1 - fx) + at(i + 1, j + 1) * fx) * fy;
+}
+
+// ---------------------------------------------------------------------------
+// Nearest hit
+// ---------------------------------------------------------------------------
+
+struct Surface { double t = INF; int tri = -1; double u = 0, v = 0; };
+
+static Surface trace_ref(const Ray& r, Stats& st) {
+    Surface s; Hit h;
+    std::vector<std::pair<uint32_t, double>> stack;
+    if (slab(bvh.nodes[0].box, r, INF) == INF) { st.culled++; return s; }
+    uint32_t cur = 0;
+    for (;;) {
+        const Node& n = bvh.nodes[cur];
+        bool down = false;
+        if (n.is_leaf()) {
+            for (uint32_t i = 0; i < n.count; ++i) {
+                uint32_t p = bvh.prim_index[n.left_first + i]; double t; st.tris++;
+                if (intersect_tri(mesh.tris[p], r, t) && t < h.t) { h.t = t; h.prim = p; }
+            }
+        } else {
+            st.steps++;
+            uint32_t a = n.left_first, b = a + 1;
+            double ta = slab(bvh.nodes[a].box, r, h.t), tb = slab(bvh.nodes[b].box, r, h.t);
+            if (tb < ta) { std::swap(a, b); std::swap(ta, tb); }
+            if (tb != INF) stack.push_back({b, tb});
+            if (ta != INF) { cur = a; down = true; }
+        }
+        st.stack = std::max(st.stack, int(stack.size()));
+        while (!down) {
+            if (stack.empty()) goto done;
+            auto e = stack.back(); stack.pop_back();
+            if (e.second < h.t) { cur = e.first; down = true; }
+        }
+    }
+done:
+    if (h.valid()) {
+        const Triangle& t = mesh.tris[h.prim];
+        Vec3 e1 = t.v1 - t.v0, e2 = t.v2 - t.v0, w = r.o + r.d * h.t - t.v0;
+        double a = dot(e1, e1), b = dot(e1, e2), c = dot(e2, e2), x = dot(w, e1), y = dot(w, e2), D = a * c - b * b;
+        s = {h.t, int(h.prim), (c * x - b * y) / D, (a * y - b * x) / D};
+    }
+    return s;
+}
+
+// The loop the traversal unit runs for one ray. The origin must already lie in or
+// at the edge of the scene box; ray setup moves it there.
+static Surface trace_hw(const Ray& r, Stats& st) {
+    const QuantFormat& f = qs.fmt;
+    const double one = std::ldexp(1.0, TRI_W), inf_t = std::ldexp(1.0, 3);
+    RayQ rq;
+    for (int a = 0; a < 3; ++a) {
+        rq.o[a] = int32_t(std::llround((r.o[a] - qs.origin[a]) * qs.scale * one));
+        rq.d[a] = int32_t(std::llround(r.d[a] * std::ldexp(1.0, DIR_W)));
+    }
+    int64_t best = int64_t(inf_t * std::ldexp(1.0, T_FRAC)) - 1;
+    Surface s; TriHit bh;
+    auto box_t = [&] {   // T_FRAC -> the box test's t, rounded up
+        return std::min(f.t_max_q(), shr_ceil(best, T_FRAC - f.t_frac));
+    };
+    QuantRay q = quantize_ray(r, qs, INF);
+    st.origin_oob += q.origin_out_of_range;
+    auto refresh = [&] { q.t_max = box_t(); q.drift = shr_ceil(q.t_max, f.t_frac + f.invd_int - f.coord_w); };
+    refresh();
+    if (!slab_q(q, qs.boxes[0], f).hit) { st.culled++; return s; }
+    struct Entry { uint32_t node; int64_t t; } stack[64];
+    int sp = 0; uint32_t cur = 0;
+    for (;;) {
+        const Node& n = bvh.nodes[cur];
+        bool down = false;
+        if (n.is_leaf()) {
+            for (uint32_t i = 0; i < n.count; ++i) {
+                uint32_t p = bvh.prim_index[n.left_first + i]; st.tris++;
+                TriHit h = tri_q(rq, triq[p], best, st.w);
+                if (h.hit) { best = h.t; bh = h; s.tri = int(p); }
+            }
+            refresh();
+        } else {
+            st.steps++;
+            uint32_t a = n.left_first, b = a + 1;
+            SlabResult ra = slab_q(q, qs.boxes[a], f), rb = slab_q(q, qs.boxes[b], f);
+            if (rb.hit && (!ra.hit || rb.t0 < ra.t0)) { std::swap(a, b); std::swap(ra, rb); }
+            if (rb.hit) { if (sp == 64) std::abort(); stack[sp++] = {b, rb.t0}; }
+            if (ra.hit) { cur = a; down = true; }
+        }
+        st.stack = std::max(st.stack, sp);
+        while (!down) {
+            if (!sp) goto done;
+            Entry e = stack[--sp];
+            if (e.t < q.t_max) { cur = e.node; down = true; }
+        }
+    }
+done:
+    if (s.tri >= 0) {
+        s.t = best / (std::ldexp(1.0, T_FRAC) * qs.scale);
+        s.u = bh.u / double(1 << UV_W); s.v = bh.v / double(1 << UV_W);
+    }
+    return s;
+}
+
+// Ray setup: round the direction, and advance an outside origin to the scene box.
+static Surface trace(Vec3 o, Vec3 d, Stats& st) {
+    st.rays++;
+    Ray r{o, d, {}}; r.prepare();
+    if (!opt.hw) return trace_ref(r, st);
+    double in = slab(bvh.nodes[0].box, r, INF);
+    if (in == INF) { st.culled++; return {}; }
+    double skip = std::max(0.0, in - 4 / (qs.scale * 32768));   // land just outside
+    r.o = o + d * skip;
+    Surface s = trace_hw(r, st);
+    s.t += skip;
+    return s;
+}
+
+// --check: every ray's hardware answer against testing all the triangles.
+//   brute, same integers   the traversal may not lose a real hit
+//   brute, double          measures what the integer triangle test itself changes
+static int self_check(int n) {
+    uint64_t lost = 0, rays = 0, hits = 0, fringe = 0, holes = 0, extra = 0, other = 0;
+    Stats st; uint32_t seed = 1;
+    auto rnd = [&] { seed = fmix32(seed + 0x9e3779b9u); return seed / 4294967296.0; };
+    Vec3 mid = (mesh.lo + mesh.hi) * .5; double size = length(mesh.hi - mesh.lo);
+    const double one = std::ldexp(1.0, TRI_W);
+    while (rays < uint64_t(n)) {
+        // Half from outside, aimed inside; half leaving a surface, like a bounce.
+        Vec3 o, d{rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1};
+        if (rays & 1) {
+            size_t k = size_t(rnd() * mesh.tris.size()); const Triangle& t = mesh.tris[k];
+            double u = rnd(), v = rnd(); if (u + v > 1) { u = 1 - u; v = 1 - v; }
+            Vec3 g = normalize(cross(t.v1 - t.v0, t.v2 - t.v0));
+            d = normalize(d); if (dot(d, g) < 0) g = -g;
+            o = t.v0 + (t.v1 - t.v0) * u + (t.v2 - t.v0) * v + g * 1.2e-3;
+        } else {
+            o = mid + normalize(d) * size;
+            Vec3 a{mesh.lo.x + rnd() * (mesh.hi.x - mesh.lo.x), mesh.lo.y + rnd() * (mesh.hi.y - mesh.lo.y), mesh.lo.z + rnd() * (mesh.hi.z - mesh.lo.z)};
+            d = normalize(a - o);
+        }
+        d = round_dir(d);
+        Ray r{o, d, {}}; r.prepare();
+        double in = slab(bvh.nodes[0].box, r, INF); rays++;
+        if (in == INF) continue;
+        r.o = o + d * std::max(0.0, in - 4 / (qs.scale * 32768));
+        Surface s = trace_hw(r, st);
+        RayQ q; TriWidths w; int64_t best = (int64_t(8) << T_FRAC) - 1, first = best;
+        for (int a = 0; a < 3; ++a) {
+            q.o[a] = int32_t(std::llround((r.o[a] - qs.origin[a]) * qs.scale * one));
+            q.d[a] = int32_t(std::llround(d[a] * std::ldexp(1.0, DIR_W)));
+        }
+        for (const TriQ& t : triq) { TriHit h = tri_q(q, t, best, w); if (h.hit) best = h.t; }
+        bool bhit = best != first;
+        Hit h = intersect_brute(mesh, r);
+        double bt = best / (std::ldexp(1.0, T_FRAC) * qs.scale);
+        // The edge tolerance can accept a point a hair outside the triangle, and so
+        // outside its box; the tree rightly never gets there. It only counts as lost
+        // if the exact test hits at that distance too.
+        if (bhit != (s.tri >= 0) || (bhit && std::fabs(s.t - bt) > 1e-12)) {
+            if (bhit && h.valid() && std::fabs(bt - h.t) < .001) lost++; else fringe++;
+        }
+        hits += h.valid();
+        if (h.valid() && s.tri < 0) holes++;
+        else if (!h.valid() && s.tri >= 0) extra++;
+        else if (h.valid() && std::fabs(s.t - h.t) > .001) other++;
+    }
+    std::printf("check: %llu rays, %llu hits. Hits the traversal lost: %llu (and %llu fringe hits it skipped)\n"
+                "  against double: %llu missed, %llu extra, %llu more than 1 mm away\n",
+                (unsigned long long)rays, (unsigned long long)hits, (unsigned long long)lost, (unsigned long long)fringe,
+                (unsigned long long)holes, (unsigned long long)extra, (unsigned long long)other);
+    return lost != 0;
+}
+
+// ---------------------------------------------------------------------------
+// Paths
+// ---------------------------------------------------------------------------
+
+struct Shade { Vec3 n, base, f0, emit; double alpha; bool matte; };
+
+static Vec3 vmul(Vec3 a, Vec3 b) { return a * b; }
+
+static Vec3 path(Vec3 o, Vec3 d, uint32_t pixel, uint32_t index, Stats& st) {
+    Vec3 L{}, thr{1, 1, 1};
+    st.paths++;
+    for (int k = 0;; ++k) {
+        if (opt.hw) d = round_dir(d);
+        Surface s = trace(o, d, st);
+        double tf = d.y < -1e-6 ? (floor_y - o.y) / d.y : INF;
+        if (tf <= 0) tf = INF;
+        if (s.tri < 0 && tf == INF) return L + vmul(thr, sky(d));
+
+        Shade m; Vec3 ng, p;
+        if (tf < s.t) {
+            p = o + d * tf; ng = m.n = {0, 1, 0};
+            // Polished floor with a slow variation in roughness; fades to sky.
+            double wet = .5 + .5 * std::sin(p.x * 1.3 + std::sin(p.z * 1.7) * 1.5);
+            double fog = 1 - std::exp(-tf * tf / 260);
+            L = L + vmul(thr, sky(normalize({d.x, 0.02, d.z}))) * fog;
+            thr = thr * (1 - fog);
+            m.base = {.10, .10, .11}; m.f0 = {.07, .07, .075}; m.alpha = .03 + .20 * wet * wet;
+        } else {
+            const Triangle& t = mesh.tris[s.tri]; const Corner& c = corner[s.tri]; const SceneMaterial& q = mats[c.mat];
+            p = o + d * s.t;
+            ng = normalize(cross(t.v1 - t.v0, t.v2 - t.v0));
+            m.n = normalize(c.n[0] * (1 - s.u - s.v) + c.n[1] * s.u + c.n[2] * s.v);
+            m.emit = Vec3{q.emit[0], q.emit[1], q.emit[2]} * 4;
+            m.base = {q.base[0], q.base[1], q.base[2]};
+            m.alpha = q.alpha;
+            // The film's black metal, lifted to the reflectance of real dark steel;
+            // the cloth keeps its colour. The head's texture is not carried over.
+            bool cloth = q.base[0] > 5 * q.base[1];
+            if (!cloth) { m.base = {.02, .022, .027}; m.f0 = {.36, .39, .45}; m.alpha = .10; }
+            else { m.f0 = {.04, .04, .04}; m.alpha = .35; }
+        }
+        if (dot(ng, d) > 0) ng = -ng;
+        if (dot(m.n, ng) < 0) m.n = -m.n;
+        if (dot(m.n, d) > -.02) m.n = ng;
+        L = L + vmul(thr, m.emit);
+        if (k == opt.bounces) return L + vmul(thr, m.base + m.f0) * .15;   // stand-in for the light it would have gathered
+
+        // Two lobes, taken in turn so each keeps an unbroken Sobol sequence.
+        bool two = m.base.x > .05;
+        uint32_t h = hash_combine(pixel, uint32_t(k));
+        m.matte = two && ((index + h) & 1);
+        uint32_t i = two ? index >> 1 : index;
+        double u1, u2;
+        if (opt.index_seq) scrambled_sobol2d(i, hash_combine(pixel, uint32_t(k), m.matte), u1, u2);
+        else scrambled_sobol2d(0, hash_combine(pixel, uint32_t(k), index), u1, u2);
+        st.commands++; st.matte += m.matte;
+
+        Vec3 X, Y; onb(m.n, X, Y);
+        Vec3 wo{-dot(d, X), -dot(d, Y), -dot(d, m.n)}, wi;
+        if (m.matte) {
+            // The matte lobe is the same Command with the view on the normal, alpha 1.
+            wi = sample_ggx_vndf(u1, u2, {0, 0, 1}, 1 - std::ldexp(1.0, -32));
+            if (opt.hw) wi = oct_bits(wi, 16);
+            thr = vmul(thr, m.base) * 2;
+        } else {
+            Vec3 half = sample_ggx_vndf(u1, u2, wo, m.alpha);
+            if (opt.hw) half = oct_bits(half, 16);
+            double c = std::max(0.0, dot(wo, half));
+            wi = half * (2 * c) - wo;
+            if (wi.z <= 0) return L;
+            double F = std::pow(1 - c, 5), a2 = m.alpha * m.alpha;
+            double G = 2 * wi.z / (wi.z + std::sqrt(a2 + (1 - a2) * wi.z * wi.z));
+            thr = vmul(thr, m.f0 + (Vec3{1, 1, 1} - m.f0) * F) * (G * (two ? 2 : 1));
+        }
+        d = normalize(X * wi.x + Y * wi.y + m.n * wi.z);
+        if (dot(d, ng) <= 0) return L;
+        o = p + ng * 1.2e-3;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Frames
+// ---------------------------------------------------------------------------
+
+static void write_image(const std::string& name, const std::vector<Vec3>& sum, int n) {
+    if (opt.raw) {
+        FILE* f = std::fopen((name + ".f32").c_str(), "wb");
+        for (Vec3 p : sum) { float v[3] = {float(p.x / n), float(p.y / n), float(p.z / n)}; std::fwrite(v, 4, 3, f); }
+        std::fclose(f);
+    }
+    FILE* f = std::fopen((name + ".ppm").c_str(), "wb");
+    std::fprintf(f, "P6\n%d %d\n255\n", opt.width, opt.height);
+    for (Vec3 p : sum) for (int a = 0; a < 3; ++a) {
+        double x = p[a] / n * 1.3;
+        x = x * (2.51 * x + .03) / (x * (2.43 * x + .59) + .14);
+        std::fputc(int(255 * std::pow(std::min(1.0, std::max(0.0, x)), 1 / 2.2) + .5), f);
+    }
+    std::fclose(f);
+}
+
+static Stats render(double yaw, uint32_t first, const std::vector<int>& counts, const std::function<std::string(int)>& name) {
+    const double rad = 3.14159265358979 / 180;
+    Vec3 at = (mesh.lo + mesh.hi) * .5 + Vec3{0, -.10, 0};
+    Vec3 dir{std::sin(yaw * rad) * std::cos(opt.pitch * rad), std::sin(opt.pitch * rad), std::cos(yaw * rad) * std::cos(opt.pitch * rad)};
+    Vec3 eye = at + dir * opt.dist, w = -dir, r = normalize(cross(w, {0, 1, 0})), u = cross(r, w);
+    const double zoom = 2 * std::tan(opt.fov * rad / 2) / opt.height;
+    std::vector<Vec3> sum(size_t(opt.width) * opt.height);
+    Stats total; int done = 0;
+    for (int n : counts) {
+        std::atomic<int> row{0};
+        std::vector<Stats> st(std::max(1u, std::thread::hardware_concurrency()));
+        std::vector<std::thread> pool;
+        for (Stats& s : st) pool.emplace_back([&] {
+            for (int j; (j = row++) < opt.height;) for (int i = 0; i < opt.width; ++i) for (int q = done; q < n; ++q) {
+                uint32_t index = first + uint32_t(q);
+                // One jitter per frame for the whole image: the R2 sequence.
+                double jx = std::fmod(.5 + .7548776662466927 * index, 1), jy = std::fmod(.5 + .5698402909980532 * index, 1);
+                Vec3 d = normalize(w + r * ((i + jx - opt.width * .5) * zoom) + u * ((opt.height * .5 - j - jy) * zoom));
+                Vec3 c = path(eye, d, uint32_t(j * opt.width + i), index, s);
+                sum[size_t(j) * opt.width + i] = sum[size_t(j) * opt.width + i] + Vec3{std::min(c.x, 12.), std::min(c.y, 12.), std::min(c.z, 12.)};
+            }
+        });
+        for (auto& t : pool) t.join();
+        for (Stats& s : st) total.add(s);
+        done = n;
+        write_image(name(n), sum, n);
+    }
+    return total;
+}
+
+static int bits(int64_t m) { int b = 1; while (m) { ++b; m >>= 1; } return b; }   // with sign
+
+int main(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i) {
+        std::string a = argv[i];
+        auto next = [&] { if (++i >= argc) { std::fprintf(stderr, "%s needs a value\n", a.c_str()); std::exit(2); } return std::string(argv[i]); };
+        if (a == "--scene") opt.scene = next();
+        else if (a == "--out") opt.out = next();
+        else if (a == "--width") opt.width = std::stoi(next());
+        else if (a == "--height") opt.height = std::stoi(next());
+        else if (a == "--bounces") opt.bounces = std::stoi(next());
+        else if (a == "--frames") opt.frames = std::stoi(next());
+        else if (a == "--first") opt.first_index = std::stoi(next());
+        else if (a == "--yaw") opt.yaw = std::stod(next());
+        else if (a == "--yaw-step") opt.yaw_step = std::stod(next());
+        else if (a == "--pitch") opt.pitch = std::stod(next());
+        else if (a == "--dist") opt.dist = std::stod(next());
+        else if (a == "--arith") opt.hw = next() == "hw";
+        else if (a == "--sequence") opt.index_seq = next() == "index";
+        else if (a == "--check") opt.check = std::stoi(next());
+        else if (a == "--raw") opt.raw = true;
+        else if (a == "--spp") {
+            opt.spp.clear(); std::string s = next();
+            for (size_t p = 0; p < s.size();) { size_t c = s.find(',', p); if (c == std::string::npos) c = s.size(); opt.spp.push_back(std::stoi(s.substr(p, c - p))); p = c + 1; }
+        } else { std::fprintf(stderr, "unknown option %s\n", a.c_str()); return 2; }
+    }
+    if (!load(opt.scene)) { std::fprintf(stderr, "cannot read scene '%s' (see pt/scene.py)\n", opt.scene.c_str()); return 1; }
+    prepare(); bake_sky();
+    size_t pairs = 0, big = 0;
+    for (const Node& n : bvh.nodes) { if (!n.is_leaf()) pairs++; big = std::max<size_t>(big, n.count); }
+    std::printf("%s: %zu triangles, %zu node pairs, depth %u, largest leaf %zu\n", opt.hw ? "hw" : "ref", mesh.tris.size(), pairs, bvh.stats.max_depth, big);
+
+    if (opt.check) return self_check(opt.check);
+
+    auto t0 = std::chrono::steady_clock::now();
+    Stats s; int n = 0;
+    for (int f = 0; f < opt.frames; ++f) {
+        s.add(render(opt.yaw + f * opt.yaw_step, uint32_t(opt.first_index + f), opt.spp, [&](int c) {
+            char b[64];
+            if (opt.frames > 1) std::snprintf(b, sizeof b, "_%04d", f); else std::snprintf(b, sizeof b, "_%d", c);
+            return opt.out + b;
+        }));
+        n += opt.spp.back();
+    }
+    double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    double fr = n;   // one path per pixel is one hardware frame
+    std::printf("per frame (1 path/pixel): %.0f rays, %.0f culled at the root, %.0f Commands (%.0f matte)\n", s.rays / fr, s.culled / fr, s.commands / fr, s.matte / fr);
+    std::printf("per traversed ray: %.1f box steps, %.1f triangle tests; deepest stack %d\n",
+                double(s.steps) / (s.rays - s.culled), double(s.tris) / (s.rays - s.culled), s.stack);
+    double special = ((s.commands - s.matte) * 84 + s.matte * 5) / fr / 200e3;
+    double box = s.steps / fr / 150e3, tri = s.tris / fr / 150e3, cmd = s.commands / fr * 84 / 200e3;
+    std::printf("floor on frame time: box %.1f ms, triangles %.1f ms at 150 MHz; Commands %.1f ms at 84 cycles,\n  or %.1f ms if matte Commands skipped the basis (5 cycles)\n", box, tri, cmd, special);
+    if (opt.hw) std::printf("operand bits: s %d, e %d, d %d, p/q %d, sums %d; origins out of range %llu\n", bits(s.w.s), bits(s.w.e), bits(s.w.d), bits(s.w.pq), bits(s.w.acc), (unsigned long long)s.origin_oob);
+    std::printf("%.1f s on this CPU\n", sec);
+}
