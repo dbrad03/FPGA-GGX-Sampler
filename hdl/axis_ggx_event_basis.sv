@@ -459,11 +459,13 @@ module axis_ggx_event_basis #
 
 	/// STAGE 2: COMPUTE LENGTH SQAURED (vhx^2 + vhy^2)
 	logic signed [42:0] h2_q241;   // Q2.41, x^2 then y^2
-	logic signed [42:0] x2_hold;
+	// Both attributes keep this at ONE DSP. Left alone Vivado moves the add into a
+	// DSP48 and clones the multiplier to feed it (measured at cc65f12: 80, not 79).
+	(* keep = "true" *) logic signed [42:0] x2_hold;
 	logic [95:0] Vh_20;
 
 	// Both squares are non-negative and sum to at most 1 plus rounding.
-	wire [42:0] sum_q241 = x2_hold + h2_q241;
+	(* use_dsp = "no" *) wire [42:0] sum_q241 = x2_hold + h2_q241;
 
 	// Payload registers for the clamp stage (was "stage 2b")
 	logic [31:0] lensq_xy_reg;
