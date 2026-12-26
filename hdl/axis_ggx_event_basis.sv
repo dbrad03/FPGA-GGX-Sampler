@@ -414,10 +414,19 @@ module axis_ggx_event_basis #
     .m00_axis_tready(hs_zop_ready)
 	);
 
-	/// STAGE ZOP payload: the ROUNDED z operands, registered ahead of the z^2
-	/// square so the square is a clean reg -> DSP -> reg multiply instead of
-	/// norm3_out -> rnd_s25 (5x CARRY4) -> DSP. Costs one cycle. Its handshake
-	/// is the hs_* chain above, the same one every stage here uses.
+	/// STAGE 2 computes lensq = Vh.x^2 + Vh.y^2, the squared length T1 divides by.
+	///
+	/// It used to be 1 - Vh.z^2, one multiply cheaper and equal on paper. Near
+	/// normal incidence that subtracts two numbers close to 1, so the 18-bit
+	/// rounding of z (2^-18) became the answer: with alpha 0.35 and the view 1
+	/// degree off normal, lensq is 3.7e-5 and T1 and T2 came out the wrong length,
+	/// moving the lobe's median angle by 21%. Squares of the small components keep
+	/// their relative precision.
+	///
+	/// STAGE ZOP payload: the ROUNDED operands, registered ahead of the squares so
+	/// each is a clean reg -> DSP -> reg multiply. Its handshake is the hs_* chain
+	/// above, the same one every stage here uses. The z in the stage names is
+	/// historical.
 	// ZOP does the rounding and is HELD IN FABRIC; SQP below is the fanout-1 pair
 	// the squaring DSP absorbs.
 	//
@@ -432,23 +441,21 @@ module axis_ggx_event_basis #
 	// (`AREG=1 BREG=1 USE_DPORT=0`, all 16 endpoints closed) but the placer then
 	// pushed `satq131 -> t1c_x_reg[*]` to -0.243. It is reinstated here on top of
 	// the satq131 overflow decode above, which took that cone off its carry chains.
-	(* keep = "true" *) logic signed [17:0] vhz_r18;
-	(* keep = "true" *) logic signed [24:0] vhz_r25;
+	(* keep = "true" *) logic signed [17:0] hx_r18, hy_r18;
+	(* keep = "true" *) logic signed [24:0] hx_r25, hy_r25;
 	logic [95:0] Vh_2r;
 
 	/// STAGE SQP payload: the operand pair the squaring DSP absorbs as AREG/BREG.
-	logic signed [17:0] vhz_p18;
-	logic signed [24:0] vhz_p25;
+	logic signed [17:0] hx_p18, hy_p18;
+	logic signed [24:0] hx_p25, hy_p25;
 	logic [95:0] Vh_2p;
 
 	/// STAGE 2: COMPUTE LENGTH SQAURED (vhx^2 + vhy^2)
-	logic signed [42:0] z2_q241;   // vhz^2, Q2.41 (was Q2.62 with 21 dead low bits)
+	logic signed [42:0] x2_q241, y2_q241;   // Q2.41
 	logic [95:0] Vh_20;
 
-	wire [31:0] z2_uq032 = z2_q241[40:9];   // old [61:30], -21
-	// wire [31:0] lensq = (z2_uq032 >= ONE_Q0) ? 32'b0 : (ONE_Q0 - z2_uq032);
-	wire [31:0] lensq = z2_q241[41] ? 32'b0 : (ONE_Q0 - z2_uq032);
-	wire lensq_condition = lensq < UQ0_32_MIN || z2_q241[41];
+	// Both squares are non-negative and sum to at most 1 plus rounding.
+	wire [42:0] sum_q241 = x2_q241 + y2_q241;
 
 	// Payload registers for the clamp stage (was "stage 2b")
 	logic [31:0] lensq_xy_reg;
@@ -457,7 +464,6 @@ module axis_ggx_event_basis #
 
 	// Payload registers for the sub stage (was "stage 2a")
 	logic [31:0] lensq_sub_reg;
-	logic        lensq_condition_reg;
 	logic [95:0] Vh_21a_reg;
 
 	// STAGE ZOP -- register the rounded z operands (the rounding rides
@@ -465,13 +471,13 @@ module axis_ggx_event_basis #
 	always_ff @(posedge s00_axis_aclk) begin
 		if (s00_axis_aresetn==0) begin
 			hs_zop_valid <= 1'b0;
-			vhz_r18 <= '0; vhz_r25 <= '0;
+			hx_r18 <= '0; hx_r25 <= '0; hy_r18 <= '0; hy_r25 <= '0;
 			Vh_2r <= '0;
 		end else begin
 			if (hs_zop_load) begin
 				hs_zop_valid <= 1'b1;
-				vhz_r18 <= rnd_s18(vh_z);
-				vhz_r25 <= rnd_s25(vh_z);
+				hx_r18 <= rnd_s18(vh_x);  hx_r25 <= rnd_s25(vh_x);
+				hy_r18 <= rnd_s18(vh_y);  hy_r25 <= rnd_s25(vh_y);
 				Vh_2r   <= norm_out[95:0];
 			end else if (hs_sqp_load) begin
 				hs_zop_valid <= 1'b0;
@@ -484,13 +490,13 @@ module axis_ggx_event_basis #
 	always_ff @(posedge s00_axis_aclk) begin
 		if (s00_axis_aresetn==0) begin
 			hs_sqp_valid <= 1'b0;
-			vhz_p18 <= '0; vhz_p25 <= '0;
+			hx_p18 <= '0; hx_p25 <= '0; hy_p18 <= '0; hy_p25 <= '0;
 			Vh_2p <= '0;
 		end else begin
 			if (hs_sqp_load) begin
 				hs_sqp_valid <= 1'b1;
-				vhz_p18 <= vhz_r18;
-				vhz_p25 <= vhz_r25;
+				hx_p18 <= hx_r18;  hx_p25 <= hx_r25;
+				hy_p18 <= hy_r18;  hy_p25 <= hy_r25;
 				Vh_2p   <= Vh_2r;
 			end else if (hs_sq_load) begin
 				hs_sqp_valid <= 1'b0;
@@ -503,11 +509,12 @@ module axis_ggx_event_basis #
 		if (s00_axis_aresetn==0) begin
 			hs_sq_valid <= 1'b0;
 			Vh_20			<= '0;
-			z2_q241 	<= '0;
+			x2_q241 <= '0; y2_q241 <= '0;
 		end else begin
 			if (hs_sq_load) begin
 				hs_sq_valid <= 1'b1;
-				z2_q241 <= mul_pre_q131_q131_to_q241(vhz_p18, vhz_p25);
+				x2_q241 <= mul_pre_q131_q131_to_q241(hx_p18, hx_p25);
+				y2_q241 <= mul_pre_q131_q131_to_q241(hy_p18, hy_p25);
 				Vh_20		<= Vh_2p;
 			end else if (hs_sub_load) begin
 				hs_sq_valid <= 1'b0;
@@ -515,18 +522,16 @@ module axis_ggx_event_basis #
 		end
 	end
 
-	// STAGE SUB -- 1 - z^2
+	// STAGE SUB -- x^2 + y^2, saturated to UQ0.32
 	always_ff @(posedge s00_axis_aclk) begin
 		if (s00_axis_aresetn == 0) begin
 			hs_sub_valid        <= 1'b0;
 			lensq_sub_reg       <= '0;
-			lensq_condition_reg <= 1'b0;
 			Vh_21a_reg          <= '0;
 		end else begin
 			if (hs_sub_load) begin
 				hs_sub_valid        <= 1'b1;
-				lensq_sub_reg       <= z2_q241[41] ? 32'b0 : (ONE_Q0 - z2_uq032);
-				lensq_condition_reg <= lensq_condition;
+				lensq_sub_reg       <= (sum_q241[42] | sum_q241[41]) ? ONE_Q0 : sum_q241[40:9];
 				Vh_21a_reg          <= Vh_20;
 			end else if (hs_clamp_load) begin
 				hs_sub_valid <= 1'b0;
@@ -545,7 +550,7 @@ module axis_ggx_event_basis #
 			if (hs_clamp_load) begin
 				hs_clamp_valid   <= 1'b1;
 				lensq_xy_reg     <= clamp_uq032_min(lensq_sub_reg);
-				lensq_branch_reg <= lensq_condition_reg;
+				lensq_branch_reg <= lensq_sub_reg < UQ0_32_MIN;
 				Vh_21_reg        <= Vh_21a_reg;
 			end else if (hs_clamp_valid && inv_in_ready) begin
 				hs_clamp_valid <= 1'b0;

@@ -487,6 +487,47 @@ async def test_event_basis_duplicated_payload_under_stall(dut):
     await stalled_items_come_out_once(dut, N=12, stall_cycles=1500)
 
 
+@cocotb.test()
+async def test_event_basis_is_orthonormal_near_normal(dut):
+    """The frame must stay a rotation as the view closes on the normal.
+
+    test_event_basis allows 0.12 on T1/T2, wide enough to hide a lobe 21% too
+    narrow: lensq used to be 1 - Vh.z^2, which loses its digits as Vh.z nears 1.
+    """
+    got = []
+
+    def collect_cb(sample):
+        got.append([vec96_to_floats(sample[k]) for k in ("m00", "T1", "T2")])
+
+    AXISOutWithSidebandMonitor(dut, 'm00', dut.s00_axis_aclk, callback=collect_cb)
+    ind = AXISDriver(dut, 's00', dut.s00_axis_aclk, "M")
+    outd = AXISDriver(dut, 'm00', dut.s00_axis_aclk, "S")
+    cocotb.start_soon(Clock(dut.s00_axis_aclk, 10, units="ns").start())
+    await reset(dut.s00_axis_aclk, dut.s00_axis_aresetn, cycles_held=5, polarity=0)
+
+    cases = [(alpha, tilt) for alpha in (0.02, 0.12, 0.35, 0.8)
+             for tilt in (0.1, 0.5, 0.9, 1.0, 1.2, 1.5, 2.0, 3.0, 5.0, 10.0, 30.0)]
+    beats = []
+    for alpha, tilt in cases:
+        s, c = np.sin(np.radians(tilt)), np.cos(np.radians(tilt))
+        beats.append(pack128_alpha_view(float_to_uq032(alpha), float_to_q131(c),
+                                        float_to_q131(-0.8 * s), float_to_q131(0.6 * s)))
+    ind.append({"type": "write_burst", "contents": {"data": beats}})
+    outd.append({"type": "read_burst", "duration": len(beats)})
+    await ClockCycles(dut.s00_axis_aclk, 400 + 100 * len(beats))
+    assert len(got) == len(cases), f"expected {len(cases)} outputs, saw {len(got)}"
+
+    # Below the inverse-sqrt's floor (lensq < 2^-15) T1 and T2 are fixed axes and
+    # Vh is up to 2^-7.5 = 0.0055 away from perpendicular to them, by design.
+    worst = 0.0
+    for (alpha, tilt), frame in zip(cases, got):
+        B = np.array(frame)
+        err = np.abs(B @ B.T - np.eye(3)).max()
+        worst = max(worst, err)
+        assert err < 0.006, f"alpha {alpha} tilt {tilt} deg: frame off by {err:.4f}"
+    dut._log.info(f"worst departure from orthonormal: {worst:.5f}")
+
+
 async def stalled_items_come_out_once(dut, N, stall_cycles):
     got = []
 
