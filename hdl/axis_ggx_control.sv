@@ -60,32 +60,34 @@ module axis_ggx_control #
 
   // The basis is consumed at two points ~67 cycles apart -- Vh.z entering
   // projected_area, all of it entering reproject -- so near a Burst boundary the
-  // two points are working on different Commands. Each gets its own copy, a
-  // current one and a next one, and advances on ITS OWN last beat.
+  // two points are working on different Commands. Each gets its own current copy
+  // and advances on ITS OWN last beat. The next one waits in u_unstretch, whose
+  // output holds still until both have taken it.
   //   vhz_*   : for projected_area
   //   basis_* : for reproject
-  logic vhz_valid_reg, vhz_next_valid;
-  logic signed [31:0] vhz_reg, vhz_next;
-  logic basis_valid_reg, basis_next_valid;
-  logic signed [95:0] basis_vh_reg, basis_vh_next;
-  logic signed [95:0] basis_t1_reg, basis_t1_next;
-  logic signed [95:0] basis_t2_reg, basis_t2_next;
+  logic vhz_valid_reg, vhz_taken;
+  logic signed [31:0] vhz_reg;
+  logic basis_valid_reg, basis_taken;
+  logic signed [95:0] basis_vh_reg;
+  logic signed [95:0] basis_t1_reg;
+  logic signed [95:0] basis_t2_reg;
 
   // ---------------------------------------------------------------------------
   // Event-basis stage (once per Command, several Commands in flight)
   // ---------------------------------------------------------------------------
   wire basis_in_ready;
   wire scmd_in_ready;
+  logic alpha_full;
   // Dispatch hands one Command to both consumers in the same cycle or to
   // neither, so each valid waits on the OTHER consumer's ready.
-  wire dispatching    = (state == ST_DISPATCH);
+  wire dispatching    = (state == ST_DISPATCH) && !alpha_full;
   wire basis_in_valid = dispatching && scmd_in_ready;
   wire scmd_in_valid  = dispatching && basis_in_ready;
   wire dispatch_fire  = dispatching && basis_in_ready && scmd_in_ready;
   wire basis_out_valid;
-  // Flops only: this is the enable of u_basis's whole back half, so no
-  // per-sample handshake may reach it combinationally.
-  wire basis_out_ready = !vhz_next_valid && !basis_next_valid;
+  // Flops only (u_unstretch's state): this is the enable of u_basis's whole back
+  // half, so no per-sample handshake may reach it combinationally.
+  wire basis_out_ready;
   wire basis_out_fire = basis_out_valid && basis_out_ready;
   wire signed [95:0] basis_out_vh;
   wire signed [95:0] basis_out_t1;
@@ -116,6 +118,48 @@ module axis_ggx_control #
     .m00_axis_tstrb(),
     .T1(basis_out_t1),
     .T2(basis_out_t2)
+  );
+
+  // ---------------------------------------------------------------------------
+  // Unstretch: fold alpha into the basis, once per Command.
+  //
+  // u_basis does not carry alpha through, so it queues here from dispatch. The
+  // depth bounds the Commands inside u_basis; dispatch waits when it is full.
+  // ---------------------------------------------------------------------------
+  localparam int ALPHA_DEPTH = 32;
+  logic [31:0] alpha_q [0:ALPHA_DEPTH-1];
+  logic [$clog2(ALPHA_DEPTH)-1:0] alpha_wr, alpha_rd;
+  logic [$clog2(ALPHA_DEPTH):0]   alpha_count;
+  assign alpha_full = alpha_count[$clog2(ALPHA_DEPTH)];
+
+  always_ff @(posedge s00_axis_aclk) begin
+    if (s00_axis_aresetn==0) begin
+      alpha_wr <= '0; alpha_rd <= '0; alpha_count <= '0;
+    end else begin
+      if (dispatch_fire)  alpha_wr <= alpha_wr + 1'b1;
+      if (basis_out_fire) alpha_rd <= alpha_rd + 1'b1;
+      alpha_count <= alpha_count + dispatch_fire - basis_out_fire;
+    end
+    if (dispatch_fire) alpha_q[alpha_wr] <= alpha_reg;
+  end
+
+  wire unst_valid, unst_ready;
+  wire signed [95:0] unst_vh, unst_t1, unst_t2;
+
+  axis_ggx_basis_unstretch u_unstretch (
+    .clk(s00_axis_aclk),
+    .resetn(s00_axis_aresetn),
+    .s_axis_tvalid(basis_out_valid),
+    .s_axis_tready(basis_out_ready),
+    .s_vh(basis_out_vh),
+    .s_t1(basis_out_t1),
+    .s_t2(basis_out_t2),
+    .s_alpha(alpha_q[alpha_rd]),
+    .m_axis_tvalid(unst_valid),
+    .m_axis_tready(unst_ready),
+    .m_vh(unst_vh),
+    .m_t1(unst_t1),
+    .m_t2(unst_t2)
   );
 
   // ---------------------------------------------------------------------------
@@ -197,8 +241,8 @@ module axis_ggx_control #
   wire skid_proj_out_valid;
   wire skid_proj_out_last;
   wire skid_to_reproj_ready;
-  // No gate on basis_valid_reg here, and none is needed. Both copies are filled
-  // by the same basis_out_fire, so a Sample that got past the vhz gate already
+  // No gate on basis_valid_reg here, and none is needed. Both copies are offered
+  // by u_unstretch in the same cycle, so a Sample that got past the vhz gate already
   // has its basis one hand-over away, and that hand-over is the previous Burst's
   // last beat leaving this very port. The check below holds the design to it.
   // synthesis translate_off
@@ -336,57 +380,54 @@ module axis_ggx_control #
   end
 
   // ---------------------------------------------------------------------------
-  // Basis hand-over. For each consumer: `next` fills from u_basis, and moves to
-  // current when current is empty or its Burst's last beat is leaving, so a basis
-  // that is ready in time costs no bubble.
+  // Basis hand-over: u_unstretch's output forks to the two consumers. Each takes
+  // it when its current copy is empty or its Burst's last beat is leaving, so a
+  // basis that is ready in time costs no bubble. *_taken records which has.
   // ---------------------------------------------------------------------------
   wire vhz_done    = proj_in_valid && proj_in_ready && sampler_out_last;
   wire vhz_load    = !vhz_valid_reg || vhz_done;
+  wire vhz_offer   = unst_valid && !vhz_taken;
   wire basis_done  = skid_proj_out_valid && skid_to_reproj_ready && skid_proj_out_last;
   wire basis_load  = !basis_valid_reg || basis_done;
+  wire basis_offer = unst_valid && !basis_taken;
+
+  assign unst_ready = (vhz_taken || vhz_load) && (basis_taken || basis_load);
 
   always_ff @(posedge s00_axis_aclk) begin
     if (s00_axis_aresetn==0) begin
-      vhz_valid_reg    <= 1'b0;
-      vhz_next_valid   <= 1'b0;
-      basis_valid_reg  <= 1'b0;
-      basis_next_valid <= 1'b0;
-      vhz_reg       <= '0;  vhz_next      <= '0;
-      basis_vh_reg  <= '0;  basis_vh_next <= '0;
-      basis_t1_reg  <= '0;  basis_t1_next <= '0;
-      basis_t2_reg  <= '0;  basis_t2_next <= '0;
+      vhz_valid_reg   <= 1'b0;
+      vhz_taken       <= 1'b0;
+      basis_valid_reg <= 1'b0;
+      basis_taken     <= 1'b0;
+      vhz_reg      <= '0;
+      basis_vh_reg <= '0;
+      basis_t1_reg <= '0;
+      basis_t2_reg <= '0;
     end else begin
-      // basis_out_fire implies both `next` slots are empty, so a fill and a move
-      // of the same slot never coincide.
-      if (basis_out_fire) begin
-        vhz_next         <= basis_out_vh[95:64];
-        basis_vh_next    <= basis_out_vh;
-        basis_t1_next    <= basis_out_t1;
-        basis_t2_next    <= basis_out_t2;
-      end
-
-      if (basis_out_fire)  vhz_next_valid <= 1'b1;
-      else if (vhz_load)   vhz_next_valid <= 1'b0;
-      if (basis_out_fire)  basis_next_valid <= 1'b1;
-      else if (basis_load) basis_next_valid <= 1'b0;
-
       if (vhz_load) begin
-        vhz_valid_reg <= vhz_next_valid;
-        vhz_reg       <= vhz_next;
+        vhz_valid_reg <= vhz_offer;
+        vhz_reg       <= unst_vh[95:64];
       end
       if (basis_load) begin
-        basis_valid_reg <= basis_next_valid;
-        basis_vh_reg    <= basis_vh_next;
-        basis_t1_reg    <= basis_t1_next;
-        basis_t2_reg    <= basis_t2_next;
+        basis_valid_reg <= basis_offer;
+        basis_vh_reg    <= unst_vh;
+        basis_t1_reg    <= unst_t1;
+        basis_t2_reg    <= unst_t2;
+      end
+
+      if (unst_valid && unst_ready) begin
+        vhz_taken   <= 1'b0;
+        basis_taken <= 1'b0;
+      end else begin
+        if (vhz_offer   && vhz_load)   vhz_taken   <= 1'b1;
+        if (basis_offer && basis_load) basis_taken <= 1'b1;
       end
     end
   end
 
   // ---------------------------------------------------------------------------
   // Top-level AXIS mapping
-  // Current output emits reprojected+normalized hemisphere vector {hz, hy, hx}.
-  // A later stage can still apply ellipsoid back-transform if needed.
+  // Oct32 of the GGX half-vector, unstretched (see u_unstretch).
   // ---------------------------------------------------------------------------
   wire cmd_parse_state = (state == ST_WAIT_B0) ||
                          (state == ST_WAIT_B1) ||

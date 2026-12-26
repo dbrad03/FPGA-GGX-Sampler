@@ -373,13 +373,18 @@ def scrambled_sobol2d(index, seed, direction_table):
 def control_ref_sequence(seed, burst_len, vx_q, vy_q, vz_q, alpha_q, direction_table, cmd_id):
     vh, t1_vec, t2_vec = event_basis_ref(alpha_q, vx_q, vy_q, vz_q)
     vhz_q = float_to_q131(vh[2])
+    alpha = uq032_to_float(alpha_q)
     out = []
     for i in range(int(burst_len) + 1):
         dim0_u1, dim1_u2 = scrambled_sobol2d(i, seed, direction_table)
         t1_f, t2_f = projected_ref(vhz_q, dim1_u2, dim0_u1)
         t3 = np.sqrt(max(0.0, 1.0 - t1_f * t1_f - t2_f * t2_f))
         h_unnorm = t1_f * t1_vec + t2_f * t2_vec + t3 * vh
-        h = norm3_ref_like_rtl(h_unnorm)
+        # The unstretch, written the textbook way (per Sample, after the sum) and
+        # NOT the way the RTL does it (folded into the basis), so that agreeing
+        # with it means something. See axis_ggx_basis_unstretch.
+        h_unnorm = h_unnorm * np.array([alpha, alpha, 1.0])
+        h = h_unnorm / np.linalg.norm(h_unnorm)
         out.append(
             {
                 "h": h,

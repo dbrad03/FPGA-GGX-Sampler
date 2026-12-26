@@ -78,6 +78,7 @@ SOURCES = {
         "axis_skid_buffer.sv",
         "axis_fifo_2deep.sv",
         "axis_ggx_event_basis.sv",
+        "axis_ggx_basis_unstretch.sv",
         "axis_pre_ggx_sampler.v",
         "axis_top_lvl_sampler.sv",
         "axis_ggx_projected_area.sv",

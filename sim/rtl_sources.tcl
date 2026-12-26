@@ -80,6 +80,7 @@ set RTL_SOURCES(axis_ggx_control) [list \
   $_rtl_dir/axis_skid_buffer.sv \
   $_rtl_dir/axis_fifo_2deep.sv \
   $_rtl_dir/axis_ggx_event_basis.sv \
+  $_rtl_dir/axis_ggx_basis_unstretch.sv \
   $_rtl_dir/axis_pre_ggx_sampler.v \
   $_rtl_dir/axis_top_lvl_sampler.sv \
   $_rtl_dir/axis_ggx_projected_area.sv \
@@ -102,6 +103,7 @@ set RTL_SOURCES(axis_ggx_control_dma_wrapper) [list \
   $_rtl_dir/axis_skid_buffer.sv \
   $_rtl_dir/axis_fifo_2deep.sv \
   $_rtl_dir/axis_ggx_event_basis.sv \
+  $_rtl_dir/axis_ggx_basis_unstretch.sv \
   $_rtl_dir/axis_pre_ggx_sampler.v \
   $_rtl_dir/axis_top_lvl_sampler.sv \
   $_rtl_dir/axis_ggx_projected_area.sv \
