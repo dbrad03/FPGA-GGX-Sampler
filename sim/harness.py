@@ -235,7 +235,8 @@ def append_row(path: Path, row: Row) -> str | None:
     path = Path(path)
     rows = read_rows(path)
     deviation = dsp_deviation(rows[-1] if rows else None, row)
-    if deviation and not row.note:
+    # The period harness.py puts in front is not an explanation.
+    if deviation and not re.sub(r"^\[[\d.]+ ns\]\s*", "", row.note):
         raise HarnessError(
             f"{deviation}\nRefusing to record it unexplained: re-run with "
             f"--note 'why the DSP count moved'."
@@ -428,6 +429,7 @@ def _measure_and_record(args, tcl: Path = None) -> tuple[str, Path]:
     commit, dirty = git_state()
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     run_dir = RUNS_DIR / f"{stamp}-{commit}"
+    os.environ["GGX_PERIOD"] = f"{args.period:.3f}"
     log_text = run_pnr(run_dir, tcl)
 
     metrics = parse_metrics(log_text)
@@ -435,7 +437,7 @@ def _measure_and_record(args, tcl: Path = None) -> tuple[str, Path]:
         commit=commit,
         dirty=dirty,
         date=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        note=args.note or "",
+        note=f"[{args.period:.3f} ns] {args.note or ''}".strip(),
         **metrics,
     )
 
@@ -548,12 +550,16 @@ def main(argv=None) -> int:
 
     pnr = sub.add_parser("pnr", help="place-and-route and append a row to the history")
     pnr.add_argument("--note", default="", help="why this run's resources moved")
+    pnr.add_argument("--period", type=float, default=6.0, metavar="NS",
+                     help="clock to constrain to; 6.0 is the target, 5.0 compares with older rows")
     pnr.add_argument("--keep-runs", type=int, default=KEEP_RUNS, metavar="N",
                      help=f"run directories to keep afterwards (default {KEEP_RUNS})")
     pnr.set_defaults(func=cmd_pnr)
 
     sv = sub.add_parser("survey", help="P&R, record a row, and dump per-block path shapes")
     sv.add_argument("--note", default="", help="why this run's resources moved")
+    sv.add_argument("--period", type=float, default=6.0, metavar="NS",
+                     help="clock to constrain to; 6.0 is the target, 5.0 compares with older rows")
     sv.add_argument("--keep-runs", type=int, default=KEEP_RUNS, metavar="N",
                     help=f"run directories to keep afterwards (default {KEEP_RUNS})")
     sv.set_defaults(func=cmd_survey)

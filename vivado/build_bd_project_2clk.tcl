@@ -1,4 +1,10 @@
-# TWO CLOCK DOMAINS: infrastructure at 150 MHz, datapath at 200 MHz.
+# TWO CLOCK DOMAINS: infrastructure at 125 MHz, datapath at 166.667 MHz.
+#
+# THE DATAPATH TARGET WAS 200 MHz UNTIL 2026-12-26. The path tracer does not need
+# it and the matte Commands do not close there. The IO PLL is 1000 MHz and cannot
+# be changed, so the next step down is 1000/6. Everything below that says 200 was
+# measured at 200; pass 5 as the fifth argument to get that clock back:
+#   ... -tclargs 14 ggx_bd_2clk 16 0 5
 #
 #   vivado -mode batch -source vivado/build_bd_project_2clk.tcl
 #   vivado -mode batch -source vivado/run_bd_impl.tcl -tclargs ggx_bd_2clk Performance_Explore
@@ -96,6 +102,8 @@ set projname  [expr {$argc > 1 ? [lindex $argv 1] : "ggx_bd_2clk"}]
 # address phase and keep DDR rows open, which is the standard lever for that.
 # 256 beats x 8 B = 2048 B, comfortably inside the AXI 4 KB boundary rule.
 set burst_size [expr {$argc > 2 ? [lindex $argv 2] : 16}]
+# Datapath clock divisor off the 1000 MHz IO PLL: 6 -> 166.667 MHz, 5 -> 200.
+set dp_div [expr {$argc > 4 ? [lindex $argv 4] : 6}]
 if {[lsearch -exact {2 4 8 16 32 64 128 256} $burst_size] < 0} {
   error "c_s2mm_burst_size must be a power of two in 2..256, got $burst_size"
 }
@@ -176,7 +184,7 @@ apply_bd_automation -rule xilinx.com:bd_rule:processing_system7 \
 #    which is why asking for 200 got 3x2=6 instead of the 5 that 200 MHz needs.
 #
 #     FCLK0 infra  divisors 4x2 = 8  ->  1000/8 = 125.000 MHz
-#     FCLK1 dpath  divisors 5x1 = 5  ->  1000/5 = 200.000 MHz
+#     FCLK1 dpath  divisors 6x1 = 6  ->  1000/6 = 166.667 MHz  (5 for 200)
 #
 # 200 MHz on the datapath is measured worth 19.7% (166.5 -> 199.4 MSample/s,
 # payload bit-identical) and is the frequency the design is ALREADY constrained
@@ -194,7 +202,7 @@ set_property -dict [list \
   CONFIG.PCW_IOPLL_CTRL_FBDIV {30} \
   CONFIG.PCW_FCLK0_PERIPHERAL_DIVISOR0 {4} \
   CONFIG.PCW_FCLK0_PERIPHERAL_DIVISOR1 {2} \
-  CONFIG.PCW_FCLK1_PERIPHERAL_DIVISOR0 {5} \
+  CONFIG.PCW_FCLK1_PERIPHERAL_DIVISOR0 $dp_div \
   CONFIG.PCW_FCLK1_PERIPHERAL_DIVISOR1 {1} \
   CONFIG.PCW_USE_S_AXI_HP0 {1} \
   CONFIG.PCW_USE_S_AXI_HP1 {1} \
@@ -392,7 +400,7 @@ puts "BD_IO_PLL_MHZ $_pll  (crystal $_xtal x fbdiv $_fbdiv)"
 # PCW_FPGA*_PERIPHERAL_FREQMHZ -- with explicit divisors that property is stale
 # and reports whatever was last requested, which is how "150/200" ended up
 # stamped on bitstreams running 125/166.667.
-array set _want {0 125.0 1 200.0}
+array set _want [list 0 125.0 1 [expr {1000.0 / $dp_div}]]
 foreach _i {0 1} {
   set _d0 [get_property CONFIG.PCW_FCLK${_i}_PERIPHERAL_DIVISOR0 $ps]
   set _d1 [get_property CONFIG.PCW_FCLK${_i}_PERIPHERAL_DIVISOR1 $ps]

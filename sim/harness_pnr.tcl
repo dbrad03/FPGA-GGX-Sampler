@@ -47,7 +47,10 @@ foreach rom {ggx_trig_rom.mem} {
 
 read_verilog -sv $RTL_SOURCES(axis_ggx_control)
 synth_design -top axis_ggx_control -part xc7z020clg400-1 -mode out_of_context
-create_clock -period 5.000 -name clk [get_ports s00_axis_aclk]
+# 166.667 MHz, the slowest clock step below 200 the board has. Rows up to
+# 59f3c93 used 5.000; harness.py --period sets this and says so in the note.
+set period [expr {[info exists ::env(GGX_PERIOD)] ? $::env(GGX_PERIOD) : 6.000}]
+create_clock -period $period -name clk [get_ports s00_axis_aclk]
 
 opt_design
 place_design
