@@ -1,0 +1,45 @@
+# Path tracer work queue
+
+The loop takes the top unfinished item, does it, tests it, commits it here on
+`path-tracer`, and updates this file. Dylan's input adds or reorders work; nothing
+waits for it. Reorder or strike anything.
+
+**Always:** no push. Do not touch the Zybo. One Vivado build at a time. The Lane stays
+at 79 DSP or fewer. The robot model never enters git or leaves this machine.
+**Clocks:** the board divides 1000 MHz by whole numbers, so 166.667 for the sampler,
+and for the tracer if it closes there, else 142.857.
+
+## Queue
+
+1. [ ] Sampler at 166.667 MHz: read the running builds, record the rows and the
+       winning strategy.
+2. [ ] Triangle test RTL (`hdl/`), bit for bit against `tri.hpp`: vectors from real
+       rays, stalls, deliberate faults, then DSP count and timing alone.
+3. [ ] Glossy Commands under 84 cycles. They set the frame rate. The slower clock
+       leaves room to do more per cycle in the folded inverse square root; find what
+       it costs before building it.
+4. [ ] Traversal unit RTL around the box and triangle tests: many rays in flight,
+       stacks in block RAM, checked against `trace_hw`.
+5. [ ] Weights and noise in hardware terms: tile sums and shares at real widths, and
+       what a moving camera does to them.
+6. [ ] Ray setup and shading at real widths in the model, so a frame can be compared
+       bit for bit.
+7. [ ] Trace the 1% darkness of hw frames.
+8. [ ] The head's face texture, if memory allows.
+9. [ ] Top level: tracer, sampler, frame buffer writes, simulated end to end.
+
+Needs the board, so it waits for Dylan: any bitstream load, HDMI, live frames.
+
+## Questions, with what I am doing meanwhile
+
+- **May the robot's picture go to an outside model API?** Assuming no. Claude answers
+  the weights prompt inside a session instead.
+- **How much worse may the background get to clean up the robot?** Using the model's
+  weights as they are; the whole frame's error rises by 11 to 17%.
+
+## Done
+
+- 2026-12-26 Per-part weights, chosen by a language model; compared with even, noise
+  and a hand rule (README).
+- 2026-12-26 Build targets moved from 200 to 166.667 MHz.
+- 2026-12-26 Sobol start index and matte Commands (`59f3c93`).

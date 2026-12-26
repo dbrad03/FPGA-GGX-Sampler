@@ -13,7 +13,8 @@
 // between them is still double, and the sampler is its reference formula followed
 // by the Oct32 rounding, not the Lane bit for bit.
 //
-// --allocate even|noise|hero   where each frame's paths go; see allocate()
+// --allocate even|noise|hero|weights|both   where each frame's paths go; see allocate()
+// --weights FILE   "PART WEIGHT" lines; PART is a material index, floor, sky or *
 //
 // It also counts what the hardware would do (box steps, triangle tests, stack
 // depth, Commands), which is where the frame-time estimate comes from.
@@ -37,7 +38,7 @@ struct SceneMaterial { float base[3], alpha, metal, emit[3]; };
 struct Corner { Vec3 n[3]; uint32_t mat; };
 
 struct Options {
-    std::string scene, out = "pt/out/preview", allocate = "even";
+    std::string scene, out = "pt/out/preview", allocate = "even", weights;
     int width = 640, height = 360, bounces = 2, frames = 1, first_index = 0, check = 0;
     std::vector<int> spp{64};
     double yaw = 24, pitch = 7, dist = 6.3, fov = 34, yaw_step = 0, lift = 0.10;
@@ -476,10 +477,46 @@ static void write_image(const std::string& name, const std::vector<Vec3>& sum, c
 //           as displayed. Two sums per 8 x 8 tile, which hardware can keep.
 //   hero    everything to the pixels that show the model: a perfect mask of the
 //           subject, so the most that "look here" advice could give
+//   weights in proportion to a weight per part of the scene, from --weights
+//   both    weights times the noise
 constexpr int TILE = 8;
 struct TileSum { double n = 0, x = 0, xx = 0; };
 
-static std::vector<int> allocate(const std::vector<int>& n, const std::vector<TileSum>& tile, const std::vector<char>& hero) {
+// What a pixel shows first: a material index, or one of these. The weights are
+// indexed by it plus 2.
+constexpr int FLOOR = -1, SKY = -2;
+static std::vector<double> part_weight;
+
+static bool load_weights(const std::string& path) {
+    part_weight.assign(mats.size() + 2, 1);
+    if (path.empty()) return true;
+    FILE* f = std::fopen(path.c_str(), "r");
+    if (!f) return false;
+    char line[256], key[64]; double w; bool ok = true;
+    while (ok && std::fgets(line, sizeof line, f)) {
+        if (line[std::strspn(line, " \t\r\n")] == 0 || line[0] == '#') continue;
+        ok = std::sscanf(line, "%63s %lf", key, &w) == 2 && w > 0;   // zero would starve a pixel
+        std::string k = key; char* end = key;
+        if (!ok) break;
+        if (k == "*") part_weight.assign(part_weight.size(), w);
+        else if (k == "floor") part_weight[FLOOR + 2] = w;
+        else if (k == "sky") part_weight[SKY + 2] = w;
+        else { long i = std::strtol(key, &end, 10); ok = !*end && i >= 0 && i < long(mats.size()); if (ok) part_weight[size_t(i + 2)] = w; }
+    }
+    std::fclose(f);
+    return ok;
+}
+
+static int first_part(Vec3 eye, Vec3 d) {
+    Stats skip;
+    if (opt.hw) d = round_dir(d);
+    Surface s = trace(eye, d, skip);
+    double tf = d.y < -1e-6 ? (floor_y - eye.y) / d.y : INF;
+    if (tf > 0 && tf < s.t) return FLOOR;
+    return s.tri < 0 ? SKY : int(corner[size_t(s.tri)].mat);
+}
+
+static std::vector<int> allocate(const std::vector<int>& n, const std::vector<TileSum>& tile, const std::vector<int>& part) {
     const size_t px = n.size();
     std::vector<int> add(px, 1);
     if (opt.allocate == "even") return add;
@@ -488,15 +525,18 @@ static std::vector<int> allocate(const std::vector<int>& n, const std::vector<Ti
     for (int v : n) had += v;
     const int across = (opt.width + TILE - 1) / TILE;
     for (size_t i = 0; i < px; ++i) {
-        if (opt.allocate == "hero") want[i] = hero[i];
+        const double weight = part_weight[size_t(part[i] + 2)];
+        if (opt.allocate == "hero") want[i] = part[i] >= 0;
+        else if (opt.allocate == "weights") want[i] = weight;
         else {
             const TileSum& t = tile[(i / opt.width / TILE) * across + i % opt.width / TILE];
             double m = t.x / t.n;
             want[i] = std::sqrt(std::max(0.0, t.xx / t.n - m * m)) + .002;   // never quite nothing
+            if (opt.allocate == "both") want[i] *= weight;
         }
         total += want[i];
     }
-    if (opt.allocate == "noise") {   // aim at the ideal split of everything so far
+    if (opt.allocate != "hero") {   // aim at the ideal split of everything so far
         double again = 0;
         for (size_t i = 0; i < px; ++i) { want[i] = std::max(0.0, want[i] / total * (had + px) - n[i]); again += want[i]; }
         total = again;
@@ -516,11 +556,11 @@ static Stats render(double yaw, uint32_t first, const std::vector<int>& counts, 
     const size_t px = size_t(opt.width) * opt.height;
     std::vector<Vec3> sum(px);
     std::vector<int> had(px, 0);
-    std::vector<char> hero(px, 0);
+    std::vector<int> part(px, SKY);
     std::vector<TileSum> tile(size_t((opt.width + TILE - 1) / TILE) * ((opt.height + TILE - 1) / TILE));
     Stats total;
     for (int frame = 0; frame < counts.back(); ++frame) {
-        std::vector<int> add = frame ? allocate(had, tile, hero) : std::vector<int>(px, 1);
+        std::vector<int> add = frame ? allocate(had, tile, part) : std::vector<int>(px, 1);
         std::atomic<int> row{0};      // a row of tiles, so no two threads share one
         std::vector<Stats> st(std::max(1u, std::thread::hardware_concurrency()));
         std::vector<std::thread> pool;
@@ -534,7 +574,7 @@ static Stats render(double yaw, uint32_t first, const std::vector<int>& counts, 
                     // The jitter follows the pixel's own count: the R2 sequence.
                     double jx = std::fmod(.5 + .7548776662466927 * index, 1), jy = std::fmod(.5 + .5698402909980532 * index, 1);
                     Vec3 d = normalize(w + r * ((i + jx - opt.width * .5) * zoom) + u * ((opt.height * .5 - j - jy) * zoom));
-                    if (!frame && opt.allocate == "hero") { Stats skip; hero[p] = trace(eye, opt.hw ? round_dir(d) : d, skip).tri >= 0; }
+                    if (!frame) part[p] = first_part(eye, d);
                     Vec3 c = path(eye, d, uint32_t(p), index, s);
                     c = {std::min(c.x, 12.), std::min(c.y, 12.), std::min(c.z, 12.)};
                     sum[p] = sum[p] + c;
@@ -546,6 +586,10 @@ static Stats render(double yaw, uint32_t first, const std::vector<int>& counts, 
         for (auto& t : pool) t.join();
         for (Stats& s : st) total.add(s);
         if (std::find(counts.begin(), counts.end(), frame + 1) != counts.end()) write_image(name(frame + 1), sum, had);
+    }
+    if (opt.raw) {
+        FILE* f = std::fopen((name(counts.back()) + ".part").c_str(), "wb");
+        std::fwrite(part.data(), 4, px, f); std::fclose(f);
     }
     return total;
 }
@@ -571,6 +615,7 @@ int main(int argc, char** argv) {
         else if (a == "--sequence") opt.index_seq = next() == "index";
         else if (a == "--check") opt.check = std::stoi(next());
         else if (a == "--allocate") opt.allocate = next();
+        else if (a == "--weights") opt.weights = next();
         else if (a == "--raw") opt.raw = true;
         else if (a == "--spp") {
             opt.spp.clear(); std::string s = next();
@@ -578,6 +623,9 @@ int main(int argc, char** argv) {
         } else { std::fprintf(stderr, "unknown option %s\n", a.c_str()); return 2; }
     }
     if (!load(opt.scene)) { std::fprintf(stderr, "cannot read scene '%s' (see pt/scene.py)\n", opt.scene.c_str()); return 1; }
+    if (!load_weights(opt.weights)) { std::fprintf(stderr, "cannot use weights '%s'\n", opt.weights.c_str()); return 1; }
+    const char* rules[] = {"even", "noise", "hero", "weights", "both"};
+    if (std::find(std::begin(rules), std::end(rules), opt.allocate) == std::end(rules)) { std::fprintf(stderr, "unknown --allocate %s\n", opt.allocate.c_str()); return 2; }
     prepare(); bake_sky();
     size_t pairs = 0, big = 0;
     for (const Node& n : bvh.nodes) { if (!n.is_leaf()) pairs++; big = std::max<size_t>(big, n.count); }

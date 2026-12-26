@@ -10,7 +10,8 @@ same part, except across a crease.
 
 Output (little endian): "PTS1", u32 ntri, u32 nmat, then nmat x 8 f32
 {base r g b, alpha, metal, emit r g b}, then ntri x {9 f32 positions,
-9 f32 normals, u32 material}.
+9 f32 normals, u32 material}. A material belongs to one part of the model, so a
+hit's material index also says which part it is; PTS.parts.txt lists them.
 """
 import argparse, json, struct, warnings
 import numpy as np
@@ -128,7 +129,7 @@ def main():
             best = done
     mats, rows = [], []
     for name, P, I, m in best:
-        key = material(m)
+        key = (name, material(m))
         if key not in mats:
             mats.append(key)
         N = corner_normals(P, I)
@@ -138,8 +139,12 @@ def main():
     with open(a.out, "wb") as f:
         f.write(b"PTS1" + struct.pack("<II", len(rows), len(mats)))
         for m in mats:
-            f.write(struct.pack("<8f", *m))
+            f.write(struct.pack("<8f", *m[1]))
         f.write(b"".join(rows))
+    with open(a.out + ".parts.txt", "w") as f:
+        f.writelines(f"{i} {n}\n" for i, (n, _) in enumerate(mats))
+    if len(mats) > 64:
+        print(f"WARNING: {len(mats)} materials, and the hardware index is 6 bits")
     print(f"{total} -> {len(rows)} triangles, {len(mats)} materials")
 
 
