@@ -72,6 +72,8 @@ Three 64-bit beats, TLAST on the last:
 
 One Command produces `burst_len + 1` Samples.
 
+Commands overlap: one Command occupies the Lane for `max(burst_len + 1, 84)` cycles, and the first Sample of an idle Lane follows its Command by about 403. The 84 is one pass of the folded inverse square root. (Simulated; bitstreams built before `55b74ed` take about 440 cycles plus the Burst.)
+
 ### Output (PL → S2MM)
 
 **Oct32**: each Sample is 32 bits — a direction projected onto an octahedron and stored as two 16-bit fields. Octahedral encoding is exactly scale-invariant (`oct(c·v) == oct(v)` for `c > 0`), which is what allows the per-sample L2 normalize to be deleted entirely ([ADR-0001](docs/adr/0001-octahedral-output-deletes-the-per-sample-normalize.md)).
@@ -91,17 +93,18 @@ At 4 B/Sample and 200 MHz the Lane produces 800 MB/s; the packed 64-bit stream s
 
 Top level is `axis_ggx_control`, wrapped for DMA by `axis_ggx_control_dma_wrapper`.
 
-The key structural axis is **per-burst vs per-sample**. Per-burst work is computed once per Command and reused by every Sample, so its latency is nearly free and it may be folded into a sequential engine. Per-sample work must sustain one result per clock forever.
+The key structural axis is **per-burst vs per-sample**. Per-burst work is computed once per Command and reused by every Sample, so its latency is nearly free and it may be folded into a sequential engine, as long as that engine finishes within the 84-cycle Command interval. Per-sample work must sustain one result per clock forever.
 
 ```
-u_basis (per-burst)  →  u_sampler  →  u_projected_area  →  u_reproject_normalize  →  oct32
-                        └──────────────── per-sample, II=1 ────────────────────┘
+u_basis, u_unstretch (per-burst)  →  u_sampler  →  u_projected_area  →  u_reproject_normalize  →  oct32
+                                     └──────────────── per-sample, II=1 ────────────────────┘
 ```
 
 | Module | Role |
 |--------|------|
-| `axis_ggx_control` | Top-level FSM: parses the Command, sequences the per-burst event basis, then drives the per-sample datapath |
+| `axis_ggx_control` | Top level: parses and dispatches Commands, and hands each stage the basis of the Command it is working on |
 | `axis_ggx_event_basis` | **Per-burst**: orthonormal frame {Vh, T1, T2} from the view direction and alpha |
+| `axis_ggx_basis_unstretch` | **Per-burst**: scales the basis by alpha, which makes every Sample the GGX half-vector rather than the stretched-space normal |
 | `axis_pre_ggx_sampler` | **Per-sample**: stateless Sobol 2D + nested uniform scrambling → (u1, u2) |
 | `axis_ggx_projected_area` | **Per-sample**: blend coefficients (t1, t2) from u1, u2, Vh_z, alpha |
 | `axis_ggx_reproject_normalize` | **Per-sample**: reprojects the sample into world space |
