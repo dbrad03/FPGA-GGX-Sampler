@@ -5,7 +5,8 @@
 // DMA-friendly wrapper for axis_ggx_control.
 //
 // Command stream format on S_AXIS (3 beats, 64-bit each):
-//   Beat0: {unused[15:0], burst_len[15:0], seed_base[31:0]}   TLAST=0
+//   Beat0: {start_index[15:0], burst_len[15:0], seed_base[31:0]}   TLAST=0
+//          with TLAST=1 here instead, it is a complete MATTE Command
 //   Beat1: {view_y[31:0], view_x[31:0]}                       TLAST=0
 //   Beat2: {alpha[31:0], view_z[31:0]}                        TLAST=1
 //

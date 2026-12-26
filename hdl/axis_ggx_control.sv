@@ -12,8 +12,8 @@ module axis_ggx_control #
 		input wire  s00_axis_aclk, s00_axis_aresetn,
 		input wire  s00_axis_tlast, s00_axis_tvalid,
     // Input data comes in as 3-beat 64-bit packets
-    // Beat0: {burst_len, seed_base}, Beat1: {view_y, view_x}, Beat2: {alpha, view_z}
-    // TLAST=1 on the third beat (Beat2, 0-indexed)
+    // Beat0: {start_index, burst_len, seed_base}, Beat1: {view_y, view_x}, Beat2: {alpha, view_z}
+    // TLAST=1 on the third beat (Beat2, 0-indexed), or on Beat0 for a matte Command
 		input wire [C_S00_AXIS_TDATA_WIDTH-1 : 0] s00_axis_tdata,
 		input wire [(C_S00_AXIS_TDATA_WIDTH/8)-1: 0] s00_axis_tstrb,
 		output logic  s00_axis_tready,
@@ -28,9 +28,17 @@ module axis_ggx_control #
 
   // ---------------------------------------------------------------------------
   // Command parsing (3 beats):
-  // Beat0: {burst_len[15:0], seed_base[31:0]}
+  // Beat0: {start_index[15:0], burst_len[15:0], seed_base[31:0]}
   // Beat1: {view_y(Q1.31), view_x(Q1.31)}
   // Beat2: {alpha(UQ0.32), view_z(Q1.31)}
+  //
+  // start_index is where in the Sobol sequence the Burst begins, so a pixel that
+  // asks for one Sample per frame can carry on its own sequence.
+  //
+  // A MATTE Command is Beat0 alone, with TLAST. It means view = the normal and
+  // alpha = 1, whose Samples are cosine distributed, and gives the same words as
+  // spelling that out in three beats. Its basis is a constant, so it never enters
+  // u_basis and can follow the last Command by 2 cycles instead of 84.
   // ---------------------------------------------------------------------------
   // COMMANDS OVERLAP. The FSM only parses and dispatches; it does not follow a
   // Burst through the Lane. It used to, from B0 to the Burst's last output beat,
@@ -54,6 +62,8 @@ module axis_ggx_control #
   state_t state;
 
   logic [15:0] burst_len_reg;
+  logic [15:0] start_index_reg;
+  logic        matte_reg;
   logic [31:0] seed_base_reg;
   logic [31:0] alpha_reg;
   logic signed [31:0] view_x_reg, view_y_reg, view_z_reg;
@@ -62,7 +72,7 @@ module axis_ggx_control #
   // projected_area, all of it entering reproject -- so near a Burst boundary the
   // two points are working on different Commands. Each gets its own current copy
   // and advances on ITS OWN last beat. The next one waits in vhz_next and in
-  // u_unstretch's output.
+  // u_unstretch's output, or is the matte constant; matte_q says which.
   //   vhz_*   : for projected_area
   //   basis_* : for reproject
   logic vhz_valid_reg, vhz_next_valid;
@@ -80,10 +90,12 @@ module axis_ggx_control #
   logic alpha_full;
   // Dispatch hands one Command to both consumers in the same cycle or to
   // neither, so each valid waits on the OTHER consumer's ready.
-  wire dispatching    = (state == ST_DISPATCH) && !alpha_full;
-  wire basis_in_valid = dispatching && scmd_in_ready;
-  wire scmd_in_valid  = dispatching && basis_in_ready;
-  wire dispatch_fire  = dispatching && basis_in_ready && scmd_in_ready;
+  logic matte_full;
+  wire dispatching    = (state == ST_DISPATCH) && !matte_full && (matte_reg || !alpha_full);
+  wire basis_in_valid = dispatching && !matte_reg && scmd_in_ready;
+  wire scmd_in_valid  = dispatching && (matte_reg || basis_in_ready);
+  wire dispatch_fire  = scmd_in_valid && scmd_in_ready;
+  wire dispatch_basis = dispatch_fire && !matte_reg;
   wire basis_out_valid;
   // Flops only: this is the enable of u_basis's whole back half, so no per-sample
   // handshake may reach it combinationally.
@@ -143,11 +155,42 @@ module axis_ggx_control #
     if (s00_axis_aresetn==0) begin
       alpha_wr <= '0; alpha_rd <= '0; alpha_count <= '0;
     end else begin
-      if (dispatch_fire)  alpha_wr <= alpha_wr + 1'b1;
+      if (dispatch_basis) alpha_wr <= alpha_wr + 1'b1;
       if (basis_out_fire) alpha_rd <= alpha_rd + 1'b1;
-      alpha_count <= alpha_count + dispatch_fire - basis_out_fire;
+      alpha_count <= alpha_count + dispatch_basis - basis_out_fire;
     end
-    if (dispatch_fire) alpha_q[alpha_wr] <= alpha_reg;
+    if (dispatch_basis) alpha_q[alpha_wr] <= alpha_reg;
+  end
+
+  // ---------------------------------------------------------------------------
+  // Which Commands are matte, in order, for the two basis consumers.
+  //
+  // One memory, two read pointers: each consumer reads its own next Command. The
+  // slower one, reproject, sets the occupancy. A matte Command can follow another
+  // by 2 cycles and takes ~110 to get from here to reproject, hence 64.
+  // ---------------------------------------------------------------------------
+  localparam int MATTE_DEPTH = 64;
+  localparam int MATTE_AW    = $clog2(MATTE_DEPTH);
+  (* ram_style = "distributed" *) logic matte_q [0:MATTE_DEPTH-1];
+  logic [MATTE_AW:0] matte_wr, matte_rd_vhz, matte_rd_basis;   // one wrap bit
+  wire vhz_queued   = matte_wr != matte_rd_vhz;
+  wire basis_queued = matte_wr != matte_rd_basis;
+  wire vhz_matte    = matte_q[matte_rd_vhz[MATTE_AW-1:0]];
+  wire basis_matte  = matte_q[matte_rd_basis[MATTE_AW-1:0]];
+  wire vhz_take, basis_take;
+
+  // Registered, and one entry early, so a pop never reaches dispatch in the same
+  // cycle. Pushes are at least 2 cycles apart, so one entry is enough.
+  always_ff @(posedge s00_axis_aclk) begin
+    if (s00_axis_aresetn==0) begin
+      matte_wr <= '0; matte_rd_vhz <= '0; matte_rd_basis <= '0; matte_full <= 1'b0;
+    end else begin
+      if (dispatch_fire) matte_wr       <= matte_wr + 1'b1;
+      if (vhz_take)      matte_rd_vhz   <= matte_rd_vhz + 1'b1;
+      if (basis_take)    matte_rd_basis <= matte_rd_basis + 1'b1;
+      matte_full <= (matte_wr - matte_rd_basis) >= (MATTE_AW+1)'(MATTE_DEPTH-1);
+    end
+    if (dispatch_fire) matte_q[matte_wr[MATTE_AW-1:0]] <= matte_reg;
   end
 
   wire unst_valid, unst_ready;
@@ -177,21 +220,20 @@ module axis_ggx_control #
   // plus the running one keep u_basis busy; more would only add storage.
   wire sampler_cmd_valid;
   wire sampler_cmd_ready;
-  wire [47:0] sampler_cmd_q;
-  wire [63:0] sampler_cmd_data = {16'b0, sampler_cmd_q};
+  wire [63:0] sampler_cmd_data;
 
   axis_fifo_2deep #(
-    .DATA_WIDTH(48)
+    .DATA_WIDTH(64)
   ) u_sampler_cmd_fifo (
     .clk(s00_axis_aclk),
     .resetn(s00_axis_aresetn),
     .s_axis_tvalid(scmd_in_valid),
     .s_axis_tready(scmd_in_ready),
-    .s_axis_tdata({burst_len_reg, seed_base_reg}),
+    .s_axis_tdata({start_index_reg, burst_len_reg, seed_base_reg}),
     .s_axis_tlast(1'b1),
     .m_axis_tvalid(sampler_cmd_valid),
     .m_axis_tready(sampler_cmd_ready),
-    .m_axis_tdata(sampler_cmd_q),
+    .m_axis_tdata(sampler_cmd_data),
     .m_axis_tlast()
   );
 
@@ -249,7 +291,7 @@ module axis_ggx_control #
   wire skid_proj_out_last;
   wire skid_to_reproj_ready;
   // No gate on basis_valid_reg here, and none is needed. Both leave u_basis
-  // in the same cycle, so a Sample that got past the vhz gate already
+  // in the same cycle (a matte Command's are constants, there from dispatch), so a Sample that got past the vhz gate already
   // has its basis one hand-over away, and that hand-over is the previous Burst's
   // last beat leaving this very port. The check below holds the design to it.
   // synthesis translate_off
@@ -332,6 +374,8 @@ module axis_ggx_control #
     if (s00_axis_aresetn==0) begin
       state <= ST_WAIT_B0;
       burst_len_reg <= '0;
+      start_index_reg <= '0;
+      matte_reg <= 1'b0;
       seed_base_reg <= '0;
       alpha_reg <= '0;
       view_x_reg <= '0;
@@ -341,13 +385,12 @@ module axis_ggx_control #
       case (state)
         ST_WAIT_B0: begin
           if (cmd_fire) begin
-            if (s00_axis_tlast) begin
-              state <= ST_WAIT_B0;
-            end else begin
-              seed_base_reg <= s00_axis_tdata[31:0];
-              burst_len_reg <= s00_axis_tdata[47:32];
-              state <= ST_WAIT_B1;
-            end
+            seed_base_reg   <= s00_axis_tdata[31:0];
+            burst_len_reg   <= s00_axis_tdata[47:32];
+            start_index_reg <= s00_axis_tdata[63:48];
+            matte_reg       <= s00_axis_tlast;
+            if (s00_axis_tlast) state <= ST_DISPATCH;
+            else                state <= ST_WAIT_B1;
           end
         end
 
@@ -393,7 +436,17 @@ module axis_ggx_control #
   wire vhz_done   = proj_in_valid && proj_in_ready && sampler_out_last;
   wire vhz_load   = !vhz_valid_reg || vhz_done;
   wire basis_done = skid_proj_out_valid && skid_to_reproj_ready && skid_proj_out_last;
-  assign unst_ready = !basis_valid_reg || basis_done;
+  wire basis_load = !basis_valid_reg || basis_done;
+
+  // The next Command's basis is there if it is matte or if u_basis has delivered.
+  assign vhz_take   = vhz_load   && vhz_queued   && (vhz_matte   || vhz_next_valid);
+  assign basis_take = basis_load && basis_queued && (basis_matte || unst_valid);
+  assign unst_ready = basis_load && basis_queued && !basis_matte;
+
+  // What u_basis and u_unstretch give for view = (0, 0, 0x7FFFFFFF), alpha =
+  // 0xFFFFFFFF, to the bit. test_command_overlap.py holds the two together.
+  localparam logic [31:0] MATTE_VHZ = 32'h7FFF_C000;
+  localparam logic [31:0] MATTE_ONE = 32'h7FFF_FFFE;
 
   always_ff @(posedge s00_axis_aclk) begin
     if (s00_axis_aresetn==0) begin
@@ -407,20 +460,20 @@ module axis_ggx_control #
       basis_t2_reg <= '0;
     end else begin
       if (vhz_load) begin
-        vhz_valid_reg  <= vhz_next_valid;
-        vhz_reg        <= vhz_next;
-        vhz_next_valid <= 1'b0;
+        vhz_valid_reg <= vhz_take;
+        vhz_reg       <= vhz_matte ? MATTE_VHZ : vhz_next;
+        if (vhz_take && !vhz_matte) vhz_next_valid <= 1'b0;
       end
       // Exclusive with the clear above: this needs vhz_next_valid low.
       if (basis_out_fire) begin
         vhz_next_valid <= 1'b1;
         vhz_next       <= basis_out_vh[95:64];
       end
-      if (unst_ready) begin
-        basis_valid_reg <= unst_valid;
-        basis_vh_reg    <= unst_vh;
-        basis_t1_reg    <= unst_t1;
-        basis_t2_reg    <= unst_t2;
+      if (basis_load) begin
+        basis_valid_reg <= basis_take;
+        basis_vh_reg    <= basis_matte ? {MATTE_VHZ, 64'b0}        : unst_vh;
+        basis_t1_reg    <= basis_matte ? {64'b0, MATTE_ONE}        : unst_t1;
+        basis_t2_reg    <= basis_matte ? {32'b0, MATTE_ONE, 32'b0} : unst_t2;
       end
     end
   end

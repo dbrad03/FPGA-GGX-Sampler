@@ -7,6 +7,10 @@ A Command used to own the Lane from its first beat to its Burst's last output,
   COST      back to back, one Command every max(N + 1, BASIS_INTERVAL) cycles.
   CONTENT   the words a Command produces do not depend on its neighbours.
 
+Two Command features are held here too, both against the Lane itself: a start
+index gives the tail of the Burst that starts at 0, and a matte (one-beat) Command
+gives the words of the same thing written out in three.
+
 The content oracle is the Lane itself running each Command ALONE, drained before
 the next is offered. That is exactly the old behaviour, needs no model, and is
 exact to the bit, so any basis handed to the wrong Burst shows up. It cannot see
@@ -69,10 +73,11 @@ class Lane:
 
     async def send(self, cmd):
         d = self.dut
-        for i, beat in enumerate(cmd.beats()):
+        beats = cmd.beats()
+        for i, beat in enumerate(beats):
             await FallingEdge(self.clk)
             d.s00_axis_tdata.value = beat
-            d.s00_axis_tlast.value = int(i == 2)
+            d.s00_axis_tlast.value = int(i == len(beats) - 1)
             d.s00_axis_tvalid.value = 1
             await RisingEdge(self.clk)
             while not d.s00_axis_tready.value:
@@ -116,7 +121,11 @@ async def neighbours_do_not_change_a_burst(dut):
     # come in runs; long ones let the basis queue fill behind them.
     sizes = [1, 1, 1, 1, 90, 1, 2, 3, 1, 150, 40, 1, 1, 85, 84, 83, 7, 1, 260, 1, 2, 1]
     cmds = [Command(n - 1, int(rng.integers(1 << 32)), make_view(rng),
-                    float(rng.uniform(0.02, 0.98))) for n in sizes]
+                    float(rng.uniform(0.02, 0.98)), start=int(rng.integers(1 << 16)))
+            for n in sizes]
+    # Matte ones alone, in pairs and in a run, next to short and long neighbours.
+    for i in (1, 4, 6, 9, 10, 12, 15, 16, 17, 20):
+        cmds[i] = cmds[i]._replace(matte=True)
 
     for i, c in enumerate(cmds):
         await lane.send(c)
@@ -147,6 +156,80 @@ async def neighbours_do_not_change_a_burst(dut):
         bad = [i for i, (a, b) in enumerate(zip(alone, packed)) if a != b]
         assert not bad, f"{name}: Bursts {bad} changed when overlapped"
         dut._log.info(f"{name}: {len(cmds)} Bursts identical to running alone")
+
+
+@cocotb.test()
+async def start_index_continues_the_sequence(dut):
+    """Samples k.. of a Burst are the Burst that starts at k, across the wrap too."""
+    lane = Lane(dut)
+    await lane.start()
+    view, seed = make_view(np.random.default_rng(3)), 0xC0FFEE
+    base = Command(299, seed, view, 0.4)
+    starts = [0, 1, 7, 64, 255, 290]
+    cmds = [base] + [base._replace(burst_len=299 - k, start=k) for k in starts]
+    # 65,530 .. 65,535 then 0 .. 9: the index is 16 bits and wraps.
+    cmds += [base._replace(burst_len=15, start=65530), base._replace(burst_len=5, start=65530)]
+    cmds += [base._replace(burst_len=0, start=k) for k in range(40)]
+    for c in cmds:
+        await lane.send(c)
+    await lane.until(len(cmds))
+    words = [w for _, w in lane.bursts]
+    full = words[0]
+    for k, w in zip(starts, words[1:]):
+        assert w == full[k:], f"start {k} is not the tail of the Burst from 0"
+    wrap, head = words[7], words[8]
+    assert wrap == head + full[:10], "the index does not wrap to 0 after 65,535"
+    assert len(set(head) & set(full)) == 0, "start 65,530 repeats the low indices"
+    assert [w for (w,) in words[9:]] == full[:40], "one Sample at a time differs from a Burst"
+
+
+@cocotb.test()
+async def matte_is_the_long_form(dut):
+    """One beat gives the words of view = normal, alpha = 1 spelled out, and is fast."""
+    lane = Lane(dut)
+    await lane.start()
+    up = np.array([0.0, 0.0, 1.0])
+    long = [Command(n - 1, 50 + n, up, 1.0, start=3 * n) for n in (1, 2, 37, 130)]
+    for c in long + [c._replace(matte=True, view=np.zeros(3), alpha=0.1) for c in long]:
+        await lane.send(c)
+    await lane.until(8)
+    words = [w for _, w in lane.bursts]
+    assert words[:4] == words[4:], "a matte Command is not its three-beat form"
+
+    first = len(lane.bursts)
+    for k in range(200):
+        await lane.send(Command(0, k, up, 1.0, matte=True))
+    await lane.until(first + 200)
+    ends = [c for c, _ in lane.bursts[first:]]
+    per = (ends[-1] - ends[100]) / 99
+    dut._log.info(f"matte, one Sample each: {per:.2f} cycles a Command")
+    assert per <= 2.01, f"matte Commands cost {per:.2f} cycles, expected 2"
+
+    # A blocked output must hold Commands at the input before the matte queue
+    # overruns. Unguarded it reaches 67 of its 64 entries, near the 235th one-Sample
+    # matte Command. An overwritten entry only shows if it is of the other kind, so
+    # one glossy Command is walked across that point.
+    for glossy in range(231, 241):
+        runs = []
+        for blocked in (0, 1500):
+            first, opened = len(lane.bursts), lane.cycle + blocked
+            lane.ready = lambda: int(lane.cycle >= opened)
+            for k in range(250):
+                await lane.send(Command(0, k, up, 0.3, matte=k != glossy))
+            await lane.until(first + 250)
+            runs.append([w for _, w in lane.bursts[first:]])
+        assert runs[0] == runs[1], f"glossy at {glossy}: a blocked output changed the words"
+    lane.ready = lambda: 1
+
+    # Alternating: the matte ones should ride along in the glossy ones' 84 cycles.
+    first = len(lane.bursts)
+    for k in range(40):
+        await lane.send(Command(0, k, up, 0.3, matte=bool(k & 1)))
+    await lane.until(first + 40)
+    ends = [c for c, _ in lane.bursts[first:]]
+    per = (ends[-1] - ends[19]) / 10
+    dut._log.info(f"glossy and matte in turn: {per:.1f} cycles a pair")
+    assert per <= BASIS_INTERVAL + 1
 
 
 def main():

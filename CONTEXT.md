@@ -11,6 +11,14 @@ One AXI-Stream request describing a view direction, a surface roughness, a seed,
 to produce.
 _Avoid_: Job, request, packet
 
+**Matte Command**:
+A Command of one beat, whose Samples are cosine distributed about the normal. It skips the event basis.
+_Avoid_: Diffuse command, short command
+
+**Glossy Command**:
+A Command of three beats, carrying its own view and alpha.
+_Avoid_: Specular command, full command
+
 **Burst**:
 The run of samples produced from a single Command. Terminated by TLAST.
 _Avoid_: Batch, block

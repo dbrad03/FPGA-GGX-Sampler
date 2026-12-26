@@ -66,11 +66,13 @@ Three 64-bit beats, TLAST on the last:
 
 | Beat | Contents |
 |------|----------|
-| 0 | `{unused[15:0], burst_len[15:0], seed_base[31:0]}` |
+| 0 | `{start_index[15:0], burst_len[15:0], seed_base[31:0]}` |
 | 1 | `{view_y[31:0], view_x[31:0]}` |
 | 2 | `{alpha[31:0], view_z[31:0]}` |
 
-One Command produces `burst_len + 1` Samples.
+One Command produces `burst_len + 1` Samples, taken from the Sobol sequence starting at `start_index` (wrapping at 65,536). A pixel that wants one Sample per frame can send the frame number here and keep its own sequence going.
+
+A **matte Command** is beat 0 alone, with TLAST. It means the view on the normal and alpha 1, whose Samples are cosine distributed. It needs no event basis, so one can follow another every `burst_len + 2` cycles, and none waits for the 84 below. Both features need a bitstream built from `path-tracer` or later; older ones drop a one-beat Command.
 
 Commands overlap: one Command occupies the Lane for `max(burst_len + 1, 84)` cycles, and the first Sample of an idle Lane follows its Command by about 403. The 84 is one pass of the folded inverse square root. (Simulated; bitstreams built before `55b74ed` take about 440 cycles plus the Burst.)
 

@@ -21,6 +21,7 @@ Field formats (hdl/axis_ggx_control.sv:29-33):
   seed_base   raw 32-bit
   burst_len   16-bit INDEX, not a count -- a Command with burst_len=K yields
               K+1 Samples. See Command.samples.
+  start       16-bit index of the Burst's first point in the Sobol sequence
 """
 from typing import NamedTuple
 
@@ -85,6 +86,8 @@ class Command(NamedTuple):
     seed: int
     view: np.ndarray
     alpha: float
+    start: int = 0
+    matte: bool = False     # one beat; view and alpha are ignored
 
     @property
     def samples(self):
@@ -115,14 +118,18 @@ class Command(NamedTuple):
         return self.samples % 2 == 1
 
     def beats(self):
-        """The 3 x 64-bit beats the host DMAs, in the order the wrapper documents."""
-        return pack_command(self.burst_len, self.seed, self.view, self.alpha)
+        """The 64-bit beats the host DMAs, in the order the wrapper documents.
+
+        Three, or one for a matte Command. TLAST goes on the last either way.
+        """
+        beats = pack_command(self.burst_len, self.seed, self.view, self.alpha, self.start)
+        return beats[:1] if self.matte else beats
 
 
-def pack_command(burst_len, seed, view, alpha):
+def pack_command(burst_len, seed, view, alpha, start=0):
     """(burst_len, seed, view, alpha) -> the 3 beats of 64 bits.
 
-    Beat0: {unused[15:0], burst_len[15:0], seed_base[31:0]}   TLAST=0
+    Beat0: {start[15:0], burst_len[15:0], seed_base[31:0]}   TLAST=0
     Beat1: {view_y[31:0], view_x[31:0]}                       TLAST=0
     Beat2: {alpha[31:0], view_z[31:0]}                        TLAST=1
     """
@@ -138,11 +145,13 @@ def pack_command(burst_len, seed, view, alpha):
             f"(max {BURST_LEN_MAX} = {BURST_LEN_MAX + 1} Samples). Masking it "
             f"would issue a shorter Burst than requested and stall the transfer."
         )
+    if not 0 <= start <= 0xFFFF:
+        raise ValueError(f"start index {start} does not fit the Command's 16-bit field")
     vx = float_to_q131(view[0])
     vy = float_to_q131(view[1])
     vz = float_to_q131(view[2])
     a = float_to_uq032(alpha)
-    beat0 = (burst_len << 32) | u32(seed)
+    beat0 = (start << 48) | (burst_len << 32) | u32(seed)
     beat1 = (u32(vy) << 32) | u32(vx)
     beat2 = (u32(a) << 32) | u32(vz)
     return (beat0, beat1, beat2)
