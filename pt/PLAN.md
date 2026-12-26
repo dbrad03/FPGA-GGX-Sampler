@@ -4,7 +4,8 @@ The loop takes the top unfinished item, does it, tests it, commits it here on
 `path-tracer`, and updates this file. Dylan's input adds or reorders work; nothing
 waits for it. Reorder or strike anything.
 
-**Always:** no push. Do not touch the Zybo. One Vivado build at a time. The Lane stays
+**Always:** no push. Check that the Zybo is idle before every use (users, processes,
+load, recent files in the home folder) and leave it if not. One Vivado build at a time. The Lane stays
 at 79 DSP or fewer. The robot model never enters git or leaves this machine.
 **Clocks:** the board divides 1000 MHz by whole numbers, so 166.667 for the sampler,
 and for the tracer if it closes there, else 142.857.
@@ -13,8 +14,8 @@ and for the tracer if it closes there, else 142.857.
 
 1. [ ] Sampler at 166.667 MHz: read the running builds, record the rows and the
        winning strategy.
-2. [ ] Triangle test RTL (`hdl/`), bit for bit against `tri.hpp`: vectors from real
-       rays, stalls, deliberate faults, then DSP count and timing alone.
+2. [ ] Triangle test: RTL and bench done (`axis_bvh_tri`, `axis_bvh_tri_div`). Left:
+       DSP count and timing alone, at 6.000 ns.
 3. [ ] Glossy Commands under 84 cycles. They set the frame rate. The slower clock
        leaves room to do more per cycle in the folded inverse square root; find what
        it costs before building it.
@@ -28,10 +29,15 @@ and for the tracer if it closes there, else 142.857.
 8. [ ] The head's face texture, if memory allows.
 9. [ ] Top level: tracer, sampler, frame buffer writes, simulated end to end.
 
-Needs the board, so it waits for Dylan: any bitstream load, HDMI, live frames.
+10. [ ] On the board, once item 1 closes and `sudo` works there: the golden Commands,
+        then matte and start-index Commands against words from simulation, then the
+        real cycle cost of short Commands. The PL last held `tandem` (its bitstream is
+        still in `~/tandem`); a run replaces it until it is loaded again.
 
 ## Questions, with what I am doing meanwhile
 
+- **`sudo` on the Zybo asks for a password I do not have**, and loading a bitstream
+  needs it. Until then: everything that does not need the board.
 - **May the robot's picture go to an outside model API?** Assuming no. Claude answers
   the weights prompt inside a session instead.
 - **How much worse may the background get to clean up the robot?** Using the model's
@@ -39,6 +45,8 @@ Needs the board, so it waits for Dylan: any bitstream load, HDMI, live frames.
 
 ## Done
 
+- 2026-12-26 Triangle test and divider RTL, bit for bit with the model; ten deliberate
+  faults each fail the bench. A test a clock, 27 clocks a divide.
 - 2026-12-26 Per-part weights, chosen by a language model; compared with even, noise
   and a hand rule (README).
 - 2026-12-26 Build targets moved from 200 to 166.667 MHz.

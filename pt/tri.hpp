@@ -1,6 +1,7 @@
 // The ray-triangle test in the integer formats the RTL would use.
 //
-// Moller-Trumbore, no divide until a hit is accepted. Everything is in the
+// Moller-Trumbore, no divide until a hit is accepted. sim/tri_model.py is the twin
+// the RTL benches use; `preview --vectors` writes the cases that hold them together. Everything is in the
 // scene's own grid: the longest axis spans [0, 1] and a vertex is TRI_W
 // fractional bits. Each product is at most 25 x 18 bits, so one multiply is one
 // DSP48E1, and there are 24 of them:
@@ -57,7 +58,18 @@ struct TriWidths {
 
 inline int64_t round_shift(int64_t v, int s) { return (v + (int64_t(1) << (s - 1))) >> s; }
 
-inline TriHit tri_q(const RayQ& r, const TriQ& t, int64_t t_max, TriWidths& w) {
+// The operand widths hold if the host keeps to this: |e1| and |e2| times the longest
+// |s| stay under a half. Then |p|, |q| < 1/2 and every sum is below 1/2, so u + v
+// is below 1 (43 bits signed). A scene that breaks it needs its triangles split.
+constexpr int ACC_W = TRI_W + PQ_FRAC + 1;
+
+// hdl/axis_bvh_tri.sv: the 24 multiplies and the edge test. One a clock.
+struct TriEdges {
+    bool hit = false;
+    int64_t det = 0, tn = 0, u = 0, v = 0;       // TRI_W + PQ_FRAC, none negative
+};
+
+inline TriEdges tri_edges(const RayQ& r, const TriQ& t, TriWidths& w) {
     int64_t s[3], p[3], q[3];
     for (int a = 0; a < 3; ++a) {
         s[a] = int64_t(r.o[a]) - t.v0[a];
@@ -80,19 +92,33 @@ inline TriHit tri_q(const RayQ& r, const TriQ& t, int64_t t_max, TriWidths& w) {
     }
     static_assert(TRI_W == DIR_W, "u and v are compared against the same det");
     w.up(w.acc, det); w.up(w.acc, u); w.up(w.acc, v); w.up(w.acc, tn);
-    TriHit h;
+    TriEdges h;
     if (det == 0) return h;
     if (det < 0) { det = -det; u = -u; v = -v; tn = -tn; }
     const int64_t eu = tol_u / 2, ev = tol_v / 2;
     if (u < -eu || v < -ev || u + v > det + eu + ev || tn <= 0) return h;
-    // The one divide, only on a hit. __int128 stands for a plain long division.
-    int64_t tq = int64_t((__int128(tn) << T_FRAC) / det);
-    if (tq >= t_max) return h;
-    auto bary = [&](int64_t x) {
-        int64_t b = (x < 0 ? 0 : x) * (int64_t(1) << UV_W) / det;
-        return int32_t(b > (1 << UV_W) ? (1 << UV_W) : b);
-    };
-    h.hit = true; h.t = tq; h.u = bary(u); h.v = bary(v);
+    h.hit = true; h.det = det; h.tn = tn; h.u = u < 0 ? 0 : u; h.v = v < 0 ? 0 : v;
+    return h;
+}
+
+// hdl/axis_bvh_tri_div.sv: the divides, only for a test that passed. A hit at
+// 2^T_INT or beyond is dropped; the scene box is smaller than that.
+constexpr int T_INT = 3;
+
+inline TriHit tri_divide(const TriEdges& e) {
+    TriHit h;
+    if (!e.hit || (e.tn >> T_INT) >= e.det) return h;
+    // __int128 stands for a plain long division.
+    h.hit = true;
+    h.t = int64_t((__int128(e.tn) << T_FRAC) / e.det);
+    auto bary = [&](int64_t x) { return x >= e.det ? 1 << UV_W : int32_t((__int128(x) << UV_W) / e.det); };
+    h.u = bary(e.u); h.v = bary(e.v);
+    return h;
+}
+
+inline TriHit tri_q(const RayQ& r, const TriQ& t, int64_t t_max, TriWidths& w) {
+    TriHit h = tri_divide(tri_edges(r, t, w));
+    if (h.t >= t_max) h = {};
     return h;
 }
 

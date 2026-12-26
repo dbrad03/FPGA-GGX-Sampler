@@ -29,6 +29,17 @@ set RTL_SOURCES(axis_bvh_slab2) [list \
   $_rtl_dir/axis_bvh_slab2.sv \
 ]
 
+set RTL_SOURCES(axis_bvh_tri) [list \
+  $_rtl_dir/ggx_latency_pkg.sv \
+  $_rtl_dir/delay_line.sv \
+  $_rtl_dir/axis_bvh_tri.sv \
+]
+
+set RTL_SOURCES(axis_bvh_tri_div) [list \
+  $_rtl_dir/ggx_latency_pkg.sv \
+  $_rtl_dir/axis_bvh_tri_div.sv \
+]
+
 set RTL_SOURCES(axis_cordic_normalize) [list \
   $_rtl_dir/ggx_latency_pkg.sv \
   $_rtl_dir/axis_cordic_normalize.sv \

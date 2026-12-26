@@ -65,11 +65,14 @@ read_verilog -sv $RTL_SOURCES($top)
 synth_design -top $top -part xc7z020clg400-1 -mode out_of_context \
              -directive $synth_dir
 
-# 5.000 ns, the period every figure in sim/timing_history.csv is measured at.
+# 5.000 ns unless GGX_PERIOD says otherwise. Rows of sim/timing_history.csv up to
+# 59f3c93 are at 5.000; the target since is 6.000.
 # An OOC module has no I/O delays, so only register-to-register paths are timed;
 # that is a property of the measurement, not a mistake, but it is another reason
 # the WNS below is not a closure statement.
-create_clock -period 5.000 -name clk [get_ports s00_axis_aclk]
+set period [expr {[info exists ::env(GGX_PERIOD)] ? $::env(GGX_PERIOD) : 5.000}]
+puts "GGXMETRIC period $period"
+create_clock -period $period -name clk [get_ports -quiet {s00_axis_aclk aclk}]
 
 opt_design
 place_design -directive $place_dir

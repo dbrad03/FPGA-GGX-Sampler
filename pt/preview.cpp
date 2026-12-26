@@ -8,13 +8,15 @@
 //
 // WHAT IS EXACT AND WHAT IS NOT. In hw mode the box test is bvh/quant.hpp, which
 // the RTL is checked against bit for bit, and the triangle test is pt/tri.hpp, an
-// integer model of a block not built yet. Normals, half-vectors, barycentrics, hit
+// integer model of hdl/axis_bvh_tri.sv and its divider. Normals, half-vectors, barycentrics, hit
 // points and the sky are rounded to their planned widths. The shading arithmetic
 // between them is still double, and the sampler is its reference formula followed
 // by the Oct32 rounding, not the Lane bit for bit.
 //
 // --allocate even|noise|hero|weights|both   where each frame's paths go; see allocate()
 // --weights FILE   "PART WEIGHT" lines; PART is a material index, floor, sky or *
+//
+// --check N --vectors FILE   also writes a sample of the triangle tests, for sim/
 //
 // It also counts what the hardware would do (box steps, triangle tests, stack
 // depth, Commands), which is where the frame-time estimate comes from.
@@ -38,7 +40,7 @@ struct SceneMaterial { float base[3], alpha, metal, emit[3]; };
 struct Corner { Vec3 n[3]; uint32_t mat; };
 
 struct Options {
-    std::string scene, out = "pt/out/preview", allocate = "even", weights;
+    std::string vectors, scene, out = "pt/out/preview", allocate = "even", weights;
     int width = 640, height = 360, bounces = 2, frames = 1, first_index = 0, check = 0;
     std::vector<int> spp{64};
     double yaw = 24, pitch = 7, dist = 6.3, fov = 34, yaw_step = 0, lift = 0.10;
@@ -113,6 +115,11 @@ static void prepare() {
         // Snap the vertices to the grid first and build the tree over the snapped
         // mesh, so the boxes contain what the triangle test will see.
         QuantScene g = quantize_scene(BVH{}, mesh, QuantFormat{});
+        // Half a percent of room on every side, so that an origin a hair outside
+        // the box still gives |o - v0| < 1, which is what 18 bits hold.
+        const Vec3 corner0 = g.origin;
+        g.scale *= .99;
+        g.origin = corner0 - Vec3{.005, .005, .005} * (1 / g.scale);
         const double one = std::ldexp(1.0, TRI_W);
         auto grid = [&](Vec3 p, int a) { return int32_t(std::llround((p[a] - g.origin[a]) * g.scale * one)); };
         for (Triangle& t : mesh.tris) {
@@ -126,6 +133,14 @@ static void prepare() {
                 t.v1[a] = g.origin[a] + (q.v0[a] + q.e1[a]) / (one * g.scale);
                 t.v2[a] = g.origin[a] + (q.v0[a] + q.e2[a]) / (one * g.scale);
             }
+        }
+        double longest = 0;
+        for (const TriQ& t : triq) for (const int32_t* e : {t.e1, t.e2})
+            longest = std::max(longest, std::sqrt(double(e[0]) * e[0] + double(e[1]) * e[1] + double(e[2]) * e[2]) / one);
+        double reach = std::max(1.0, (length(mesh.hi - mesh.lo) + .02) * g.scale);
+        if (longest * reach >= .5) {
+            std::fprintf(stderr, "a triangle edge spans %.2f of the scene; with a diagonal of %.2f the triangle test needs under %.2f\n", longest, reach, .5 / reach);
+            std::exit(1);
         }
         bvh = build_bvh(mesh, 4);
         // Keep the frame the triangles were snapped in; requantize the boxes in it.
@@ -243,6 +258,14 @@ done:
 
 // The loop the traversal unit runs for one ray. The origin must already lie in or
 // at the edge of the scene box; ray setup moves it there.
+// --vectors: every so many triangle tests, for the RTL benches.
+static FILE* vec_file = nullptr;
+static void write_vector(const RayQ& r, const TriQ& t) {
+    TriWidths w; TriEdges e = tri_edges(r, t, w); TriHit h = tri_divide(e);
+    for (const int32_t* p : {r.o, r.d, t.v0, t.e1, t.e2}) std::fprintf(vec_file, "%d %d %d ", p[0], p[1], p[2]);
+    std::fprintf(vec_file, "%d %lld %lld %lld %lld %d %lld %d %d\n", e.hit, (long long)e.det, (long long)e.tn, (long long)e.u, (long long)e.v, h.hit, (long long)h.t, h.u, h.v);
+}
+
 static Surface trace_hw(const Ray& r, Stats& st) {
     const QuantFormat& f = qs.fmt;
     const double one = std::ldexp(1.0, TRI_W), inf_t = std::ldexp(1.0, 3);
@@ -270,6 +293,7 @@ static Surface trace_hw(const Ray& r, Stats& st) {
             for (uint32_t i = 0; i < n.count; ++i) {
                 uint32_t p = bvh.prim_index[n.left_first + i]; st.tris++;
                 TriHit h = tri_q(rq, triq[p], best, st.w);
+                if (vec_file && st.tris % 23 == 0) write_vector(rq, triq[p]);
                 if (h.hit) { best = h.t; bh = h; s.tri = int(p); }
             }
             refresh();
@@ -350,9 +374,11 @@ static int self_check(int n) {
         double bt = best / (std::ldexp(1.0, T_FRAC) * qs.scale);
         // The edge tolerance can accept a point a hair outside the triangle, and so
         // outside its box; the tree rightly never gets there. It only counts as lost
-        // if the exact test hits at that distance too.
+        // if the exact test hits at that distance too, and the tree's own answer is not
+        // the closer of the two to it.
         if (bhit != (s.tri >= 0) || (bhit && std::fabs(s.t - bt) > 1e-12)) {
-            if (bhit && h.valid() && std::fabs(bt - h.t) < .001) lost++; else fringe++;
+            bool nearer = s.tri >= 0 && h.valid() && std::fabs(s.t - h.t) <= std::fabs(bt - h.t);
+            if (bhit && h.valid() && std::fabs(bt - h.t) < .001 && !nearer) lost++; else fringe++;
         }
         hits += h.valid();
         if (h.valid() && s.tri < 0) holes++;
@@ -616,6 +642,7 @@ int main(int argc, char** argv) {
         else if (a == "--check") opt.check = std::stoi(next());
         else if (a == "--allocate") opt.allocate = next();
         else if (a == "--weights") opt.weights = next();
+        else if (a == "--vectors") opt.vectors = next();
         else if (a == "--raw") opt.raw = true;
         else if (a == "--spp") {
             opt.spp.clear(); std::string s = next();
@@ -631,7 +658,8 @@ int main(int argc, char** argv) {
     for (const Node& n : bvh.nodes) { if (!n.is_leaf()) pairs++; big = std::max<size_t>(big, n.count); }
     std::printf("%s: %zu triangles, %zu node pairs, depth %u, largest leaf %zu\n", opt.hw ? "hw" : "ref", mesh.tris.size(), pairs, bvh.stats.max_depth, big);
 
-    if (opt.check) return self_check(opt.check);
+    if (!opt.vectors.empty() && !(vec_file = std::fopen(opt.vectors.c_str(), "w"))) { std::perror(opt.vectors.c_str()); return 1; }
+    if (opt.check) { int bad = self_check(opt.check); if (vec_file) std::fclose(vec_file); return bad; }
 
     auto t0 = std::chrono::steady_clock::now();
     Stats s; int n = 0;

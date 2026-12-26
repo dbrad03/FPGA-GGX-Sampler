@@ -14,8 +14,8 @@ The scene comes from a private project, so `assets/` and `out/` are not tracked.
 ## What is exact
 
 `--arith hw` (the default) runs the box test the RTL is already checked against
-(`bvh/quant.hpp`) and `tri.hpp`, an integer model of a triangle test that is not
-built yet. Values stored or passed between blocks are rounded to their planned
+(`bvh/quant.hpp`) and `tri.hpp`, the integer model `hdl/axis_bvh_tri.sv` and
+`axis_bvh_tri_div.sv` match bit for bit. Values stored or passed between blocks are rounded to their planned
 widths. Shading arithmetic is still double, ray setup's clip to the scene box is
 double, and the sampler is its reference formula plus the Oct32 rounding. So a
 frame cannot yet be compared bit for bit with hardware.
@@ -48,7 +48,11 @@ ones, so the 129,000 glossy ones set the floor: 54 ms at 200 MHz and 65 ms, 15 f
 second, at 166.667 MHz, the target since. A path tracer asks for one Sample per
 Command, the case the Lane is worst at.
 
-**Triangle test:** 24 multiplies, each one DSP48E1; `BVH_SCOPING.md` allowed 20.
+**Triangle test, now RTL** (`hdl/axis_bvh_tri.sv`, simulated): 24 multiplies, each
+meant for one DSP48E1; `BVH_SCOPING.md` allowed 20. One test a clock. About 100,000
+tests a frame pass, so a serial divider at 27 clocks each is enough: 16 ms at
+166.667 MHz. No triangle edge may span more than about 0.4 of the scene, which the
+loader checks.
 Operands at 17 fractional bits, p and q at 25. Over 400,000 rays the traversal lost
 no hit. Against double precision 5 of 212,308 hits were missed, 30 were extra and
 100 landed more than 1 mm away.
