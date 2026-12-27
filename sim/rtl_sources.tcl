@@ -226,6 +226,51 @@ set RTL_SOURCES(pt_aim) [list \
   $_rtl_dir/pt_aim.sv \
 ]
 
+set RTL_SOURCES(pt_axi) [list \
+  $_rtl_dir/ggx_latency_pkg.sv \
+  $_rtl_dir/pt_ports_pkg.sv \
+  $_rtl_dir/delay_line.sv \
+  $_rtl_dir/lutram.sv \
+  $_rtl_dir/slot.sv \
+  $_rtl_dir/curve_rom.sv \
+  $_rtl_dir/ram_2clk.sv \
+  $_rtl_dir/axis_bvh_slab2.sv \
+  $_rtl_dir/axis_bvh_tri.sv \
+  $_rtl_dir/axis_bvh_tri_div.sv \
+  $_rtl_dir/axis_bvh_traverse.sv \
+  $_rtl_dir/pt_ray_setup.sv \
+  $_rtl_dir/pt_camera.sv \
+  $_rtl_dir/pt_miss.sv \
+  $_rtl_dir/pt_hit.sv \
+  $_rtl_dir/pt_aim.sv \
+  $_rtl_dir/pt_bounce.sv \
+  $_rtl_dir/axis_ggx_control.sv \
+  $_rtl_dir/axis_skid_buffer.sv \
+  $_rtl_dir/axis_fifo_2deep.sv \
+  $_rtl_dir/axis_ggx_event_basis.sv \
+  $_rtl_dir/axis_ggx_basis_unstretch.sv \
+  $_rtl_dir/axis_pre_ggx_sampler.v \
+  $_rtl_dir/axis_top_lvl_sampler.sv \
+  $_rtl_dir/axis_ggx_projected_area.sv \
+  $_rtl_dir/axis_ggx_reproject_normalize.sv \
+  $_rtl_dir/axis_oct32_encode.sv \
+  $_rtl_dir/axis_fixed_norm3.sv \
+  $_rtl_dir/axis_fixed_sqrt.sv \
+  $_rtl_dir/axis_fixed_div.sv \
+  $_rtl_dir/axis_fixed_inv_sqrt_nodsp.sv \
+  $_rtl_dir/fifo_lutram.sv \
+  $_rtl_dir/axis_fixed_inv_sqrt_folded.sv \
+  $_rtl_dir/axis_sobol2d_stateless.sv \
+  $_rtl_dir/axis_nested_uniform_scramble.sv \
+  $_rtl_dir/axis_hash_combine_2d.sv \
+  $_rtl_dir/axis_trig_lut.sv \
+  $_rtl_dir/pt_core.sv \
+  $_rtl_dir/pt_blend.sv \
+  $_rtl_dir/pt_frame.sv \
+  $_rtl_dir/axi_burst.sv \
+  $_rtl_dir/pt_axi.sv \
+]
+
 set RTL_SOURCES(pt_blend) [list \
   $_rtl_dir/ggx_latency_pkg.sv \
   $_rtl_dir/fifo_lutram.sv \
@@ -356,4 +401,50 @@ set RTL_SOURCES(pt_ray_setup) [list \
   $_rtl_dir/fifo_lutram.sv \
   $_rtl_dir/curve_rom.sv \
   $_rtl_dir/pt_ray_setup.sv \
+]
+
+set RTL_SOURCES(pt_top) [list \
+  $_rtl_dir/ggx_latency_pkg.sv \
+  $_rtl_dir/pt_ports_pkg.sv \
+  $_rtl_dir/delay_line.sv \
+  $_rtl_dir/lutram.sv \
+  $_rtl_dir/slot.sv \
+  $_rtl_dir/curve_rom.sv \
+  $_rtl_dir/ram_2clk.sv \
+  $_rtl_dir/axis_bvh_slab2.sv \
+  $_rtl_dir/axis_bvh_tri.sv \
+  $_rtl_dir/axis_bvh_tri_div.sv \
+  $_rtl_dir/axis_bvh_traverse.sv \
+  $_rtl_dir/pt_ray_setup.sv \
+  $_rtl_dir/pt_camera.sv \
+  $_rtl_dir/pt_miss.sv \
+  $_rtl_dir/pt_hit.sv \
+  $_rtl_dir/pt_aim.sv \
+  $_rtl_dir/pt_bounce.sv \
+  $_rtl_dir/axis_ggx_control.sv \
+  $_rtl_dir/axis_skid_buffer.sv \
+  $_rtl_dir/axis_fifo_2deep.sv \
+  $_rtl_dir/axis_ggx_event_basis.sv \
+  $_rtl_dir/axis_ggx_basis_unstretch.sv \
+  $_rtl_dir/axis_pre_ggx_sampler.v \
+  $_rtl_dir/axis_top_lvl_sampler.sv \
+  $_rtl_dir/axis_ggx_projected_area.sv \
+  $_rtl_dir/axis_ggx_reproject_normalize.sv \
+  $_rtl_dir/axis_oct32_encode.sv \
+  $_rtl_dir/axis_fixed_norm3.sv \
+  $_rtl_dir/axis_fixed_sqrt.sv \
+  $_rtl_dir/axis_fixed_div.sv \
+  $_rtl_dir/axis_fixed_inv_sqrt_nodsp.sv \
+  $_rtl_dir/fifo_lutram.sv \
+  $_rtl_dir/axis_fixed_inv_sqrt_folded.sv \
+  $_rtl_dir/axis_sobol2d_stateless.sv \
+  $_rtl_dir/axis_nested_uniform_scramble.sv \
+  $_rtl_dir/axis_hash_combine_2d.sv \
+  $_rtl_dir/axis_trig_lut.sv \
+  $_rtl_dir/pt_core.sv \
+  $_rtl_dir/pt_blend.sv \
+  $_rtl_dir/pt_frame.sv \
+  $_rtl_dir/axi_burst.sv \
+  $_rtl_dir/pt_axi.sv \
+  $_rtl_dir/pt_top.v \
 ]
