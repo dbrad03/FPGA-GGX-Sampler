@@ -21,14 +21,11 @@ and for the tracer if it closes there, else 142.857.
        real frame rate, and what the network and the ARM can carry. The script has not
        been run yet. The copy of `pt_166.bit` on the board is damaged; the script
        replaces it.
-2. [ ] Move old frames to where they would now be seen while the camera turns, if the
-       filtered picture on the real board still leaves something to gain.
-3. [ ] The head's face texture, if memory allows.
-4. [ ] On the board, once it is free (`sudo` is sorted): the golden Commands
-       on `ggx_2clk_125_166_btt20_i17`,
-       then matte and start-index Commands against words from simulation, then the
-       real cycle cost of short Commands. The PL last held `tandem` (its bitstream is
-       still in `~/tandem`); a run replaces it until it is loaded again.
+2. [ ] Move old frames to where they would now be seen while the camera turns: score it
+       in `preview` with the viewer's filter on top, before deciding on any hardware.
+3. [ ] The sampler alone on the board, after item 1: the golden Commands on
+       `ggx_2clk_125_166_btt20_i17`, then matte and start-index Commands against words
+       from simulation, then the real cycle cost of short Commands. Held like item 1.
 
 ## Questions, with what I am doing meanwhile
 
@@ -46,6 +43,12 @@ and for the tracer if it closes there, else 142.857.
 
 ## Done
 
+- 2026-12-27 **Seven has a face, for no hardware.** The model's one texture is two
+  outlines, so `pt/face.py` cuts them into the head as triangles: a black glass visor and
+  a glowing slit. 5,517 triangles, 1,843 of 2,048 node pairs, depth 16 of 16, same time a
+  ray; four whole frames in simulation bit for bit. The tree builder now takes a depth
+  limit, and `--dump-rtl` refuses more than the 2,048 pairs the core holds (it let 8,192
+  through). One hit in 520,000 was lost, in a million random rays, on the thinnest pieces.
 - 2026-12-26 A filter in the viewer's page halves the error, turning or still, at every
   distance (README). Seen working in Chrome with a saved picture sent through the real
   viewer.

@@ -5,6 +5,7 @@ that fits in on-chip memory, one path per pixel per frame, three rays at most.
 
     P=/path/to/python-with-numpy-and-vtk
     $P pt/scene.py seven_open.glb pt/assets/seven_5000.pts --tris 5000
+    python pt/face.py pt/assets/seven_5000.pts pt/assets/seven_face.pts       the face, cut in
     make -C pt
     pt/preview --scene pt/assets/seven_5000.pts --spp 1,16,256 --out pt/out/hw
     pt/preview --scene pt/assets/seven_5000.pts --check 400000
@@ -236,7 +237,8 @@ not send that. The filter narrows as a still picture settles, so it does not sta
 ## Known gaps
 
 - One path per pixel is heavily speckled while the camera moves.
-- The head's face texture is not carried over; materials are set in `preview.cpp`.
+- Materials are set in `preview.cpp`. The tables above were measured before the head had
+  its face.
 - Paths that run out of bounces add a constant, not the light they would gather.
 - hw frames are 0.5% darker than ref at 256 paths, most of it from the sky map, whose
   texels are wider than the glow on the horizon. At 64 x 64 it was 1.1%.

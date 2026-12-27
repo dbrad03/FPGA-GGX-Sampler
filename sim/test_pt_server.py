@@ -79,8 +79,8 @@ class Board:
 
 def main():
     d = Path(tempfile.mkdtemp())
-    subprocess.run([proj / "pt/preview", "--scene", proj / "pt/assets/seven_5000.pts", "--spp", "5", "--budget", "13", "--move", "7", "--yaw", "50",
-                    "--allocate", "weights", "--weights", proj / "pt/assets/seven_5000.weights", "--dump-rtl", d / "dump", "--out", d / "x"], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([proj / "pt/preview", "--scene", proj / "pt/assets/seven_face.pts", "--spp", "5", "--budget", "13", "--move", "7", "--yaw", "50",
+                    "--allocate", "weights", "--weights", proj / "pt/assets/seven_face.weights", "--dump-rtl", d / "dump", "--out", d / "x"], check=True, stdout=subprocess.DEVNULL)
     words, about = words_of(d / "dump")
     frames = [list(map(int, r[1:])) for r in rows(d / "dump_live.txt") if r[0] == "frame"]
     for n, (even, history, limit, acc, *v) in enumerate(frames):

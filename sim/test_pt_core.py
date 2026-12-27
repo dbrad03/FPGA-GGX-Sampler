@@ -75,7 +75,7 @@ def build(out, name="pt_core"):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--scene", default=str(proj / "pt/assets/seven_5000.pts"))
+    p.add_argument("--scene", default=str(proj / "pt/assets/seven_face.pts"))
     p.add_argument("--window", type=int, nargs=4, default=(230, 60, 180, 90))
     p.add_argument("--full", action="store_const", dest="window", const=(0, 0, 640, 360))
     p.add_argument("--index", type=int, default=0)

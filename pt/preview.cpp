@@ -139,7 +139,7 @@ static void prepare() {
             std::fprintf(stderr, "a triangle edge spans %.2f of the scene; with a diagonal of %.2f the triangle test needs under %.2f\n", longest, reach, .5 / reach);
             std::exit(1);
         }
-        bvh = build_bvh(mesh, 4);
+        bvh = build_bvh(mesh, 4, 16);
         // Keep the frame the triangles were snapped in; requantize the boxes in it.
         qs = quantize_scene(BVH{}, mesh, QuantFormat{});
         qs.origin = g.origin; qs.scale = g.scale; qs.boxes.resize(bvh.nodes.size());
@@ -151,7 +151,7 @@ static void prepare() {
             qs.boxes[i].hi[a] = int32_t(std::min<int64_t>(k, int64_t(std::ceil((b.hi[a] - qs.origin[a]) * qs.scale * k + 1e-6))));
         }
     } else {
-        bvh = build_bvh(mesh, 4);
+        bvh = build_bvh(mesh, 4, 16);
     }
 }
 
@@ -346,11 +346,12 @@ struct Shade { Vec3 n, base, f0, emit; double alpha; bool matte; };
 static Vec3 vmul(Vec3 a, Vec3 b) { return a * b; }
 
 // The film's black metal, lifted to the reflectance of real dark steel; the cloth
-// keeps its colour. The head's texture is not carried over.
+// keeps its colour. The head's texture is two outlines, cut into it by face.py.
 static Shade surface_of(const SceneMaterial& q) {
     Shade m{};
     m.emit = Vec3{q.emit[0], q.emit[1], q.emit[2]} * 4;
     if (q.base[0] > 5 * q.base[1]) { m.base = {q.base[0], q.base[1], q.base[2]}; m.f0 = {.04, .04, .04}; m.alpha = .35; }
+    else if (q.base[0] > 0 && q.base[0] < .005) { m.base = {q.base[0], q.base[1], q.base[2]}; m.f0 = {.04, .04, .04}; m.alpha = .10; }   // the visor: black glass
     else { m.base = {.02, .022, .027}; m.f0 = {.36, .39, .45}; m.alpha = .10; }
     return m;
 }
@@ -1163,7 +1164,7 @@ int main(int argc, char** argv) {
 
     if (!opt.vectors.empty() && !(vec_file = std::fopen(opt.vectors.c_str(), "w"))) { std::perror(opt.vectors.c_str()); return 1; }
     if (!opt.dump.empty()) {
-        if (!opt.hw || pairs > 8192 || mesh.tris.size() > 8192 || big > 4 || bvh.stats.max_depth > 16) { std::fprintf(stderr, "the scene does not fit the RTL's memories\n"); return 1; }
+        if (!opt.hw || pairs > 2048 || mesh.tris.size() > 8192 || big > 4 || bvh.stats.max_depth > 16) { std::fprintf(stderr, "the scene does not fit the RTL's memories\n"); return 1; }
         if (!dump_scene(opt.dump) || !dump_setup(opt.dump + "_setup.txt") || !dump_shade(opt.dump) || !dump_core(opt.dump)) { std::perror(opt.dump.c_str()); return 1; }
     }
     if (opt.check) { int bad = self_check(opt.check); if (vec_file) std::fclose(vec_file); return bad; }

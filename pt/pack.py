@@ -26,8 +26,8 @@ def words_of(base):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    p.add_argument("--scene", default=str(here / "assets/seven_5000.pts"))
-    p.add_argument("--weights", default=str(here / "assets/seven_5000.weights"))
+    p.add_argument("--scene", default=str(here / "assets/seven_face.pts"))
+    p.add_argument("--weights", default=str(here / "assets/seven_face.weights"))
     p.add_argument("--out", default=str(here / "out/scene.ptb"))
     a = p.parse_args()
     with tempfile.TemporaryDirectory() as d:

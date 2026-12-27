@@ -20,14 +20,14 @@ FIELDS = "paths ever, n, part, red mean, green mean, blue mean, red, green, blue
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--scene", default=str(proj / "pt/assets/seven_5000.pts"))
+    p.add_argument("--scene", default=str(proj / "pt/assets/seven_face.pts"))
     p.add_argument("--window", type=int, nargs=4, default=(224, 60, 192, 60))
     p.add_argument("--full", action="store_const", dest="window", const=(0, 0, 640, 360))
     p.add_argument("--frames", type=int, default=4)
     p.add_argument("--move", default="0.5")
     p.add_argument("--history", type=int, default=3)
     p.add_argument("--allocate", default="weights")
-    p.add_argument("--weights", default=str(proj / "pt/assets/seven_5000.weights"))
+    p.add_argument("--weights", default=str(proj / "pt/assets/seven_face.weights"))
     p.add_argument("--budget", default="13")
     p.add_argument("--index", type=int, default=0)
     p.add_argument("--stall", type=int, default=0)

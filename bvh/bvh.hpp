@@ -23,6 +23,7 @@
 #ifndef BVH_BVH_HPP
 #define BVH_BVH_HPP
 
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <numeric>
@@ -97,6 +98,10 @@ struct Builder {
     std::vector<AABB> tri_box;
     BVH* out;
     uint32_t leaf_size;
+    uint32_t deepest;        // no leaf below this
+
+    // The most triangles a node may hold for its leaves to end by `deepest`.
+    uint64_t room(uint32_t depth) const { return uint64_t(leaf_size) << (deepest > depth ? std::min(32u, deepest - depth) : 0); }
 
     void subdivide(uint32_t node_idx, uint32_t first, uint32_t count, uint32_t depth) {
         Node& node = out->nodes[node_idx];
@@ -159,6 +164,7 @@ struct Builder {
             double inv_parent = node.box.area() > 0 ? 1.0 / node.box.area() : 0.0;
             for (int i = 0; i < SAH_BINS - 1; ++i) {
                 if (left_n[i] == 0 || right_n[i] == 0) continue;
+                if (std::max(left_n[i], right_n[i]) > room(depth + 1)) continue;
                 double cost = TRAVERSAL_COST +
                               (left_area[i] * left_n[i] + right_area[i] * right_n[i]) * inv_parent;
                 if (cost < best_cost) {
@@ -172,6 +178,15 @@ struct Builder {
         // A split that costs more than testing every triangle here is not worth
         // taking. This is the SAH's own stopping rule and it is why leaf sizes
         // vary instead of all being `leaf_size`.
+        // Too deep for any plane above: halve it by count instead.
+        if (best_axis < 0 && deepest > depth && count > room(depth + 1)) {
+            Vec3 e = cbox.hi - cbox.lo;
+            const int axis = e.x >= e.y && e.x >= e.z ? 0 : e.y >= e.z ? 1 : 2;
+            const auto at = out->prim_index.begin() + first;
+            std::nth_element(at, at + count / 2, at + count, [&](uint32_t a, uint32_t b) { return centroid[a][axis] != centroid[b][axis] ? centroid[a][axis] < centroid[b][axis] : a < b; });
+            divide(node_idx, first, count / 2, count, depth);
+            return;
+        }
         if (best_axis < 0 || best_cost >= static_cast<double>(count)) {
             node.left_first = first;
             node.count = count;
@@ -198,20 +213,24 @@ struct Builder {
             return;
         }
 
+        divide(node_idx, first, left_count, count, depth);
+    }
+
+    void divide(uint32_t node_idx, uint32_t first, uint32_t left_count, uint32_t count, uint32_t depth) {
         uint32_t child = static_cast<uint32_t>(out->nodes.size());
         out->nodes.resize(child + 2);  // siblings adjacent -- see file header
-        // `node` may dangle after the resize; re-fetch by index.
+        // A Node& may dangle after the resize; fetch by index.
         out->nodes[node_idx].left_first = child;
         out->nodes[node_idx].count = 0;
 
         subdivide(child, first, left_count, depth + 1);
-        subdivide(child + 1, i, count - left_count, depth + 1);
+        subdivide(child + 1, first + left_count, count - left_count, depth + 1);
     }
 };
 
 }  // namespace bvh_detail
 
-inline BVH build_bvh(const Mesh& mesh, uint32_t leaf_size = 4) {
+inline BVH build_bvh(const Mesh& mesh, uint32_t leaf_size = 4, uint32_t deepest = 63) {
     BVH bvh;
     const size_t n = mesh.tris.size();
 
@@ -222,6 +241,7 @@ inline BVH build_bvh(const Mesh& mesh, uint32_t leaf_size = 4) {
     b.tris = &mesh.tris;
     b.out = &bvh;
     b.leaf_size = leaf_size;
+    b.deepest = deepest;
     b.centroid.resize(n);
     b.tri_box.resize(n);
     for (size_t i = 0; i < n; ++i) {
