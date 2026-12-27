@@ -3,7 +3,7 @@
 
 WHAT THIS IS CHECKING, AND WHY IT MATTERS MORE THAN IT LOOKS.
 
-`docs/archive/HOST_SIDE_PLAN.md` reports an in-transfer ceiling of 166.5 MSample/s and
+the host-side plan reports an in-transfer ceiling of 166.5 MSample/s and
 attributes the shortfall against 200 to "the HP path, the interconnect, or the
 DataMover's write side" -- a 45% inefficiency in the DDR write path, which is
 what the interconnect-strategy and burst-size experiments have been chasing.

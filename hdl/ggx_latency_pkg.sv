@@ -95,7 +95,7 @@ package ggx_latency_pkg;
 
   // axis_hash_combine_2d: fixed 18-stage pipeline (valid_pipeline[17:0]).
   // The data path was grown to match after it was found running one register
-  // short of its valid path -- see the skew note in docs/archive/handoff.md.
+  // short of its valid path -- see the skew note in the engineering log.
   localparam int HASH_LATENCY = 18;
 
   // axis_nested_uniform_scramble: the sideband array is indexed 0..SIDEBAND_DEPTH,

@@ -59,7 +59,7 @@ def main():
 
         # ------------------------------------------------------------------
         # Record it. This script used to only PRINT, which is why 197.0
-        # MSample/s lived in a commit message and docs/archive/handoff.md while every
+        # MSample/s lived in a commit message and the engineering log while every
         # other board number was in sw/results/ with its manifest attached.
         #
         # The duty and rate below are recomputed here rather than scraped from

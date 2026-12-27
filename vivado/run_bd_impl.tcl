@@ -14,7 +14,7 @@
 #
 # These numbers do NOT belong in sim/timing_history.csv -- that file is the OOC
 # harness and its rows have to stay comparable. Record results in
-# docs/archive/handoff.md.
+# the engineering log.
 
 # Optional args: <project-dir-name> <strategy>
 #

@@ -73,7 +73,7 @@
 # needs axi_datamover instantiated directly behind a hand-written command FSM plus
 # a dmaengine rewrite; this one ships with a stock driver and no new RTL.
 #
-# See docs/archive/handoff.md, "ROUTE B CLOSES TOO".
+# See the engineering log, "ROUTE B CLOSES TOO".
 #
 
 set origin [file normalize [file join [file dirname [info script]] ..]]
@@ -86,7 +86,7 @@ set origin [file normalize [file join [file dirname [info script]] ..]]
 # c_sg_length_width caps a single transfer at 2^w - 1 bytes. At the default 14
 # that is 16,383 B = 4,094 packed Samples = ~13.6 us of stream at 200 MSample/s,
 # and Simple DMA has ONE transfer in flight, so software re-arm latency lands in
-# that gap and throttles the Lane. See #44 and docs/archive/handoff.md. A WIDER build
+# that gap and throttles the Lane. See #44 and the engineering log. A WIDER build
 # exists to measure what the cap costs -- build it into its OWN project dir and
 # never into ggx_bd_2clk, whose checkpoint is the measured +0.076 result.
 #
@@ -167,7 +167,7 @@ apply_bd_automation -rule xilinx.com:bd_rule:processing_system7 \
 # That cost this project a whole investigation. The Lane is II=1, so a 166.667
 # MHz datapath sources 166.667 MSample/s, and the measured "in-transfer ceiling
 # of 166.5" was read as a 45% DMA/DDR inefficiency rather than as the clock.
-# See docs/archive/handoff.md and sw/results/clock_sweep__*.csv.
+# See the engineering log and sw/results/clock_sweep__*.csv.
 #
 # Two things are therefore pinned here:
 #

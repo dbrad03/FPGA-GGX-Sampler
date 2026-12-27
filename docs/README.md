@@ -7,7 +7,6 @@
 | [architecture.md](architecture.md) | every block, in pictures |
 | [sampler.md](sampler.md) | the GGX sampler: interface, formats, tests, results |
 | [../pt/README.md](../pt/README.md) | the path tracer: design choices and measurements |
-| [../pt/PLAN.md](../pt/PLAN.md) | the work queue |
 | [BOARD_BRINGUP.md](BOARD_BRINGUP.md) | running the sampler on the board; for the path tracer use `sw/pt_deploy.sh` |
 | [harness.md](harness.md) | recording timing results and comparing outputs |
 | [adr/](adr/) | decisions, with their reasons |
@@ -20,8 +19,8 @@
 | [surveys/](surveys/), [validation/](validation/) | timing paths; the board tests of August 2026 |
 | [report/](report/), [deck/](deck/) | the report and slides on the August sampler |
 
-**[archive/](archive/)** holds finished plans and the long engineering log of the summer's refactor
-(`handoff.md`). Comments in the code still point there for reasons. Nothing in it is a plan any more.
+Some comments and reports mention an engineering log, or a plan by name. Those were working notes and are
+not kept in this repository.
 
 ## Changing a diagram
 

@@ -49,7 +49,7 @@ if {[llength $paths] > 0} {
   close $fh
 }
 
-# Every failing endpoint, so the family table in docs/archive/handoff.md is derived
+# Every failing endpoint, so the family table in the engineering log is derived
 # rather than guessed.
 set fh [open verify_32_endpoints.rpt w]
 foreach p $paths {

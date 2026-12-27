@@ -133,7 +133,7 @@ module axis_fixed_norm3#
   // would happily absorb BOTH (AREG=2) and leave nothing in fabric, which puts
   // the rnd_s18 carry back on the reg -> DSP path -- exactly the relocation #24
   // paid 0.281 ns to undo. The added stage has to be an EXTRA register, not a
-  // moved one. See docs/archive/handoff.md, "#24 is DONE".
+  // moved one. See the engineering log, "#24 is DONE".
   (* keep = "true" *) logic signed [17:0] x18_r, y18_r, z18_r;
   logic              s00a_valid;
 

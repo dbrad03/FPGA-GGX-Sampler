@@ -29,7 +29,7 @@ set origin [file normalize [file join [file dirname [info script]] ..]]
 # c_sg_length_width caps a single transfer at 2^w - 1 bytes. At the default 14
 # that is 16,383 B = 4,094 packed Samples = ~13.6 us of stream at 200 MSample/s,
 # and Simple DMA has ONE transfer in flight, so software re-arm latency lands in
-# that gap and throttles the Lane. See #44 and docs/archive/handoff.md. A WIDER build
+# that gap and throttles the Lane. See #44 and the engineering log. A WIDER build
 # exists to measure what the cap costs -- build it into its OWN project dir and
 # never into ggx_bd_2clk, whose checkpoint is the measured +0.076 result.
 #
@@ -92,7 +92,7 @@ apply_bd_automation -rule xilinx.com:bd_rule:processing_system7 \
 # Vivado's PS7 preset models 1200 (FBDIV 36), so identical divisors land every
 # FCLK at 0.8333x: the infra clock ran 125 where the tool said 150, and the
 # datapath ran 166.667 where the tool said 200. The generated constraints were
-# fiction in both directions. See docs/archive/handoff.md ("THE PL IS UNDERCLOCKED") and
+# fiction in both directions. See the engineering log ("THE PL IS UNDERCLOCKED") and
 # the long comment in build_bd_project_2clk.tcl, which this mirrors.
 #
 #   FCLK0 infra  divisors 4x2 = 8  ->  1000/8 = 125.000 MHz
@@ -103,7 +103,7 @@ apply_bd_automation -rule xilinx.com:bd_rule:processing_system7 \
 # how asking for 200 produced 3x2=6 instead of the 5 that 200 MHz needs.
 #
 # CONSEQUENCE FOR COMPARISONS: a two-Lane number built from this script is now
-# comparable to f200 (+0.107) and NOT to the ic2 row (+0.021) in docs/archive/handoff.md,
+# comparable to f200 (+0.107) and NOT to the ic2 row (+0.021) in the engineering log,
 # because those were built under the old clock model. The recorded two-Lane
 # -0.164 predates this AND was one unswept strategy on a design whose
 # strategy spread is +-0.14 ns. Re-measure with a full sweep before quoting it.

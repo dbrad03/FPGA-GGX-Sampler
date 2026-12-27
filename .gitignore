@@ -68,8 +68,8 @@ bvh/out/
 
 # --- local agent config (kept out of the public repo) ---
 # NOTE: CONTEXT.md and CONTEXT-MAP.md are deliberately NOT ignored -- they are
-# the project's domain glossary and its index, and docs/archive/REFACTOR_PLAN.md +
-# docs/adr/ depend on that vocabulary.
+# the project's domain glossary and its index, and
+# docs/adr/ depends on that vocabulary.
 CLAUDE.md
 AGENTS.md
 docs/agents/

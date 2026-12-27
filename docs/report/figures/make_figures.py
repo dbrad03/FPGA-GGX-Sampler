@@ -3,7 +3,7 @@
 
 Every data point below traces to a tracked file -- either a CSV under
 `sw/results/` (read at runtime, never transcribed) or a table in
-`docs/archive/handoff.md` (transcribed into the FACTS block, with the source named).
+the engineering log (transcribed into the FACTS block, with the source named).
 
 Emits, per figure, into this directory:
     <name>.svg        light, for the web
@@ -224,12 +224,12 @@ def hbar(ax, yc, value, height, color, base=0.0):
 
 
 # --------------------------------------------------------------------------
-# Facts transcribed from docs/archive/handoff.md. Anything readable from a CSV is read
+# Facts transcribed from the engineering log. Anything readable from a CSV is read
 # from the CSV instead -- see the loaders below.
 # --------------------------------------------------------------------------
 
 FACTS = {
-    # docs/archive/handoff.md -- the in-context campaign, best-of-sweep at every step.
+    # the engineering log -- the in-context campaign, best-of-sweep at every step.
     "closure": [
         ("In-context\nbaseline",   -2.083),
         ("AXI width\nbug fixed",   -0.650),
@@ -237,7 +237,7 @@ FACTS = {
         ("Output\npacker",         +0.076),
         ("Clock model\n(f200)",    +0.107),
     ],
-    # docs/archive/handoff.md -- strategy sweep on the f200 netlist, same RTL throughout.
+    # the engineering log -- strategy sweep on the f200 netlist, same RTL throughout.
     "strategies": [
         ("Performance_Explore",           +0.107),
         ("Performance_Retiming",          +0.057),
@@ -245,7 +245,7 @@ FACTS = {
         ("Performance_ExtraTimingOpt",    -0.164),
         ("Performance_ExploreWithRemap",  -0.200),
     ],
-    # docs/archive/handoff.md -- the two-Lane build, against its OWN one-Lane column
+    # the engineering log -- the two-Lane build, against its OWN one-Lane column
     # (`ic2`). Do not splice the f200 one-Lane numbers in here: different build.
     "twolane": [
         ("Slice", 46.6, 86.9),
@@ -254,7 +254,7 @@ FACTS = {
         ("BRAM", 7.1, 14.3),
     ],
     "dsp": [("Before\n32x32", 196), ("After\n1 DSP each", 79)],
-    # docs/archive/HOST_SIDE_PLAN.md + commit 2380214
+    # the host-side plan + commit 2380214
     "throughput": [
         ("PYNQ Python\nburst 14",     8.6),
         ("PYNQ Python\nburst 20",    86.3),

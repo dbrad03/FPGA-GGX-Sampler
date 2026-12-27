@@ -33,7 +33,6 @@ The path tracer takes 142 of 220 DSP blocks, 34,526 of 53,200 LUTs and almost al
 | how it all fits together, in pictures | [docs/architecture.md](docs/architecture.md) |
 | how to use the sampler, its formats and its results | [docs/sampler.md](docs/sampler.md) |
 | how the path tracer was designed and measured | [pt/README.md](pt/README.md) |
-| what is being worked on | [pt/PLAN.md](pt/PLAN.md) |
 | how to run things on a board | [docs/BOARD_BRINGUP.md](docs/BOARD_BRINGUP.md) |
 | what the words mean: Lane, Command, Burst, Sample | [CONTEXT.md](CONTEXT.md) |
 | everything else, and what is out of date | [docs/README.md](docs/README.md) |

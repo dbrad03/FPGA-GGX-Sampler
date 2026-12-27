@@ -191,7 +191,7 @@ Figures are generated from the tracked CSVs by [`docs/report/figures/make_figure
 
 ## Design notes
 
-Architectural decisions with their reasoning and their measured outcomes — including the ones that did not work — are in [`docs/adr/`](adr/). [archive/handoff.md](archive/handoff.md) is the long-form engineering log: every timing measurement, every regression, and the corrections to claims that turned out to be wrong.
+Architectural decisions with their reasoning and their measured outcomes — including the ones that did not work — are in [`docs/adr/`](adr/).
 
 Three results worth pulling out:
 
