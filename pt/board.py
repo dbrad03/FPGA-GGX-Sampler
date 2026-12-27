@@ -14,7 +14,7 @@ import numpy as np
 
 PORT, WORDS, VIEW, SCENE = 5170, 1, 2, 3
 MESSAGE = struct.Struct("<II")
-HEADER = struct.Struct("<IIIIII")            # MAGIC, frame, cycles, paths, limit, bytes
+HEADER = struct.Struct("<IIIIIII")           # MAGIC, frame, cycles, paths, limit, kHz, bytes
 MAGIC = 0x50543031
 VIEW_WORDS = 4
 VIEW_TAIL = struct.Struct("<If")             # history, budget in ms

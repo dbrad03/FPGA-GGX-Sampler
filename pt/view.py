@@ -44,11 +44,11 @@ class Screen:
         picture = np.zeros(640 * 360, "<u4")
         try:
             while True:
-                magic, frame, cycles, paths, limit, n = HEADER.unpack(receive(self.link, HEADER.size))
+                magic, frame, cycles, paths, limit, khz, n = HEADER.unpack(receive(self.link, HEADER.size))
                 if magic != MAGIC or n != self.where.size * 4: raise ConnectionError("not a picture")
                 picture[self.where] = np.frombuffer(receive(self.link, n), "<u4") | 0xff000000
                 with self.fresh:
-                    self.newest = np.array([frame, cycles, paths, limit], "<u4").tobytes() + picture.tobytes()
+                    self.newest = np.array([frame, cycles * 1000 // max(1, khz), paths, limit], "<u4").tobytes() + picture.tobytes()
                     self.number += 1
                     self.fresh.notify_all()
         except (ConnectionError, OSError) as e:
@@ -67,6 +67,9 @@ def handler(screen):
     page = (Path(__file__).parent / "view.html").read_bytes()
 
     class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"        # a new connection for every camera is slow from Windows into WSL
+        disable_nagle_algorithm = True
+
         def log_message(self, *_): pass
 
         def reply(self, code, kind="text/plain", body=b""):
@@ -81,6 +84,7 @@ def handler(screen):
             if self.path != "/frames": return self.reply(404)
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Connection", "close")                     # it ends when we do
             self.end_headers()
             n = 0
             try:

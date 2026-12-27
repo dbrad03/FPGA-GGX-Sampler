@@ -15,25 +15,26 @@ and for the tracer if it closes there, else 142.857.
 
 ## Queue
 
-1. [ ] First run on the board, **held until Dylan answers the power question below**.
-       `sw/pt_deploy.sh xilinx@192.168.2.99 pt_166 check pt/out/check.npz` compares four
-       whole frames with the simulation to the bit. Then `serve` and `pt/view.py`: the
-       real frame rate, and what the network and the ARM can carry. The script has not
-       been run yet. The copy of `pt_166.bit` on the board is damaged; the script
-       replaces it.
-2. [ ] Move old frames to where they would now be seen while the camera turns: score it
+1. [ ] First run on the board, **held until Dylan has it on a stronger charger and says
+       go**. Slow first, to see what the supply takes:
+       `sw/pt_deploy.sh xilinx@192.168.2.99 pt_166 check pt/out/check.npz 3 50`, then 83,
+       100, 125, 166.667. Four whole frames against the simulation, to the bit. Then
+       `serve MHZ` and `pt/view.py`: the real frame rate, and what the network and the
+       ARM can carry. The script has not been run yet.
+2. [ ] Less power: where the 2.1 W of the logic goes (3.9 W for the chip by Vivado's
+       guess), and what switches without need.
+3. [ ] Move old frames to where they would now be seen while the camera turns: score it
        in `preview` with the viewer's filter on top, before deciding on any hardware.
-3. [ ] The sampler alone on the board, after item 1: the golden Commands on
+4. [ ] The sampler alone on the board, after item 1: the golden Commands on
        `ggx_2clk_125_166_btt20_i17`, then matte and start-index Commands against words
        from simulation, then the real cycle cost of short Commands. Held like item 1.
 
 ## Questions, with what I am doing meanwhile
 
-- **What powers the Zybo?** Dylan did not unplug it on 2026-12-26 around 23:32. It
-  had a power-on reset while I copied files to it, tandem still in the PL, my design
-  never loaded. So the supply, its cable or its connector is suspect. Vivado guesses 3.9 W for the chip with
-  the tracer in it, before the rest of the board; a USB 2 port gives 2.5 W, so it should
-  have a 5 V supply. Until I know, I load nothing.
+- **A stronger supply for the Zybo.** It runs from USB and Dylan has no 5 V plug for it;
+  Dylan is looking for a charger. It lost power on 2026-12-26 around 23:32 while I
+  copied files, and nobody unplugged it. A USB 2 port allows 0.5 A, 2.5 W. I load nothing
+  until Dylan says go.
 - **When is the Zybo free?** The Tandem session said on 2026-12-26 that it is done with it
   for now. I look before each run.
 - **May the robot's picture go to an outside model API?** Assuming no. Claude answers
@@ -43,6 +44,9 @@ and for the tracer if it closes there, else 142.857.
 
 ## Done
 
+- 2026-12-27 The clock can be chosen when the bitstream is loaded, and is set before it,
+  not after. The viewer's mouse and keys tried in Chrome with a script playing the user:
+  a camera took 309 ms to get from Windows into WSL, a new connection each; 2 ms now.
 - 2026-12-27 **Seven has a face, for no hardware.** The model's one texture is two
   outlines, so `pt/face.py` cuts them into the head as triangles: a black glass visor and
   a glowing slit. 5,517 triangles, 1,843 of 2,048 node pairs, depth 16 of 16, same time a

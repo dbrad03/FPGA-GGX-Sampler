@@ -2,13 +2,16 @@
 """The live path tracer's board side: takes a scene and cameras from the network, runs
 frames back to back, sends the pictures.
 
-    sudo python3 sw/pt_server.py deploy/pt_166.bit        (PYNQ; loads the bitstream)
+    sudo python3 sw/pt_server.py deploy/pt_166.bit [MHZ]      (PYNQ; loads the bitstream)
+
+A lower clock than it was built for takes less power and gives fewer paths a frame.
 
 Two threads. One runs the tracer and never waits for the network; the other sends the
 newest whole picture, so a slow link skips pictures and not frames. The limit that shares
 out paths moves once a frame, by how far the last one was from its budget.
 """
 import json
+import math
 import select
 import socket
 import sys
@@ -26,16 +29,28 @@ START, CYCLES, PATHS, STATE_AT, PIC_AT, PIXELS, NAME, WORD, WORD_TO = 0, 1, 2, 3
 LONGEST = 64 << 20
 
 
+def clock_divider(built, wanted=None):
+    """Of the board's 1000 MHz, for the fastest clock that is neither above `wanted` nor what it was built for."""
+    mhz = min(built, wanted or built)
+    if not 20 <= mhz: raise SystemExit("a clock of 20 MHz or more, please")
+    return math.ceil(1000 / mhz - .01)
+
+
 class Board:
     """The real one. `regs` is pt_axi's registers, buffers are (array, physical address)."""
-    def __init__(self, bitfile):
+    def __init__(self, bitfile, mhz=None):
         from pynq import Clocks, Overlay, allocate
         about = json.loads(Path(bitfile).with_suffix(".json").read_text())
         if about["wns_ns"] < 0: raise SystemExit("this bitstream does not meet timing")
-        self.mhz = about["mhz"]
-        self.overlay = Overlay(str(bitfile))
-        Clocks.set_pl_clk(0, round(1000 / self.mhz), 1)         # someone may have left another
+        divider = clock_divider(about["mhz"], mhz)
+        self.mhz = 1000 / divider
+        self.overlay = Overlay(str(bitfile), download=False)
+        # Before the bitstream, not after: loading sets the clocks first, and a weak supply
+        # should not meet the design at full speed even for a moment.
+        self.overlay.clock_dict[0].update(enable=1, divisor0=divider, divisor1=1)
+        self.overlay.download()
         if abs(Clocks.fclk0_mhz - self.mhz) > .1: raise SystemExit(f"the clock is {Clocks.fclk0_mhz} MHz, not {self.mhz}")
+        print(f"{about['tag']} at {self.mhz:.1f} MHz", flush=True)
         self.regs = self.overlay.pt_0.mmio.array
         self.allocate = allocate
 
@@ -148,7 +163,7 @@ class Client:
                 self.tracer.start(view, picture)
                 cycles, paths = self.tracer.finish(view[2])
                 with self.lock:
-                    self.newest = picture, HEADER.pack(MAGIC, self.tracer.count, cycles, paths, self.tracer.limit, self.tracer.pixels * 4)
+                    self.newest = picture, HEADER.pack(MAGIC, self.tracer.count, cycles, paths, self.tracer.limit, round(self.tracer.board.mhz * 1000), self.tracer.pixels * 4)
                     self.lock.notify()
                 frames += 1
                 if frames == 300:
@@ -180,5 +195,5 @@ def serve(board, port=PORT, once=False):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2: raise SystemExit(__doc__)
-    serve(Board(sys.argv[1]))
+    if len(sys.argv) not in (2, 3): raise SystemExit(__doc__)
+    serve(Board(sys.argv[1], *map(float, sys.argv[2:])))

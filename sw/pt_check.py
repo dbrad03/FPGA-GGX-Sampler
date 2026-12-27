@@ -4,7 +4,7 @@
 On the PC, after `python sim/test_pt_frame.py --full --axi --frames 4 --out DIR`:
     python sw/pt_check.py make DIR pt/out/check.npz
 On the board:
-    sudo python3 sw/pt_check.py run deploy/pt_166.bit check.npz [ROUNDS]
+    sudo python3 sw/pt_check.py run deploy/pt_166.bit check.npz [ROUNDS [MHZ]]
 
 The simulation was compared with the model, so this compares the board with the model.
 The file holds the scene: it stays out of git.
@@ -70,7 +70,7 @@ def compare(board, path, rounds):
 
 if __name__ == "__main__":
     if len(sys.argv) == 4 and sys.argv[1] == "make": make(*sys.argv[2:])
-    elif len(sys.argv) in (4, 5) and sys.argv[1] == "run":
+    elif len(sys.argv) in (4, 5, 6) and sys.argv[1] == "run":
         from pt_server import Board
-        raise SystemExit(bool(compare(Board(sys.argv[2]), sys.argv[3], int(sys.argv[4]) if len(sys.argv) > 4 else 3)))
+        raise SystemExit(bool(compare(Board(sys.argv[2], *map(float, sys.argv[5:])), sys.argv[3], int(sys.argv[4]) if len(sys.argv) > 4 else 3)))
     else: raise SystemExit(__doc__)

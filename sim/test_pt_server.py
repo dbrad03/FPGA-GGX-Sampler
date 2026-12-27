@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import urllib.request
 from pathlib import Path
 
@@ -77,7 +78,33 @@ class Board:
         return b, where
 
 
+def clocks():
+    """The real Board, on a pretend library that notes what is set when."""
+    log = []
+
+    class Overlay:
+        def __init__(self, bit, download=True):
+            self.clock_dict = {0: {"enable": 1, "divisor0": 6, "divisor1": 1}, 1: {"enable": 0, "divisor0": 1, "divisor1": 1}}
+            self.pt_0 = types.SimpleNamespace(mmio=types.SimpleNamespace(array=None))
+            if download: self.download()
+
+        def download(self):
+            Clocks.fclk0_mhz = 1000 / (self.clock_dict[0]["divisor0"] * self.clock_dict[0]["divisor1"])
+            log.append(Clocks.fclk0_mhz)
+
+    class Clocks:
+        fclk0_mhz = 60.
+
+    sys.modules["pynq"] = types.SimpleNamespace(Overlay=Overlay, Clocks=Clocks, allocate=None)
+    for wanted, want in (None, 1000 / 6), (50, 50), (125, 125), (100, 100), (90, 1000 / 12), (166.667, 1000 / 6), (400, 1000 / 6):
+        log.clear()
+        board = pt_server.Board(proj / "deploy/pt_166.bit", wanted)
+        assert log == [board.mhz] and abs(board.mhz - want) < 1e-9, (wanted, log)
+    print("clocks: set before the bitstream, never above what it was built for")
+
+
 def main():
+    clocks()
     d = Path(tempfile.mkdtemp())
     subprocess.run([proj / "pt/preview", "--scene", proj / "pt/assets/seven_face.pts", "--spp", "5", "--budget", "13", "--move", "7", "--yaw", "50",
                     "--allocate", "weights", "--weights", proj / "pt/assets/seven_face.weights", "--dump-rtl", d / "dump", "--out", d / "x"], check=True, stdout=subprocess.DEVNULL)
@@ -109,6 +136,7 @@ def main():
     where = np.arange(640 * 360)
     for n in range(150):
         head = np.frombuffer(stream.read(16), "<u4")
+        assert abs(int(head[1]) - 16000) < 2 or abs(int(head[1]) - 24000) < 2                                  # microseconds: cycles at the clock it said
         picture = np.frombuffer(stream.read(640 * 360 * 4), "<u4")
         assert (picture & 0xffff == where & 0xffff).all(), "pixels out of place"
         assert (picture >> 24 == 255).all()
