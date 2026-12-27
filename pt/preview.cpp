@@ -16,6 +16,7 @@
 // --allocate even|noise|hero|weights|both   where each frame's paths go; see allocate()
 // --weights FILE   "PART WEIGHT" lines; PART is a material index, floor, sky or *
 //
+// --dump-rtl BASE   writes the scene memories and a sample of rays, for sim/
 // --check N --vectors FILE   also writes a sample of the triangle tests, for sim/
 //
 // It also counts what the hardware would do (box steps, triangle tests, stack
@@ -26,6 +27,7 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -40,7 +42,7 @@ struct SceneMaterial { float base[3], alpha, metal, emit[3]; };
 struct Corner { Vec3 n[3]; uint32_t mat; };
 
 struct Options {
-    std::string vectors, scene, out = "pt/out/preview", allocate = "even", weights;
+    std::string dump, vectors, scene, out = "pt/out/preview", allocate = "even", weights;
     int width = 640, height = 360, bounces = 2, frames = 1, first_index = 0, check = 0;
     std::vector<int> spp{64};
     double yaw = 24, pitch = 7, dist = 6.3, fov = 34, yaw_step = 0, lift = 0.10;
@@ -266,6 +268,38 @@ static void write_vector(const RayQ& r, const TriQ& t) {
     std::fprintf(vec_file, "%d %lld %lld %lld %lld %d %lld %d %d\n", e.hit, (long long)e.det, (long long)e.tn, (long long)e.u, (long long)e.v, h.hit, (long long)h.t, h.u, h.v);
 }
 
+// --dump-rtl: the scene memories and a sample of rays with their answers, for
+// sim/test_bvh_traverse.py. A child is {leaf, count - 1, index}: a leaf's index is its
+// first triangle in leaf order, an interior node's is its pair.
+static FILE* ray_file = nullptr;
+static std::vector<uint32_t> pair_of;
+
+static uint32_t child_ref(uint32_t n) {
+    const Node& c = bvh.nodes[n];
+    return c.is_leaf() ? 1u << 15 | (c.count - 1) << 13 | c.left_first : pair_of[n];
+}
+
+static bool dump_scene(const std::string& base) {
+    pair_of.assign(bvh.nodes.size(), 0);
+    uint32_t pairs = 0;
+    for (size_t i = 0; i < bvh.nodes.size(); ++i) if (!bvh.nodes[i].is_leaf()) pair_of[i] = pairs++;
+    FILE* f = std::fopen((base + "_nodes.txt").c_str(), "w");
+    if (!f) return false;
+    for (const Node& n : bvh.nodes) if (!n.is_leaf()) {
+        for (int hi = 0; hi < 2; ++hi) for (uint32_t c = n.left_first; c < n.left_first + 2; ++c) for (int a = 0; a < 3; ++a)
+            std::fprintf(f, "%d ", hi ? qs.boxes[c].hi[a] : qs.boxes[c].lo[a]);
+        std::fprintf(f, "%u %u\n", child_ref(n.left_first), child_ref(n.left_first + 1));
+    }
+    std::fclose(f);
+    if (!(f = std::fopen((base + "_tris.txt").c_str(), "w"))) return false;
+    for (uint32_t p : bvh.prim_index) {
+        for (const int32_t* v : {triq[p].v0, triq[p].e1, triq[p].e2}) std::fprintf(f, "%d %d %d ", v[0], v[1], v[2]);
+        std::fputc('\n', f);
+    }
+    std::fclose(f);
+    return (ray_file = std::fopen((base + "_rays.txt").c_str(), "w")) != nullptr;
+}
+
 static Surface trace_hw(const Ray& r, Stats& st) {
     const QuantFormat& f = qs.fmt;
     const double one = std::ldexp(1.0, TRI_W), inf_t = std::ldexp(1.0, 3);
@@ -275,12 +309,15 @@ static Surface trace_hw(const Ray& r, Stats& st) {
         rq.d[a] = int32_t(std::llround(r.d[a] * std::ldexp(1.0, DIR_W)));
     }
     int64_t best = int64_t(inf_t * std::ldexp(1.0, T_FRAC)) - 1;
-    Surface s; TriHit bh;
+    Surface s; TriHit bh; uint32_t slot = 0;
+    const uint64_t steps0 = st.steps, tris0 = st.tris;
     auto box_t = [&] {   // T_FRAC -> the box test's t, rounded up
         return std::min(f.t_max_q(), shr_ceil(best, T_FRAC - f.t_frac));
     };
     QuantRay q = quantize_ray(r, qs, INF);
     st.origin_oob += q.origin_out_of_range;
+    // The box test's origin is the triangle test's, rounded: one origin per ray.
+    for (int a = 0; a < 3; ++a) q.o[a] = (rq.o[a] + 2) >> 2;
     auto refresh = [&] { q.t_max = box_t(); q.drift = shr_ceil(q.t_max, f.t_frac + f.invd_int - f.coord_w); };
     refresh();
     if (!slab_q(q, qs.boxes[0], f).hit) { st.culled++; return s; }
@@ -294,7 +331,7 @@ static Surface trace_hw(const Ray& r, Stats& st) {
                 uint32_t p = bvh.prim_index[n.left_first + i]; st.tris++;
                 TriHit h = tri_q(rq, triq[p], best, st.w);
                 if (vec_file && st.tris % 23 == 0) write_vector(rq, triq[p]);
-                if (h.hit) { best = h.t; bh = h; s.tri = int(p); }
+                if (h.hit) { best = h.t; bh = h; s.tri = int(p); slot = n.left_first + i; }
             }
             refresh();
         } else {
@@ -313,6 +350,11 @@ static Surface trace_hw(const Ray& r, Stats& st) {
         }
     }
 done:
+    if (ray_file && st.rays % 97 == 0) {
+        static std::mutex m; std::lock_guard<std::mutex> lock(m);
+        for (int a = 0; a < 3; ++a) std::fprintf(ray_file, "%d %d %d %d %lld ", rq.o[a], rq.d[a], q.invd[a], q.degen[a], (long long)q.eps[a]);
+        std::fprintf(ray_file, "%d %lld %u %d %d %d %d\n", s.tri >= 0, s.tri >= 0 ? (long long)best : 0, slot, bh.u, bh.v, int(st.steps - steps0), int(st.tris - tris0));
+    }
     if (s.tri >= 0) {
         s.t = best / (std::ldexp(1.0, T_FRAC) * qs.scale);
         s.u = bh.u / double(1 << UV_W); s.v = bh.v / double(1 << UV_W);
@@ -642,6 +684,7 @@ int main(int argc, char** argv) {
         else if (a == "--check") opt.check = std::stoi(next());
         else if (a == "--allocate") opt.allocate = next();
         else if (a == "--weights") opt.weights = next();
+        else if (a == "--dump-rtl") opt.dump = next();
         else if (a == "--vectors") opt.vectors = next();
         else if (a == "--raw") opt.raw = true;
         else if (a == "--spp") {
@@ -659,6 +702,10 @@ int main(int argc, char** argv) {
     std::printf("%s: %zu triangles, %zu node pairs, depth %u, largest leaf %zu\n", opt.hw ? "hw" : "ref", mesh.tris.size(), pairs, bvh.stats.max_depth, big);
 
     if (!opt.vectors.empty() && !(vec_file = std::fopen(opt.vectors.c_str(), "w"))) { std::perror(opt.vectors.c_str()); return 1; }
+    if (!opt.dump.empty()) {
+        if (!opt.hw || pairs > 8192 || mesh.tris.size() > 8192 || big > 4 || bvh.stats.max_depth > 16) { std::fprintf(stderr, "the scene does not fit the RTL's memories\n"); return 1; }
+        if (!dump_scene(opt.dump)) { std::perror(opt.dump.c_str()); return 1; }
+    }
     if (opt.check) { int bad = self_check(opt.check); if (vec_file) std::fclose(vec_file); return bad; }
 
     auto t0 = std::chrono::steady_clock::now();
@@ -676,9 +723,10 @@ int main(int argc, char** argv) {
     std::printf("per frame (1 path/pixel): %.0f rays, %.0f culled at the root, %.0f Commands (%.0f matte)\n", s.rays / fr, s.culled / fr, s.commands / fr, s.matte / fr);
     std::printf("per traversed ray: %.1f box steps, %.1f triangle tests; deepest stack %d\n",
                 double(s.steps) / (s.rays - s.culled), double(s.tris) / (s.rays - s.culled), s.stack);
-    // One step or test a clock; 31 clocks a glossy Command, and matte ones ride along.
-    double khz = 1e6 / 6, box = s.steps / fr / khz, tri = s.tris / fr / khz, cmd = (s.commands - s.matte) / fr * 31 / khz;
+    // One step or test a clock; 17 clocks a glossy Command, and matte ones ride along.
+    double khz = 1e6 / 6, box = s.steps / fr / khz, tri = s.tris / fr / khz, cmd = (s.commands - s.matte) / fr * 17 / khz;
     std::printf("floor on frame time at 166.667 MHz: box %.1f ms, triangles %.1f ms, Commands %.1f ms\n", box, tri, cmd);
     if (opt.hw) std::printf("operand bits: s %d, e %d, d %d, p/q %d, sums %d; origins out of range %llu\n", bits(s.w.s), bits(s.w.e), bits(s.w.d), bits(s.w.pq), bits(s.w.acc), (unsigned long long)s.origin_oob);
+    if (ray_file) std::fclose(ray_file);
     std::printf("%.1f s on this CPU\n", sec);
 }

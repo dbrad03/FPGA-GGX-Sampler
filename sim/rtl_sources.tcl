@@ -29,6 +29,16 @@ set RTL_SOURCES(axis_bvh_slab2) [list \
   $_rtl_dir/axis_bvh_slab2.sv \
 ]
 
+set RTL_SOURCES(axis_bvh_traverse) [list \
+  $_rtl_dir/ggx_latency_pkg.sv \
+  $_rtl_dir/delay_line.sv \
+  $_rtl_dir/fifo_lutram.sv \
+  $_rtl_dir/axis_bvh_slab2.sv \
+  $_rtl_dir/axis_bvh_tri.sv \
+  $_rtl_dir/axis_bvh_tri_div.sv \
+  $_rtl_dir/axis_bvh_traverse.sv \
+]
+
 set RTL_SOURCES(axis_bvh_tri) [list \
   $_rtl_dir/ggx_latency_pkg.sv \
   $_rtl_dir/delay_line.sv \
@@ -62,6 +72,7 @@ set RTL_SOURCES(axis_fixed_inv_sqrt) [list \
 
 set RTL_SOURCES(axis_fixed_inv_sqrt_folded) [list \
   $_rtl_dir/ggx_latency_pkg.sv \
+  $_rtl_dir/fifo_lutram.sv \
   $_rtl_dir/axis_fixed_inv_sqrt_folded.sv \
 ]
 
@@ -101,6 +112,7 @@ set RTL_SOURCES(axis_ggx_control) [list \
   $_rtl_dir/axis_fixed_sqrt.sv \
   $_rtl_dir/axis_fixed_div.sv \
   $_rtl_dir/axis_fixed_inv_sqrt_nodsp.sv \
+  $_rtl_dir/fifo_lutram.sv \
   $_rtl_dir/axis_fixed_inv_sqrt_folded.sv \
   $_rtl_dir/axis_sobol2d_stateless.sv \
   $_rtl_dir/axis_nested_uniform_scramble.sv \
@@ -124,6 +136,7 @@ set RTL_SOURCES(axis_ggx_control_dma_wrapper) [list \
   $_rtl_dir/axis_fixed_sqrt.sv \
   $_rtl_dir/axis_fixed_div.sv \
   $_rtl_dir/axis_fixed_inv_sqrt_nodsp.sv \
+  $_rtl_dir/fifo_lutram.sv \
   $_rtl_dir/axis_fixed_inv_sqrt_folded.sv \
   $_rtl_dir/axis_sobol2d_stateless.sv \
   $_rtl_dir/axis_nested_uniform_scramble.sv \
@@ -139,6 +152,7 @@ set RTL_SOURCES(axis_ggx_event_basis) [list \
   $_rtl_dir/axis_fixed_sqrt.sv \
   $_rtl_dir/axis_fixed_div.sv \
   $_rtl_dir/axis_fixed_inv_sqrt_nodsp.sv \
+  $_rtl_dir/fifo_lutram.sv \
   $_rtl_dir/axis_fixed_inv_sqrt_folded.sv \
 ]
 
@@ -158,6 +172,7 @@ set RTL_SOURCES(axis_ggx_reproject_normalize) [list \
   $_rtl_dir/axis_fixed_sqrt.sv \
   $_rtl_dir/axis_fixed_div.sv \
   $_rtl_dir/axis_fixed_inv_sqrt_nodsp.sv \
+  $_rtl_dir/fifo_lutram.sv \
   $_rtl_dir/axis_fixed_inv_sqrt_folded.sv \
   $_rtl_dir/axis_fixed_norm3.sv \
 ]

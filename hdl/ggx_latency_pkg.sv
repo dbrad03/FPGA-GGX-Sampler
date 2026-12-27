@@ -177,9 +177,9 @@ package ggx_latency_pkg;
   //   00p  operand registers the DSPs absorb as AREG/BREG
   //   mul  the 12 products, plus the degenerate-axis compares beside them
   //   sat  directed shift, per-axis EPS, saturate into the t range
-  //   red  reduce across the three axes
+  //   red  reduce across the three axes, two stages
   //   m00  output register
-  localparam int BVH_SLAB2_LATENCY = 7;
+  localparam int BVH_SLAB2_LATENCY = 8;
 
   //--------------------------------------------------------------------------
   // Elastic buffers

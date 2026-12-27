@@ -48,6 +48,14 @@ SOURCES = {
     "axis_bvh_tri_div": _hdl(
         "axis_bvh_tri_div.sv",
     ),
+    "axis_bvh_traverse": _hdl(
+        "delay_line.sv",
+        "fifo_lutram.sv",
+        "axis_bvh_slab2.sv",
+        "axis_bvh_tri.sv",
+        "axis_bvh_tri_div.sv",
+        "axis_bvh_traverse.sv",
+    ),
     "axis_bvh_slab2": _hdl(
         "axis_bvh_slab2.sv",
     ),
@@ -64,6 +72,7 @@ SOURCES = {
         "axis_fixed_inv_sqrt.sv",
     ),
     "axis_fixed_inv_sqrt_folded": _hdl(
+        "fifo_lutram.sv",
         "axis_fixed_inv_sqrt_folded.sv",
     ),
     "axis_fixed_inv_sqrt_nodsp": _hdl(
@@ -95,6 +104,7 @@ SOURCES = {
         "axis_fixed_sqrt.sv",
         "axis_fixed_div.sv",
         "axis_fixed_inv_sqrt_nodsp.sv",
+        "fifo_lutram.sv",
         "axis_fixed_inv_sqrt_folded.sv",
         "axis_sobol2d_stateless.sv",
         "axis_nested_uniform_scramble.sv",
@@ -107,6 +117,7 @@ SOURCES = {
         "axis_fixed_sqrt.sv",
         "axis_fixed_div.sv",
         "axis_fixed_inv_sqrt_nodsp.sv",
+        "fifo_lutram.sv",
         "axis_fixed_inv_sqrt_folded.sv",
     ),
     "axis_ggx_projected_area": _hdl(
@@ -122,6 +133,7 @@ SOURCES = {
         "axis_fixed_sqrt.sv",
         "axis_fixed_div.sv",
         "axis_fixed_inv_sqrt_nodsp.sv",
+        "fifo_lutram.sv",
         "axis_fixed_inv_sqrt_folded.sv",
         "axis_fixed_norm3.sv",
     ),

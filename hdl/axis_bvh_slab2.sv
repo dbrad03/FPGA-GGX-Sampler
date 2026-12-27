@@ -111,6 +111,10 @@ module axis_bvh_slab2 #
     // Integer bits of t INCLUDING sign. t reaches sqrt(3) crossing the unit
     // cube and further from an origin outside it.
     parameter integer T_INT    = 4,
+    // 0: the ray context is loaded once and held, one ray at a time.
+    // 1: s_ray_tdata travels with every box beat, so each beat may be another ray.
+    //    s_ray_tvalid is then unused.
+    parameter integer RAY_PER_BEAT = 0,
 
     // ------------------------------------------------------------------------
     // Derived. NOT independently choosable -- every one is a consequence of the
@@ -193,7 +197,7 @@ module axis_bvh_slab2 #
   // The package defines this block's depth. It has a fixed structural depth so
   // it cannot size itself from the package the way sqrt and div do; it checks
   // against it instead. See docs/adr/0002-latency-package-is-law.md.
-  localparam int DATA_PATH_DEPTH = 7;
+  localparam int DATA_PATH_DEPTH = 8;
   initial begin
     if (DATA_PATH_DEPTH != ggx_latency_pkg::BVH_SLAB2_LATENCY)
       $fatal(1, "axis_bvh_slab2: this block is %0d register stages deep but \
@@ -280,6 +284,43 @@ bits; the directed rounding has nothing to round.", T_FRAC, COORD_W + INVD_FRAC)
   end
 
   // --------------------------------------------------------------------------
+  // The context as each stage sees it: held registers, or a copy that moves with
+  // the beat.
+  // --------------------------------------------------------------------------
+  wire                      c0_neg  [0:2];
+  wire signed [O_W-1:0]     c1_o    [0:2];
+  wire signed [INVD_W-1:0]  c2_invd [0:2];
+  wire                      c2_degen[0:2];
+  wire signed [C_W-1:0]     c2_cnear[0:2];
+  wire signed [C_W-1:0]     c2_cfar [0:2];
+  generate
+    for (gi = 0; gi < 3; gi = gi + 1) begin : g_ctx
+      if (RAY_PER_BEAT) begin : g_moving
+        logic signed [O_W-1:0]    o_a;
+        logic signed [INVD_W-1:0] invd_a, invd_b;
+        logic                     degen_a, degen_b;
+        logic [EPS_W-1:0]         eps_a;
+        logic signed [C_W-1:0]    cnear_b, cfar_b;
+        always_ff @(posedge s00_axis_aclk) if (pipe_en) begin
+          o_a <= ray_o_in[gi]; invd_a <= ray_invd_in[gi]; degen_a <= ray_degen_in[gi]; eps_a <= ray_eps_in[gi];
+          invd_b <= invd_a; degen_b <= degen_a;
+          cnear_b <= -C_W'({eps_a, {T_SHIFT{1'b0}}});
+          cfar_b  <=  C_W'({eps_a, {T_SHIFT{1'b1}}});
+        end
+        assign c0_neg[gi] = ray_invd_in[gi][INVD_W-1];
+        assign c1_o[gi] = o_a;
+        assign c2_invd[gi] = invd_b;   assign c2_degen[gi] = degen_b;
+        assign c2_cnear[gi] = cnear_b; assign c2_cfar[gi] = cfar_b;
+      end else begin : g_held
+        assign c0_neg[gi] = ray_invd[gi][INVD_W-1];
+        assign c1_o[gi] = ray_o[gi];
+        assign c2_invd[gi] = ray_invd[gi];   assign c2_degen[gi] = ray_degen[gi];
+        assign c2_cnear[gi] = ray_cnear[gi]; assign c2_cfar[gi] = ray_cfar[gi];
+      end
+    end
+  endgenerate
+
+  // --------------------------------------------------------------------------
   // Input unpack
   // --------------------------------------------------------------------------
   // Six slabs per beat: box b, axis a, indexed [b*3+a].
@@ -339,7 +380,7 @@ bits; the directed rounding has nothing to round.", T_FRAC, COORD_W + INVD_FRAC)
         s0_drift <= DIFF_W'(drift_ceil);
         for (i = 0; i < NSLAB; i = i + 1) begin
           // i % 3 is the axis; inv_dir's sign is a ray constant.
-          if (ray_invd[i % 3][INVD_W-1]) begin
+          if (c0_neg[i % 3]) begin
             s0_near[i] <= box_hi_in[i];
             s0_far[i]  <= box_lo_in[i];
           end else begin
@@ -379,8 +420,8 @@ bits; the directed rounding has nothing to round.", T_FRAC, COORD_W + INVD_FRAC)
         s1_t_max <= s0_t_max;
         s1_drift <= s0_drift;
         for (i = 0; i < NSLAB; i = i + 1) begin
-          s1_near[i] <= DIFF_W'($signed({1'b0, s0_near[i]})) - DIFF_W'(ray_o[i % 3]);
-          s1_far[i]  <= DIFF_W'($signed({1'b0, s0_far[i]}))  - DIFF_W'(ray_o[i % 3]);
+          s1_near[i] <= DIFF_W'($signed({1'b0, s0_near[i]})) - DIFF_W'(c1_o[i % 3]);
+          s1_far[i]  <= DIFF_W'($signed({1'b0, s0_far[i]}))  - DIFF_W'(c1_o[i % 3]);
         end
       end
     end
@@ -427,10 +468,10 @@ bits; the directed rounding has nothing to round.", T_FRAC, COORD_W + INVD_FRAC)
         for (i = 0; i < NSLAB; i = i + 1) begin
           s2_near[i]  <= s1_near[i];
           s2_far[i]   <= s1_far[i];
-          s2_invd[i]  <= ray_invd[i % 3];
-          s2_degen[i] <= ray_degen[i % 3];
-          s2_cnear[i] <= ray_cnear[i % 3];
-          s2_cfar[i]  <= ray_cfar[i % 3];
+          s2_invd[i]  <= c2_invd[i % 3];
+          s2_degen[i] <= c2_degen[i % 3];
+          s2_cnear[i] <= c2_cnear[i % 3];
+          s2_cfar[i]  <= c2_cfar[i % 3];
         end
       end
     end
@@ -559,61 +600,38 @@ bits; the directed rounding has nothing to round.", T_FRAC, COORD_W + INVD_FRAC)
   // STAGE red -- reduce across the three axes
   // --------------------------------------------------------------------------
   // t0 starts at 0 because a ray starts at its origin; t1 starts at the cull
-  // distance. Two 4-way reductions per box, at T_W.
-  logic                  s5_valid;
-  logic signed [T_W-1:0] s5_t0 [0:1];
-  logic signed [T_W-1:0] s5_t1 [0:1];
+  // distance. Two 4-way reductions per box, at T_W, in two stages: as one stage they
+  // were this block's critical path however they were written, -0.947 ns at 5 ns and
+  // the traversal unit's only miss at 6 ns.
+  logic                  s5_valid, s6_valid;
+  logic signed [T_W-1:0] s5_t0a [0:1], s5_t0b [0:1], s6_t0 [0:1];
+  logic signed [T_W-1:0] s5_t1a [0:1], s5_t1b [0:1], s6_t1 [0:1];
 
-  // These are accumulator CHAINS, and that is deliberate and measured.
-  //
-  // After the post-adder fold moved the critical path here, the obvious next
-  // move looked like rebalancing: `m = d; if (a<m) m = a; ...` is three
-  // comparators deep, and `min(min(a,b), min(c,d))` is two, for the same
-  // comparator count. Measured, the tree was WORSE -- WNS -0.947 -> -1.086 at
-  // PerformanceOptimized/Explore/Explore, with TNS -80 -> -144. Vivado was
-  // already restructuring the chain into something better than the tree form
-  // lets it build, and the explicit pairing took that freedom away.
-  //
-  // The regression is stated rather than offset: the tree won on nothing that
-  // matters, and WNS is the bar. Row recorded in sim/results/axis_bvh_slab2_ooc.csv
-  // under the note "reduction rebalanced from a chain to a tree".
-  function automatic logic signed [T_W-1:0] max3_lo(input logic signed [T_W-1:0] a,
-                                                    input logic signed [T_W-1:0] b,
-                                                    input logic signed [T_W-1:0] c);
-    logic signed [T_W-1:0] m;
-    m = '0;                      // t0 starts at the ray origin
-    if (a > m) m = a;
-    if (b > m) m = b;
-    if (c > m) m = c;
-    return m;
+  function automatic logic signed [T_W-1:0] max2(input logic signed [T_W-1:0] a, input logic signed [T_W-1:0] b);
+    return a > b ? a : b;
   endfunction
-
-  function automatic logic signed [T_W-1:0] min3_hi(input logic signed [T_W-1:0] a,
-                                                    input logic signed [T_W-1:0] b,
-                                                    input logic signed [T_W-1:0] c,
-                                                    input logic signed [T_W-1:0] d);
-    logic signed [T_W-1:0] m;
-    m = d;                       // t1 starts at the cull distance
-    if (a < m) m = a;
-    if (b < m) m = b;
-    if (c < m) m = c;
-    return m;
+  function automatic logic signed [T_W-1:0] min2(input logic signed [T_W-1:0] a, input logic signed [T_W-1:0] b);
+    return a < b ? a : b;
   endfunction
 
   always_ff @(posedge s00_axis_aclk) begin
     if (s00_axis_aresetn == 0) begin
       s5_valid <= 1'b0;
+      s6_valid <= 1'b0;
       for (i = 0; i < 2; i = i + 1) begin
-        s5_t0[i] <= '0;
-        s5_t1[i] <= '0;
+        s5_t0a[i] <= '0; s5_t0b[i] <= '0; s6_t0[i] <= '0;
+        s5_t1a[i] <= '0; s5_t1b[i] <= '0; s6_t1[i] <= '0;
       end
     end else if (pipe_en) begin
       s5_valid <= s4_valid;
-      if (s4_valid) begin
-        for (i = 0; i < 2; i = i + 1) begin
-          s5_t0[i] <= max3_lo(s4_near[i*3+0], s4_near[i*3+1], s4_near[i*3+2]);
-          s5_t1[i] <= min3_hi(s4_far[i*3+0], s4_far[i*3+1], s4_far[i*3+2], s4_t_max);
-        end
+      s6_valid <= s5_valid;
+      for (i = 0; i < 2; i = i + 1) begin
+        s5_t0a[i] <= max2(s4_near[i*3+0], T_W'(0));
+        s5_t0b[i] <= max2(s4_near[i*3+1], s4_near[i*3+2]);
+        s5_t1a[i] <= min2(s4_far[i*3+0], s4_t_max);
+        s5_t1b[i] <= min2(s4_far[i*3+1], s4_far[i*3+2]);
+        s6_t0[i]  <= max2(s5_t0a[i], s5_t0b[i]);
+        s6_t1[i]  <= min2(s5_t1a[i], s5_t1b[i]);
       end
     end
   end
@@ -629,20 +647,20 @@ bits; the directed rounding has nothing to round.", T_FRAC, COORD_W + INVD_FRAC)
   // the model returns zero there and a block that returned stale reduction
   // state instead would be bit-exact only on the cases anyone bothered to look
   // at.
-  wire hit0 = s5_t0[0] <= s5_t1[0];
-  wire hit1 = s5_t0[1] <= s5_t1[1];
-  wire near_is_1 = hit1 && (!hit0 || (s5_t0[1] < s5_t0[0]));
+  wire hit0 = s6_t0[0] <= s6_t1[0];
+  wire hit1 = s6_t0[1] <= s6_t1[1];
+  wire near_is_1 = hit1 && (!hit0 || (s6_t0[1] < s6_t0[0]));
 
   always_ff @(posedge s00_axis_aclk) begin
     if (s00_axis_aresetn == 0) begin
       m00_axis_tvalid <= 1'b0;
       m00_axis_tdata  <= '0;
     end else if (pipe_en) begin
-      m00_axis_tvalid <= s5_valid;
-      if (s5_valid) begin
+      m00_axis_tvalid <= s6_valid;
+      if (s6_valid) begin
         m00_axis_tdata <= M00_W'({near_is_1,
-                                  hit1, hit1 ? s5_t0[1] : T_W'(0),
-                                  hit0, hit0 ? s5_t0[0] : T_W'(0)});
+                                  hit1, hit1 ? s6_t0[1] : T_W'(0),
+                                  hit0, hit0 ? s6_t0[0] : T_W'(0)});
       end
     end
   end
