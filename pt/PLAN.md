@@ -24,9 +24,6 @@ and for the tracer if it closes there, else 142.857.
 2. [ ] The sampler alone on the board, after item 1: the golden Commands on
        `ggx_2clk_125_166_btt20_i17`, then matte and start-index Commands against words
        from simulation, then the real cycle cost of short Commands. Held like item 1.
-3. [ ] A smaller picture on the wire, in case the ARM cannot send 442 Mbit/s: the fourth
-       byte is empty, and three quarters of the pixels or fewer change in a frame.
-       Measure in numpy what packing saves and what it costs an ARM.
 
 ## Questions, with what I am doing meanwhile
 
@@ -43,6 +40,13 @@ and for the tracer if it closes there, else 142.857.
 
 ## Done
 
+- 2026-12-27 **Less than half on the wire, and nothing lost.** Only 20 to 42% of the pixels
+  get a path in a frame at 13 ms, so the board sends a bit for each pixel and the colours
+  of those that changed since the last picture *sent*: 102 to 200 Mbit/s at 60 a second,
+  not 442. To the bit in `test_pt_server.py`, with pictures skipped by a slow link. The
+  board's link is a gigabit; what finding the changes costs its ARM (1 ms on this PC) is
+  not known: the server prints it. 16 bits a pixel with a dither would save more and cost
+  up to 9% in error; not taken.
 - 2026-12-27 `sw/pt_deploy.sh` rehearsed on a pretend board behind a real sshd: damaged and
   broken-off copies, restarts at two moments, a wrong password and a wrong pixel all end as
   they should, with nothing loaded where nothing should be. One fault found and fixed:

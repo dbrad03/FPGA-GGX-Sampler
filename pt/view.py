@@ -17,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-from board import (HEADER, MAGIC, MESSAGE, PORT, SCENE, VIEW, VIEW_TAIL, WORDS, camera_words, load_scene, places, receive)
+from board import (HEADER, MAGIC, MESSAGE, PORT, SCENE, VIEW, VIEW_TAIL, WORDS, camera_words, change, load_scene, places, receive)
 
 STILL = 4080               # paths a pixel's past may count for on the chip. While the camera moves none: view.html follows it
 
@@ -42,12 +42,13 @@ class Screen:
         self.say(VIEW, words.tobytes() + VIEW_TAIL.pack(STILL if still else 0, self.budget, struct.pack("<4f", yaw, pitch, dist, still)))
 
     def listen(self):
-        picture = np.zeros(640 * 360, "<u4")
+        picture, shown = np.zeros(640 * 360, "<u4"), np.zeros(self.where.size, "<u4")
         try:
             while True:
                 magic, frame, cycles, paths, limit, khz, n, note = HEADER.unpack(receive(self.link, HEADER.size))
-                if magic != MAGIC or n != self.where.size * 4: raise ConnectionError("not a picture")
-                picture[self.where] = np.frombuffer(receive(self.link, n), "<u4") | 0xff000000
+                if magic != MAGIC or n > self.where.size * 5: raise ConnectionError("not a picture")
+                change(shown, receive(self.link, n))
+                picture[self.where] = shown | 0xff000000
                 with self.fresh:
                     self.newest = np.array([frame, cycles * 1000 // max(1, khz), paths, limit], "<u4").tobytes() + note + picture.tobytes()
                     self.number += 1

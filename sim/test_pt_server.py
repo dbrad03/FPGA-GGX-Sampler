@@ -15,6 +15,7 @@ import tempfile
 import threading
 import time
 import types
+import zlib
 import urllib.request
 from pathlib import Path
 
@@ -35,7 +36,7 @@ class Registers:
     def __init__(self, board):
         self.board, self.reg, self.until, self.started = board, [0] * 16, 0, []
         self.reg[6] = 0x50543031
-        self.mem = {}
+        self.mem, self.sums = {}, []
 
     def __getitem__(self, i):
         if i == 0: return int(time.monotonic() < self.until)
@@ -55,7 +56,11 @@ class Registers:
             order = self.board.order
             n = len(self.started)
             here = places(order)
-            picture.view("<u4")[:] = (here & 0xffff) | (n & 0xff) << 16
+            # like the tracer, a frame changes some pixels and leaves the others
+            some = (here * 7 + n * 13) % 97 < 40
+            self.painted = np.where(some, (here * 31 + n * 977) & 0xffffff, self.painted) if n > 1 else here & 0xffffff
+            picture.view("<u4")[:] = self.painted
+            self.sums.append(zlib.crc32(self.painted.astype("<u4")))
 
 
 class Buffer(np.ndarray):
@@ -123,6 +128,14 @@ def main():
     server = threading.Thread(target=pt_server.serve, args=(board, 5199, True), daemon=True)
     server.start()
     time.sleep(.3)
+    slow, arrived, receive = threading.Event(), [], view.receive
+
+    def dawdle(link, n):
+        data = receive(link, n)
+        if n == view.HEADER.size: arrived.append(view.HEADER.unpack(data)[1])
+        if slow.is_set(): time.sleep(.03)
+        return data
+    view.receive = dawdle
     link = socket.create_connection(("127.0.0.1", 5199))
     screen = view.Screen(link, d / "scene.ptb", 16.)
     threading.Thread(target=screen.listen, daemon=True).start()
@@ -134,23 +147,22 @@ def main():
 
     stream = urllib.request.urlopen(url + "/frames")
     seen, cameras, began = [], [], time.monotonic()
-    where = np.arange(640 * 360)
+    where = places(about["order"])
     for n in range(150):
+        slow.set() if 80 <= n < 100 else slow.clear()
         head = np.frombuffer(stream.read(32), "<u4")
         assert abs(int(head[1]) - 16000) < 2 or abs(int(head[1]) - 24000) < 2                                  # microseconds: cycles at the clock it said
         picture = np.frombuffer(stream.read(640 * 360 * 4), "<u4")
-        assert (picture & 0xffff == where & 0xffff).all(), "pixels out of place"
         assert (picture >> 24 == 255).all()
         cameras.append(tuple(head[4:8].view("<f4")))
-        numbers = np.unique(picture >> 16 & 255)
-        assert len(numbers) == 1, "a picture torn between two frames"
-        assert numbers[0] == head[0] & 255, "a header with another picture"
+        assert zlib.crc32(picture[where] & 0xffffff) == board.regs.sums[head[0] - 1], "not the picture of that frame, to the bit"
         seen.append(int(head[0]))
         if n == 50:
             urllib.request.urlopen(urllib.request.Request(url + "/view", json.dumps({"yaw": 36, "pitch": 7, "dist": 6.3, "still": False}).encode()))
             board.regs.mem["cycles"] = 4000000                                  # 24 ms: too slow
     print(f"{len(seen)} pictures, {len(seen) / (time.monotonic() - began):.0f} a second, of {len(board.regs.started)} frames")
     assert seen == sorted(set(seen))
+    assert max(np.diff(arrived)) > 2, "the board skipped no picture, so that is not tested"
     was = np.float32(24), 7, np.float32(6.3), 1
     new = np.float32(36), 7, np.float32(6.3), 0
     turn = cameras.index(new)                                                   # each picture says which camera it is from

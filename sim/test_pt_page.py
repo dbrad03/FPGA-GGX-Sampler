@@ -24,7 +24,7 @@ import numpy as np
 proj = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(proj / "pt")]
 import view                                                                     # noqa: E402
-from board import HEADER, MAGIC, encode, load_scene, places                     # noqa: E402
+from board import HEADER, MAGIC, changes, encode, load_scene, places                     # noqa: E402
 from follow import FRAME, Follow, smooth                                        # noqa: E402
 
 CHROME = os.environ.get("CHROME", "/mnt/c/Program Files/Google/Chrome/Application/chrome.exe")
@@ -58,10 +58,12 @@ def main():
         link, _ = door.accept()
         threading.Thread(target=lambda: [None for _ in iter(lambda: link.recv(1 << 20), b"")], daemon=True).start()
         watching.wait()
+        shown = np.full(order.size, 0xffffffff, "<u4")
         for n, f in enumerate(tape, 1):
             still = n > FRAMES - STAND
             colours = encode(f["light"]).astype("<u4").reshape(-1, 3)
-            picture = (colours[:, 0] | colours[:, 1] << 8 | colours[:, 2] << 16)[order].astype("<u4").tobytes()
+            picture = (colours[:, 0] | colours[:, 1] << 8 | colours[:, 2] << 16)[order].astype("<u4")
+            picture = b"".join(x.tobytes() for x in changes(picture, shown))
             note = struct.pack("<4f", YAW - max(0, FRAMES - STAND - n) * STEP, 7, 6.3, still)
             link.sendall(HEADER.pack(MAGIC, n, 2166667, int(f["paths"].sum()), 256, 166667, len(picture), note) + picture)
             with news:                                                          # every picture must be seen

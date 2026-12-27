@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pt"))
-from board import (FRAME, HEADER, MAGIC, MESSAGE, PORT, SCENE, VIEW, VIEW_TAIL, VIEW_WORDS, WORDS, frame_word, host_word,  # noqa: E402
+from board import (FRAME, HEADER, MAGIC, MESSAGE, PORT, SCENE, VIEW, VIEW_TAIL, VIEW_WORDS, WORDS, changes, frame_word, host_word,  # noqa: E402
                    receive)
 
 START, CYCLES, PATHS, STATE_AT, PIC_AT, PIXELS, NAME, WORD, WORD_TO = 0, 1, 2, 3, 4, 5, 6, 8, 15      # registers of pt_axi
@@ -123,6 +123,7 @@ class Client:
         self.link, self.tracer = link, tracer
         self.lock = threading.Condition()
         self.view = self.newest = self.sending = None
+        self.spent = self.sent = self.pictures = 0
         self.open = True
 
     def message(self):
@@ -138,18 +139,27 @@ class Client:
         else: raise ConnectionError(f"a message of kind {kind}")
 
     def send(self):
+        shown = None
         try:
             while True:
                 with self.lock:
                     self.sending = None
                     self.lock.wait_for(lambda: self.newest or not self.open)
                     if not self.open: return
-                    (picture, head), self.newest = self.newest, None
+                    (picture, head, note), self.newest = self.newest, None
                     self.sending = picture
                 pixels = self.tracer.pictures[picture][0]
                 pixels.invalidate()
-                self.link.sendall(head)
-                self.link.sendall(memoryview(pixels))
+                began = time.monotonic()
+                new = np.asarray(pixels).view("<u4")
+                if shown is None: shown = ~new                    # all of the first
+                which, colours = changes(new, shown)
+                self.spent += time.monotonic() - began
+                self.sent += which.nbytes + colours.nbytes
+                self.pictures += 1
+                self.link.sendall(HEADER.pack(*head, which.nbytes + colours.nbytes, note))
+                self.link.sendall(which)
+                self.link.sendall(colours)
         except OSError:
             self.open = False
 
@@ -167,12 +177,15 @@ class Client:
                 self.tracer.start(view, picture)
                 cycles, paths = self.tracer.finish(view[2])
                 with self.lock:
-                    self.newest = picture, HEADER.pack(MAGIC, self.tracer.count, cycles, paths, self.tracer.limit, round(self.tracer.board.mhz * 1000), self.tracer.pixels * 4, view[3])
+                    self.newest = picture, (MAGIC, self.tracer.count, cycles, paths, self.tracer.limit, round(self.tracer.board.mhz * 1000)), view[3]
                     self.lock.notify()
                 frames += 1
                 if frames == 300:
                     now = time.monotonic()
                     print(f"{300 / (now - since):.1f} frames a second; the last took {cycles / self.tracer.board.mhz / 1e3:.2f} ms for {paths} paths", flush=True)
+                    n = max(1, self.pictures)
+                    print(f"    {n / (now - since):.1f} pictures a second sent, {self.sent / n / 1e3:.0f} kB each, {self.spent / n * 1e3:.2f} ms to find what changed", flush=True)
+                    self.spent = self.sent = self.pictures = 0
                     frames, since = 0, now
         except (ConnectionError, OSError) as e:
             print(f"client gone: {e}", flush=True)

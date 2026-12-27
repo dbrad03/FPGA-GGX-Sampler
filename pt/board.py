@@ -3,7 +3,8 @@
 To the board: {kind, bytes} and that many bytes. WORDS: writes for pt_axi's host port, 8
 words of 32 bits each, the seventh and last being where to. VIEW: seven such writes for the
 next frame, less the last (FRAME, which the board finishes), then history, budget and a
-note that comes back with the pictures it led to. To the PC: HEADER, then the picture in the order the pixels are taken, red green blue 0.
+note that comes back with the pictures it led to. To the PC: HEADER, then what changed since the last picture sent, in the
+order the pixels are taken: a bit for each, then red green blue 0 of those that did.
 """
 import json
 import math
@@ -78,6 +79,20 @@ def tone_table():
     top = (cell >> 6) + 12
     step = np.maximum(13, top) - 6
     return encode((((top > 12) * 64 | cell & 63) * 2. ** step + 2. ** step / 2) / 2 ** 24)
+
+
+def changes(new, shown):
+    """Two pieces to send. Most pixels get no path in a frame and stay as they were. `shown` becomes `new`."""
+    differs = new != shown
+    colours = new[differs]
+    shown[:] = new
+    return np.packbits(differs), colours
+
+
+def change(shown, data):
+    bits = -(-shown.size // 8)
+    differs = np.unpackbits(np.frombuffer(data, np.uint8, bits), count=shown.size).view(bool)
+    shown[differs] = np.frombuffer(data, "<u4", offset=bits)
 
 
 def save_scene(path, words, about):
