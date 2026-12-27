@@ -208,7 +208,8 @@ paths a pixel's past may count for at the start of a frame.
 - **A pixel may go a frame without a path** and keep its colour. Insisting on one each
   cost 15 to 16 ms while turning and looked no better.
 - **History:** more is cleaner and smears more. 7 paths while the camera turns slowly, 3
-  when it turns fast. Moving old frames to where they would now be seen is not tried yet.
+  when it turns fast. See below for a past
+  that follows the camera, kept on the PC.
 
 **In RTL** (`hdl/pt_frame.sv`, `sim/test_pt_frame.py`), around the core and bit for bit
 with `preview`: every pixel's mean, path count and part, and its colour on the screen.
@@ -233,6 +234,28 @@ nothing. RMS as displayed, 13 ms a frame, one view; the shader's arithmetic, in 
 
 Also telling it which part each pixel shows gained a hundredth at most, so the chip does
 not send that. The filter narrows as a still picture settles, so it does not stay soft.
+
+### A past that follows the camera, on the PC
+
+Measured in `follow.py`, not in the viewer yet. The PC has the triangles, so it can tell
+what each pixel shows and where that was a frame ago. The chip keeps no past while the
+camera turns (`--history 0`); the PC looks each point up in its own last picture, drops
+it if something else was there, and takes a mean in which the past counts for 4 frames.
+Then the filter, narrower where the past is longer. RMS as displayed at 13 ms a frame,
+the scene with its face; "now" is the chip's own history of 7 or 3 and the filter:
+
+| distance, yaw | 0.25 degrees a frame: now, following | 1 degree a frame: now, following |
+|---|---|---|
+| 6.3, 24 | .031, **.025** | .042, **.029** |
+| 3.5, 24 | .063, **.038** | .089, **.053** |
+| 2.2, 24 | .091, **.049** | .134, **.078** |
+| 6.3, 114 | .100, **.057** | .139, **.072** |
+
+Edges stay sharp instead of smearing. It needs no new bitstream, only another tone table,
+which the host writes: the screen's curve clips single noisy paths at white, and a mean of
+clipped pictures is wrong (.079 instead of .023 in one view). A logarithmic curve in the
+same 8 bits does not clip, and by itself costs .002. A longer past is cleaner on the
+matte parts, but reflections do not move with the surface and lag.
 
 ## Known gaps
 

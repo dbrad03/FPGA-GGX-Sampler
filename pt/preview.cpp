@@ -58,7 +58,7 @@ struct Options {
     double yaw = 24, pitch = 7, dist = 6.3, fov = 34, yaw_step = 0, lift = 0.10;
     double budget = 0, move = 0;
     int history = -1;
-    bool hw = true, index_seq = true, raw = false;
+    bool hw = true, index_seq = true, raw = false, tape = false;
 } opt;
 
 struct Stats {
@@ -981,6 +981,27 @@ static double paper_ms(const Stats& s) {
     return std::max(glossy, double(std::max(s.steps, s.tris))) * 6e-6;
 }
 
+// --tape, for follow.py: every live frame's light, as far as the tone table can tell it apart, and what a PC with the same triangles
+// can know of it: the camera and, through each pixel's middle, how far away what is.
+static void tape(FILE* f, const Camera& cam, const std::vector<float>& light, const std::vector<uint8_t>& paths) {
+    const size_t px = size_t(opt.width) * opt.height; std::vector<float> far(px); std::vector<int> part(px);
+    std::atomic<int> row{0}; std::vector<std::thread> pool;
+    for (unsigned n = std::max(1u, std::thread::hardware_concurrency()); n--;) pool.emplace_back([&] {
+        Stats st;
+        for (int j; (j = row++) < opt.height;) for (int i = 0; i < opt.width; ++i) {
+            const Vec3 d = cam.ray(i, j, 0); const Surface s = trace(cam.eye, d, st);
+            double tf = d.y < -1e-6 ? (floor_y - cam.eye.y) / d.y : INF; if (tf <= 0) tf = INF;
+            const size_t p = size_t(j) * opt.width + i;
+            part[p] = tf < s.t ? FLOOR : s.tri < 0 ? SKY : int(corner[size_t(s.tri)].mat);
+            far[p] = part[p] == SKY ? 1e6f : float(std::min(tf, double(s.t)));
+        }
+    });
+    for (auto& t : pool) t.join();
+    for (Vec3 v : {cam.eye, cam.w, cam.r * cam.zoom, cam.u * cam.zoom}) { const double c[3] = {v.x, v.y, v.z}; std::fwrite(c, 8, 3, f); }
+    std::fwrite(light.data(), 4, 3 * px, f); std::fwrite(paths.data(), 1, px, f);
+    std::fwrite(far.data(), 4, px, f); std::fwrite(part.data(), 4, px, f);
+}
+
 static Stats live(double yaw, uint32_t first, int frames, const std::string& name) {
     const Order order; const int px = order.size();
     const bool moves = opt.move != 0;
@@ -1000,6 +1021,8 @@ static Stats live(double yaw, uint32_t first, int frames, const std::string& nam
         std::fprintf(log, "\nview %.17g %.17g %.17g %.17g %.17g %.17g %.17g", at.x, at.y, at.z, qs.origin[0], qs.origin[1], qs.origin[2], double(qs.scale));
         std::fprintf(log, "\norder %d %d %d %d %d %d\n", order.left, order.top, order.across, order.down, order.stride / order.across, order.stride % order.across);
     }
+    FILE* reel = opt.tape ? std::fopen((name + ".tape").c_str(), "wb") : nullptr;
+    if (opt.tape && (!reel || px != opt.width * opt.height)) { std::fprintf(stderr, "no tape: whole pictures only, somewhere writable\n"); std::exit(1); }
     std::vector<Pixel> pixel(static_cast<size_t>(px)); std::vector<int> add(size_t(px), 1);
     for (Pixel& p : pixel) p.seen = first & 0xffff;
     Stats total; double threshold = 0, slowest = 0, spent = 0;
@@ -1045,6 +1068,14 @@ static Stats live(double yaw, uint32_t first, int frames, const std::string& nam
         if (frame) threshold *= std::min(2., std::max(.5, ms / opt.budget));
         if (frame > 3) slowest = std::max(slowest, ms);
         spent += ms; total.add(f);
+        if (reel) {
+            std::vector<float> light(size_t(px) * 3); std::vector<uint8_t> paths(static_cast<size_t>(px));
+            for (int v = 0; v < px; ++v) {
+                int i, j; order.at(v, i, j); const size_t p = size_t(j) * opt.width + i; paths[p] = uint8_t(add[size_t(v)]);
+                for (size_t a = 0; a < 3; ++a) light[3 * p + a] = float(std::ldexp(q::tone_middle(q::tone_cell(pixel[size_t(v)].mean[a])), -q::MEAN_W));
+            }
+            tape(reel, cam, light, paths);
+        }
         if (log) {
             FILE* o = std::fopen((opt.dump + "_state_" + std::to_string(frame) + ".txt").c_str(), "w");
             for (const Pixel& p : pixel) {
@@ -1057,6 +1088,7 @@ static Stats live(double yaw, uint32_t first, int frames, const std::string& nam
         }
     }
     if (log) std::fclose(log);
+    if (reel) std::fclose(reel);
     std::vector<float> light(size_t(opt.width) * opt.height * 3); std::vector<uint8_t> rgb(light.size()); std::vector<int> part(size_t(opt.width) * opt.height, SKY);
     for (int v = 0; v < px; ++v) {
         int i, j; order.at(v, i, j); const size_t p = size_t(j) * opt.width + i; part[p] = pixel[size_t(v)].part;
@@ -1147,6 +1179,7 @@ int main(int argc, char** argv) {
         }
         else if (a == "--vectors") opt.vectors = next();
         else if (a == "--raw") opt.raw = true;
+        else if (a == "--tape") opt.tape = true;
         else if (a == "--spp") {
             opt.spp.clear(); std::string s = next();
             for (size_t p = 0; p < s.size();) { size_t c = s.find(',', p); if (c == std::string::npos) c = s.size(); opt.spp.push_back(std::stoi(s.substr(p, c - p))); p = c + 1; }

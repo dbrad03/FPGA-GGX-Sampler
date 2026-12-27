@@ -21,8 +21,12 @@ and for the tracer if it closes there, else 142.857.
        100, 125, 166.667. Four whole frames against the simulation, to the bit. Then
        `serve MHZ` and `pt/view.py`: the real frame rate, and what the network and the
        ARM can carry. The script has not been run yet.
-2. [ ] Move old frames to where they would now be seen while the camera turns: score it
-       in `preview` with the viewer's filter on top, before deciding on any hardware.
+2. [ ] Put the past that follows the camera into the viewer (`follow.py` has it in numpy;
+       README has the scores). Triangles into `scene.ptb`; the logarithmic tone table;
+       the server says which camera each picture is from; `view.html` draws the surfaces,
+       looks up its last picture, blends. When the camera stops the chip keeps its own
+       past again, and that takes over from the PC's as its paths add up. Check the page
+       against `follow.py` on the same frames.
 3. [ ] The sampler alone on the board, after item 1: the golden Commands on
        `ggx_2clk_125_166_btt20_i17`, then matte and start-index Commands against words
        from simulation, then the real cycle cost of short Commands. Held like item 1.
@@ -42,6 +46,9 @@ and for the tracer if it closes there, else 142.857.
 
 ## Done
 
+- 2026-12-27 **Old frames that follow the camera: worth it, and on the PC, not the chip.**
+  Error while turning 19 to 48% lower than the viewer has now, in eight cases of eight,
+  with sharp edges; no new bitstream. In the software model, not on the board.
 - 2026-12-27 **Power: 3.2 W for the chip, not 3.9.** Vivado's first figure guessed how
   often signals switch. With 40,000 clocks recorded from the middle of a simulated frame
   (Verilator `--trace-saif`, 30% of the nets matched by name, the rest worked out from
