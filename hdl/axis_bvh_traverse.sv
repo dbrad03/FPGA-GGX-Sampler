@@ -91,19 +91,21 @@ module axis_bvh_traverse #
   (* ram_style = "distributed" *) logic [TAG_W-1:0]   tag_mem  [0:RAYS-1];
 
   // Per ray, the nearest hit so far. Four readers, so four copies of t.
-  (* ram_style = "distributed" *) logic [T_W-1:0] best_box [0:RAYS-1];
-  (* ram_style = "distributed" *) logic [T_W-1:0] best_pop [0:RAYS-1];
+  (* ram_style = "distributed" *) logic [BT_W-1:0] best_box [0:RAYS-1];
+  (* ram_style = "distributed" *) logic [BT_W-1:0] best_pop [0:RAYS-1];
   (* ram_style = "distributed" *) logic [T_W-1:0] best_tri [0:RAYS-1];
   (* ram_style = "distributed" *) logic [T_W-1:0] best_out [0:RAYS-1];
   (* ram_style = "distributed" *) logic [2*UV_W+IDX_W-1:0] where_mem [0:RAYS-1];
   logic [RAYS-1:0] has;
 
-  // The box test's cull distance: t rounded up to 15 fractional bits.
+  // The box test's cull distance: t rounded up to 15 fractional bits. Rounded
+  // when a hit is stored, a clock after `has` says so: the ray's token leaves with that
+  // hit and is three clocks from the first read.
   localparam logic [BT_W-1:0] BT_MAX = {1'b0, {(BT_W-1){1'b1}}};
-  function automatic logic [BT_W-1:0] cull_t(input logic any, input logic [T_W-1:0] t);
+  function automatic logic [BT_W-1:0] cull_t(input logic [T_W-1:0] t);
     logic [BT_W-1:0] r;
     r = BT_W'(t[T_W-1:7]) + BT_W'(|t[6:0]);
-    return (!any || r > BT_MAX) ? BT_MAX : r;
+    return (r > BT_MAX) ? BT_MAX : r;
   endfunction
 
   // --------------------------------------------------------------------------
@@ -180,7 +182,7 @@ module axis_bvh_traverse #
     node2  <= node1;
     b2_tok <= b1[BTOK_W-1 -: TOK_W];
     bctx2  <= bctx_mem[b1_ray];
-    bmax2  <= cull_t(has[b1_ray], best_box[b1_ray]);
+    bmax2  <= has[b1_ray] ? best_box[b1_ray] : BT_MAX;
     b1_v   <= aresetn && (boxa_v || boxb_v);
     b2_v   <= aresetn && b1_v;
   end
@@ -256,7 +258,7 @@ module axis_bvh_traverse #
     p1    <= ppick;
     top2  <= top1;
     p2    <= p1;
-    pmax2 <= cull_t(has[p1_ray], best_pop[p1_ray]);
+    pmax2 <= has[p1_ray] ? best_pop[p1_ray] : BT_MAX;
     p3      <= p2;
     p3_ref  <= top2[BT_W +: REF_W];
     p3_near <= top2[0 +: BT_W] < pmax2;
@@ -406,6 +408,9 @@ module axis_bvh_traverse #
   wire [TT_W-1:0]  c1_tag = c1[T_W + 2*UV_W + 1 +: TT_W];
   wire [RAY_W-1:0] c1_ray = c1_tag[IDX_W+SP_W +: RAY_W];
   wire [RAY_W-1:0] c0_ray = c_mux[T_W + 2*UV_W + 1 + IDX_W + SP_W +: RAY_W];
+  logic             c2_set;
+  logic [RAY_W-1:0] c2_ray;
+  logic [BT_W-1:0]  c2_cull;
   wire             c1_set = c1_v && c1[T_W + 2*UV_W] && (!c1_any || c1[0 +: T_W] < c1_best);
   always_ff @(posedge aclk) begin
     c1_v    <= aresetn && (dv_done != 0 || end_now);
@@ -415,15 +420,22 @@ module axis_bvh_traverse #
     popa_push <= aresetn && c1_v && c1_tag[TT_W-1];
     popa_d    <= c1_tag[IDX_W +: TOK_W];
     if (c1_set) begin
-      best_box[c1_ray] <= c1[0 +: T_W];
-      best_pop[c1_ray] <= c1[0 +: T_W];
       best_tri[c1_ray] <= c1[0 +: T_W];
       best_out[c1_ray] <= c1[0 +: T_W];
       where_mem[c1_ray] <= {c1[T_W +: 2*UV_W], c1_tag[0 +: IDX_W]};
       has[c1_ray] <= 1'b1;
     end
+    c2_set  <= c1_set;
+    c2_ray  <= c1_ray;
+    c2_cull <= cull_t(c1[0 +: T_W]);
+    if (c2_set) begin best_box[c2_ray] <= c2_cull; best_pop[c2_ray] <= c2_cull; end
     if (enter) has[slot] <= 1'b0;       // never the same ray as above
   end
+
+  // synthesis translate_off
+  always @(posedge aclk) if (aresetn && c2_set)
+    if ((b1_v && b1_ray == c2_ray) || (p1_v && p1_ray == c2_ray)) $fatal(1, "a cull distance read as it is written");
+  // synthesis translate_on
 
   // --------------------------------------------------------------------------
   // Answers out
