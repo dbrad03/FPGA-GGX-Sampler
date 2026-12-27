@@ -34,7 +34,11 @@ RUN = .004                                   # seconds a pretend frame takes
 
 class Registers:
     def __init__(self, board):
-        self.board, self.reg, self.until, self.started = board, [0] * 16, 0, []
+        self.board, self.reg, self.until = board, [0] * 16, 0
+        # What a frame was started with is the whole scene, 1.3 MB: kept for the first and the
+        # newest frame only. Of every frame, its own settings. Frames go on while a test hangs.
+        self.first = self.last = None
+        self.settings = []
         self.reg[6] = 0x50543031
         self.mem, self.sums = {}, []
 
@@ -52,9 +56,11 @@ class Registers:
             assert time.monotonic() >= self.until, "started while busy"
             self.until = time.monotonic() + RUN
             picture = self.board.at[self.reg[4]]
-            self.started.append({k: x for k, x in self.mem.items() if k != "cycles"})
+            self.last = {k: x for k, x in self.mem.items() if k != "cycles"}
+            if self.first is None: self.first = self.last
+            self.settings.append(self.last[12, 0])
             order = self.board.order
-            n = len(self.started)
+            n = len(self.settings)
             here = places(order)
             # like the tracer, a frame changes some pixels and leaves the others
             some = (here * 7 + n * 13) % 97 < 40
@@ -160,21 +166,21 @@ def main():
         if n == 50:
             urllib.request.urlopen(urllib.request.Request(url + "/view", json.dumps({"yaw": 36, "pitch": 7, "dist": 6.3, "still": False}).encode()))
             board.regs.mem["cycles"] = 4000000                                  # 24 ms: too slow
-    print(f"{len(seen)} pictures, {len(seen) / (time.monotonic() - began):.0f} a second, of {len(board.regs.started)} frames")
+    print(f"{len(seen)} pictures, {len(seen) / (time.monotonic() - began):.0f} a second, of {len(board.regs.settings)} frames")
     assert seen == sorted(set(seen))
     assert max(np.diff(arrived)) > 2, "the board skipped no picture, so that is not tested"
     was = np.float32(24), 7, np.float32(6.3), 1
     new = np.float32(36), 7, np.float32(6.3), 0
     turn = cameras.index(new)                                                   # each picture says which camera it is from
     assert 50 < turn < 100 and cameras == [was] * turn + [new] * (150 - turn)
-    first, last = board.regs.started[0], board.regs.started[-1]
+    first, last = board.regs.first, board.regs.last
     for w in words:
         if w[7] >> 16 == 9 and 2 <= w[7] & 0xffff <= 5: continue                 # the camera, which has moved
         assert first[w[7] >> 16, w[7] & 0xffff] == sum(x << 32 * i for i, x in enumerate(w[:7]))
     assert first[12, 0] == frame_word(about["order"], 1, 0, 1, 0)
     assert last[9, 2] == sum(x << 32 * i for i, x in enumerate(camera_words(about["view"], 36, 7, 6.3)[0][:7]))
     assert last[12, 0] & 1 == 0 and last[12, 0] >> 1 & 0xfff == 0
-    limits = [f[12, 0] >> 13 & 0xffff for f in board.regs.started]
+    limits = [f >> 13 & 0xffff for f in board.regs.settings]
     assert 0 < min(limits) and limits[-1] > max(limits[1:10])                   # slow frames ask for fewer paths
     for bad in b"{}", b'{"yaw": 1e99, "pitch": 7, "dist": 6, "still": true}', b"x":
         try: urllib.request.urlopen(urllib.request.Request(url + "/view", bad))
