@@ -15,18 +15,16 @@ and for the tracer if it closes there, else 142.857.
 
 ## Queue
 
-1. [ ] The core's fit: `pt_core` placed and routed alone at 6.000 ns. Then trim what it
-       says is too big or too slow.
-2. [ ] Around the core: who asks for which pixel (16 at a time from all over the
+1. [ ] Around the core: who asks for which pixel (16 at a time from all over the
        picture, the live rule's weights), the running mean in DDR, tone curve, and a
        way to the PC. Simulated end to end.
-3. [ ] Close views. The time is for the default distance; at a third of it (`--dist
+2. [ ] Close views. The time is for the default distance; at a third of it (`--dist
        2.2`) one path a pixel is 57 ms on paper, box test first. The live rule already
        spends a time and not a path count, so it stays at 60 with fewer paths. Find out
        how that looks, and what a second box test or 128 rays would buy.
-4. [ ] Reproject old frames while the camera moves: how much cleaner, at what cost.
-5. [ ] The head's face texture, if memory allows.
-6. [ ] On the board, once it is free (`sudo` is sorted): the golden Commands
+3. [ ] Reproject old frames while the camera moves: how much cleaner, at what cost.
+4. [ ] The head's face texture, if memory allows.
+5. [ ] On the board, once it is free (`sudo` is sorted): the golden Commands
        on `ggx_2clk_125_166_btt20_i17`,
        then matte and start-index Commands against words from simulation, then the
        real cycle cost of short Commands. The PL last held `tandem` (its bitstream is
@@ -43,6 +41,10 @@ and for the tracer if it closes there, else 142.857.
 
 ## Done
 
+- 2026-12-26 `pt_core` alone closes at 6.000 ns: **+0.066**, 140 of 220 DSP, 31,764 of
+  53,200 LUT, 102.5 of 140 BRAM, 12,163 of 13,300 slices touched. -0.336 before the ray
+  write and the hit queue got a register each. Thin: the board design adds DMA and the
+  frame store, and has `phys_opt` to help, which this flow leaves out.
 - 2026-12-26 **The whole tracer simulated: `pt_core.sv` renders a 640 x 360 frame bit for
   bit with `preview`**, 230,400 paths and 188,185 Commands, also with stalls, from
   behind and on the synthetic scene. 2,718,261 cycles: 16.3 ms, 61 frames a second at

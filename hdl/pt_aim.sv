@@ -4,7 +4,7 @@
 // q::leave of pt/shade_q.hpp, bit for bit. Then the rest of the Command: turn_of of
 // pt/preview.cpp, where key is {row, column, bounce} and `two` a surface with both lobes.
 //
-// An event every 10 clocks, 25 clocks from in to out; 3 multipliers.
+// An event every 10 clocks, 26 clocks from in to out; 3 multipliers.
 `timescale 1ns / 1ps
 `default_nettype none
 
@@ -94,6 +94,7 @@ module pt_aim #
   logic signed [17:0] e1_r0;
   logic signed [24:0] e8_r0;
   logic signed [13:0] e10_r0;
+  logic signed [24:0] e14_r0;
   logic signed [17:0] e18_r0;
   logic signed [17:0] e22_r0;
   logic signed [17:0] e26_r0;
@@ -135,10 +136,11 @@ module pt_aim #
   logic signed [32:0] e103_r0;
   logic signed [16:0] e108_r0;
   logic signed [16:0] e109_r0;
+  logic signed [32:0] e110_r0;
   logic signed [32:0] e115_r0;
   logic signed [32:0] e119_r0;
-  logic signed [1:0] e120_r0, e120_r1;
-  logic signed [1:0] e121_r0;
+  logic signed [1:0] e120_r0;
+  logic signed [1:0] e122_r0;
   logic signed [1:0] e123_r0, e123_r1;
   logic signed [32:0] e125_r0, e125_r1;
   logic signed [16:0] e127_r0, e127_r1, e127_r2;
@@ -172,64 +174,64 @@ module pt_aim #
   wire signed [14:0] e12 = e11 >>> 13;  // 7
   wire signed [24:0] e13 = e8_r0 - e12;  // 7
   wire signed [24:0] e14 = 25'(e13);  // 7
-  wire signed [41:0] e15 = 42'(mul_p1);  // 10
-  wire signed [41:0] e16 = e15 + 25'sd8388608;  // 10
-  wire signed [17:0] e17 = e16 >>> 24;  // 10
-  wire signed [17:0] e18 = 18'(e17);  // 10
-  wire signed [41:0] e19 = 42'(mul_p0);  // 10
-  wire signed [41:0] e20 = e19 + 25'sd8388608;  // 10
-  wire signed [17:0] e21 = e20 >>> 24;  // 10
-  wire signed [17:0] e22 = 18'(e21);  // 10
-  wire signed [34:0] e23 = 35'(mul_p1);  // 14
-  wire signed [34:0] e24 = e23 + 18'sd65536;  // 14
-  wire signed [17:0] e25 = e24 >>> 17;  // 14
-  wire signed [17:0] e26 = 18'(e25);  // 14
-  wire signed [34:0] e27 = 35'(mul_p2);  // 14
-  wire signed [34:0] e28 = e27 + 18'sd65536;  // 14
-  wire signed [17:0] e29 = e28 >>> 17;  // 14
-  wire signed [17:0] e30 = 18'(e29);  // 14
-  wire signed [34:0] e31 = 35'(mul_p0);  // 14
-  wire signed [34:0] e32 = e31 + 18'sd65536;  // 14
-  wire signed [17:0] e33 = e32 >>> 17;  // 14
-  wire signed [17:0] e34 = 18'(e33);  // 14
-  wire signed [18:0] e35 = 19'sd131072 - e26_r0;  // 15
-  wire signed [17:0] e36 = e35_r0 < -19'sd131071 ? -19'sd131071 : e35_r0 > 18'sd131071 ? 18'sd131071 : e35_r0;  // 16
-  wire signed [17:0] e37 = 1'sd0 - e30_r0;  // 15
+  wire signed [41:0] e15 = 42'(mul_p1);  // 11
+  wire signed [41:0] e16 = e15 + 25'sd8388608;  // 11
+  wire signed [17:0] e17 = e16 >>> 24;  // 11
+  wire signed [17:0] e18 = 18'(e17);  // 11
+  wire signed [41:0] e19 = 42'(mul_p0);  // 11
+  wire signed [41:0] e20 = e19 + 25'sd8388608;  // 11
+  wire signed [17:0] e21 = e20 >>> 24;  // 11
+  wire signed [17:0] e22 = 18'(e21);  // 11
+  wire signed [34:0] e23 = 35'(mul_p1);  // 15
+  wire signed [34:0] e24 = e23 + 18'sd65536;  // 15
+  wire signed [17:0] e25 = e24 >>> 17;  // 15
+  wire signed [17:0] e26 = 18'(e25);  // 15
+  wire signed [34:0] e27 = 35'(mul_p2);  // 15
+  wire signed [34:0] e28 = e27 + 18'sd65536;  // 15
+  wire signed [17:0] e29 = e28 >>> 17;  // 15
+  wire signed [17:0] e30 = 18'(e29);  // 15
+  wire signed [34:0] e31 = 35'(mul_p0);  // 15
+  wire signed [34:0] e32 = e31 + 18'sd65536;  // 15
+  wire signed [17:0] e33 = e32 >>> 17;  // 15
+  wire signed [17:0] e34 = 18'(e33);  // 15
+  wire signed [18:0] e35 = 19'sd131072 - e26_r0;  // 16
+  wire signed [17:0] e36 = e35_r0 < -19'sd131071 ? -19'sd131071 : e35_r0 > 18'sd131071 ? 18'sd131071 : e35_r0;  // 17
+  wire signed [17:0] e37 = 1'sd0 - e30_r0;  // 16
   wire signed [17:0] e38 = 1'sd0 - i_n0_r0;  // 0
   wire signed [17:0] e39 = e0[0] ? i_n0_r0 : e38;  // 0
-  wire signed [17:0] e40 = e0_r1[0] ? e30_r0 : e37;  // 15
-  wire signed [18:0] e41 = e34_r0 - 19'sd131072;  // 15
-  wire signed [18:0] e42 = 19'sd131072 - e34_r0;  // 15
-  wire signed [18:0] e43 = e0_r1[0] ? e41 : e42;  // 15
-  wire signed [17:0] e44 = e43_r0 < -19'sd131071 ? -19'sd131071 : e43_r0 > 18'sd131071 ? 18'sd131071 : e43_r0;  // 16
+  wire signed [17:0] e40 = e0_r1[0] ? e30_r0 : e37;  // 16
+  wire signed [18:0] e41 = e34_r0 - 19'sd131072;  // 16
+  wire signed [18:0] e42 = 19'sd131072 - e34_r0;  // 16
+  wire signed [18:0] e43 = e0_r1[0] ? e41 : e42;  // 16
+  wire signed [17:0] e44 = e43_r0 < -19'sd131071 ? -19'sd131071 : e43_r0 > 18'sd131071 ? 18'sd131071 : e43_r0;  // 17
   wire signed [17:0] e45 = 1'sd0 - i_n1_r0;  // 0
-  wire signed [17:0] e46 = 18'(e36);  // 16
-  wire signed [17:0] e47 = 18'(e37);  // 15
+  wire signed [17:0] e46 = 18'(e36);  // 17
+  wire signed [17:0] e47 = 18'(e37);  // 16
   wire signed [17:0] e48 = 18'(e39);  // 0
-  wire signed [17:0] e49 = 18'(e40);  // 15
-  wire signed [17:0] e50 = 18'(e44);  // 16
+  wire signed [17:0] e49 = 18'(e40);  // 16
+  wire signed [17:0] e50 = 18'(e44);  // 17
   wire signed [17:0] e51 = 18'(e45);  // 0
-  wire signed [34:0] e52 = 35'(mul_p0);  // 19
-  wire signed [34:0] e53 = 35'(mul_p0);  // 18
-  wire signed [35:0] e54 = e52 + e53_r0;  // 19
-  wire signed [34:0] e55 = 35'(mul_p2);  // 5
-  wire signed [36:0] e56 = e54_r0 + e55_r1;  // 20
-  wire signed [36:0] e57 = e56_r0 + 18'sd65536;  // 21
-  wire signed [19:0] e58 = e57 >>> 17;  // 21
-  wire signed [19:0] e59 = 1'sd0 - e58_r0;  // 22
-  wire signed [17:0] e60 = e59_r0 < -19'sd131071 ? -19'sd131071 : e59_r0 > 18'sd131071 ? 18'sd131071 : e59_r0;  // 23
-  wire signed [34:0] e61 = 35'(mul_p1);  // 19
-  wire signed [34:0] e62 = 35'(mul_p2);  // 19
-  wire signed [35:0] e63 = e61 + e62;  // 19
+  wire signed [34:0] e52 = 35'(mul_p0);  // 20
+  wire signed [34:0] e53 = 35'(mul_p0);  // 19
+  wire signed [35:0] e54 = e52 + e53_r0;  // 20
+  wire signed [34:0] e55 = 35'(mul_p2);  // 4
+  wire signed [36:0] e56 = e54_r0 + e55_r1;  // 21
+  wire signed [36:0] e57 = e56_r0 + 18'sd65536;  // 22
+  wire signed [19:0] e58 = e57 >>> 17;  // 22
+  wire signed [19:0] e59 = 1'sd0 - e58_r0;  // 23
+  wire signed [17:0] e60 = e59_r0 < -19'sd131071 ? -19'sd131071 : e59_r0 > 18'sd131071 ? 18'sd131071 : e59_r0;  // 24
+  wire signed [34:0] e61 = 35'(mul_p1);  // 20
+  wire signed [34:0] e62 = 35'(mul_p2);  // 20
+  wire signed [35:0] e63 = e61 + e62;  // 20
   wire signed [34:0] e64 = 35'(mul_p0);  // 6
-  wire signed [36:0] e65 = e63_r0 + e64_r1;  // 20
-  wire signed [36:0] e66 = e65_r0 + 18'sd65536;  // 21
-  wire signed [19:0] e67 = e66 >>> 17;  // 21
-  wire signed [19:0] e68 = 1'sd0 - e67_r0;  // 22
-  wire signed [17:0] e69 = e68_r0 < -19'sd131071 ? -19'sd131071 : e68_r0 > 18'sd131071 ? 18'sd131071 : e68_r0;  // 23
-  wire signed [34:0] e70 = 35'(mul_p0);  // 5
-  wire signed [34:0] e71 = 35'(mul_p1);  // 5
-  wire signed [35:0] e72 = e70 + e71;  // 5
+  wire signed [36:0] e65 = e63_r0 + e64_r1;  // 21
+  wire signed [36:0] e66 = e65_r0 + 18'sd65536;  // 22
+  wire signed [19:0] e67 = e66 >>> 17;  // 22
+  wire signed [19:0] e68 = 1'sd0 - e67_r0;  // 23
+  wire signed [17:0] e69 = e68_r0 < -19'sd131071 ? -19'sd131071 : e68_r0 > 18'sd131071 ? 18'sd131071 : e68_r0;  // 24
+  wire signed [34:0] e70 = 35'(mul_p0);  // 4
+  wire signed [34:0] e71 = 35'(mul_p1);  // 4
+  wire signed [35:0] e72 = e70 + e71;  // 4
   wire signed [34:0] e73 = 35'(mul_p1);  // 6
   wire signed [36:0] e74 = e72_r0 + e73;  // 6
   wire signed [36:0] e75 = e74_r0 + 18'sd65536;  // 7
@@ -267,22 +269,22 @@ module pt_aim #
   wire signed [32:0] e107 = e105 ^ e106;  // 4
   wire signed [16:0] e108 = $signed({1'b0, 16'(e107 >>> 0)});  // 4
   wire signed [16:0] e109 = $signed({1'b0, 16'(e107 >>> 16)});  // 4
-  wire signed [32:0] e110 = 33'(mul_p2);  // 10
-  wire signed [32:0] e111 = 33'(mul_p1);  // 8
-  wire signed [32:0] e112 = 33'(mul_p2);  // 8
+  wire signed [32:0] e110 = 33'(mul_p2);  // 8
+  wire signed [32:0] e111 = 33'(mul_p0);  // 8
+  wire signed [32:0] e112 = 33'(mul_p1);  // 8
   wire signed [33:0] e113 = e111 + e112;  // 8
   wire signed [16:0] e114 = $signed({1'b0, 16'(e113 >>> 0)});  // 8
   wire signed [32:0] e115 = e114 <<< 16;  // 8
-  wire signed [33:0] e116 = e110 + e115_r0;  // 10
-  wire signed [32:0] e117 = $signed({1'b0, 32'(e116 >>> 0)});  // 10
-  wire signed [16:0] e118 = e117 >>> 16;  // 10
-  wire signed [32:0] e119 = e117 ^ e118;  // 10
+  wire signed [33:0] e116 = e110_r0 + e115_r0;  // 9
+  wire signed [32:0] e117 = $signed({1'b0, 32'(e116 >>> 0)});  // 9
+  wire signed [16:0] e118 = e117 >>> 16;  // 9
+  wire signed [32:0] e119 = e117 ^ e118;  // 9
   wire signed [1:0] e120 = $signed({1'b0, 1'(i_index_r0 >>> 0)});  // 0
-  wire signed [1:0] e121 = $signed({1'b0, 1'(e119 >>> 0)});  // 10
-  wire signed [1:0] e122 = e120_r1 ^ e121_r0;  // 11
-  wire signed [1:0] e123 = i_two_r1 & e122;  // 11
-  wire signed [32:0] e124 = e123 <<< 31;  // 11
-  wire signed [32:0] e125 = e119_r0 ^ e124;  // 11
+  wire signed [1:0] e121 = $signed({1'b0, 1'(e119 >>> 0)});  // 9
+  wire signed [1:0] e122 = e120_r0 ^ e121;  // 9
+  wire signed [1:0] e123 = i_two_r1 & e122_r0;  // 10
+  wire signed [32:0] e124 = e123 <<< 31;  // 10
+  wire signed [32:0] e125 = e119_r0 ^ e124;  // 10
   wire signed [15:0] e126 = i_index_r0 >>> 1;  // 0
   wire signed [16:0] e127 = i_two_r0[0] ? e126 : i_index_r0;  // 0
 
@@ -291,68 +293,69 @@ module pt_aim #
     if (ph[0]) begin
       e0_r0 <= e0; e0_r1 <= e0_r0;
       e1_r0 <= e1;
-      e18_r0 <= e18;
-      e22_r0 <= e22;
       e48_r0 <= e48; e48_r1 <= e48_r0; e48_r2 <= e48_r1;
       e51_r0 <= e51; e51_r1 <= e51_r0; e51_r2 <= e51_r1;
-      e56_r0 <= e56;
-      e65_r0 <= e65;
-      e119_r0 <= e119;
-      e120_r0 <= e120; e120_r1 <= e120_r0;
-      e121_r0 <= e121;
+      e54_r0 <= e54;
+      e63_r0 <= e63;
+      e120_r0 <= e120;
+      e123_r0 <= e123; e123_r1 <= e123_r0;
+      e125_r0 <= e125; e125_r1 <= e125_r0;
       e127_r0 <= e127; e127_r1 <= e127_r0; e127_r2 <= e127_r1;
     end
     if (ph[1]) begin
       e10_r0 <= e10;
-      e58_r0 <= e58;
-      e67_r0 <= e67;
-      e123_r0 <= e123; e123_r1 <= e123_r0;
-      e125_r0 <= e125; e125_r1 <= e125_r0;
+      e18_r0 <= e18;
+      e22_r0 <= e22;
+      e56_r0 <= e56;
+      e65_r0 <= e65;
     end
     if (ph[2]) begin
-      e59_r0 <= e59;
-      e68_r0 <= e68;
+      e58_r0 <= e58;
+      e67_r0 <= e67;
     end
     if (ph[3]) begin
-      e60_r0 <= e60;
-      e69_r0 <= e69;
+      e59_r0 <= e59;
+      e68_r0 <= e68;
       e98_r0 <= e98;
       e103_r0 <= e103;
     end
     if (ph[4]) begin
       e8_r0 <= e8;
-      e26_r0 <= e26;
-      e30_r0 <= e30;
-      e34_r0 <= e34;
+      e55_r0 <= e55; e55_r1 <= e55_r0;
+      e60_r0 <= e60;
+      e69_r0 <= e69;
+      e72_r0 <= e72;
       e108_r0 <= e108;
       e109_r0 <= e109;
     end
     if (ph[5]) begin
+      e26_r0 <= e26;
+      e30_r0 <= e30;
+      e34_r0 <= e34;
+    end
+    if (ph[6]) begin
       e35_r0 <= e35;
       e43_r0 <= e43;
       e47_r0 <= e47;
       e49_r0 <= e49;
-      e55_r0 <= e55; e55_r1 <= e55_r0;
-      e72_r0 <= e72;
-    end
-    if (ph[6]) begin
-      e46_r0 <= e46;
-      e50_r0 <= e50;
       e64_r0 <= e64; e64_r1 <= e64_r0;
       e74_r0 <= e74;
       e81_r0 <= e81;
     end
     if (ph[7]) begin
+      e14_r0 <= e14;
+      e46_r0 <= e46;
+      e50_r0 <= e50;
       e76_r0 <= e76;
       e83_r0 <= e83; e83_r1 <= e83_r0;
       e86_r0 <= e86;
       e91_r0 <= e91;
     end
     if (ph[8]) begin
-      e53_r0 <= e53;
       e77_r0 <= e77;
       e88_r0 <= e88; e88_r1 <= e88_r0;
       e93_r0 <= e93; e93_r1 <= e93_r0;
+      e110_r0 <= e110;
       e115_r0 <= e115;
     end
     if (ph[9]) begin
@@ -371,9 +374,10 @@ module pt_aim #
       i_key_r0 <= i_key;
       i_index_r0 <= i_index;
       i_two_r0 <= i_two; i_two_r1 <= i_two_r0;
-      e54_r0 <= e54;
-      e63_r0 <= e63;
+      e53_r0 <= e53;
       e78_r0 <= e78; e78_r1 <= e78_r0;
+      e119_r0 <= e119;
+      e122_r0 <= e122;
     end
   end
 
@@ -385,35 +389,35 @@ module pt_aim #
     endcase
     case (phn)
       0: begin mul_a0 <= 25'(e97); mul_b0 <= 18'(17'sd51819); end
-      1: begin mul_a0 <= 25'(i_n1_r1); mul_b0 <= 18'(e22_r0); end
-      2: begin mul_a0 <= 25'(i_d0_r0); mul_b0 <= 18'(i_n0_r0); end
+      1: begin mul_a0 <= 25'(i_d0_r0); mul_b0 <= 18'(i_n0_r0); end
+      2: begin mul_a0 <= 25'(i_n1_r1); mul_b0 <= 18'(e22_r0); end
       3: begin mul_a0 <= 25'(i_d2_r0); mul_b0 <= 18'(e51_r0); end
       4: begin mul_a0 <= 25'(e9); mul_b0 <= 18'(e10_r0); end
-      5: begin mul_a0 <= 25'(i_d1_r1); mul_b0 <= 18'(e47); end
-      6: begin mul_a0 <= 25'(i_d0_r1); mul_b0 <= 18'(e46); end
-      7: begin mul_a0 <= 25'(e14); mul_b0 <= 18'(i_n1_r0); end
+      5: begin mul_a0 <= 25'(e109_r0); mul_b0 <= 18'(17'sd44597); end
+      6: begin mul_a0 <= 25'(i_d1_r1); mul_b0 <= 18'(e47); end
+      7: begin mul_a0 <= 25'(i_d0_r1); mul_b0 <= 18'(e46); end
+      8: begin mul_a0 <= 25'(e14_r0); mul_b0 <= 18'(i_n1_r0); end
       default: begin mul_a0 <= 'x; mul_b0 <= 'x; end
     endcase
     case (phn)
       0: begin mul_a1 <= 25'(e96); mul_b1 <= 18'(17'sd34283); end
-      1: begin mul_a1 <= 25'(i_n0_r1); mul_b1 <= 18'(e18_r0); end
-      2: begin mul_a1 <= 25'(i_d1_r0); mul_b1 <= 18'(i_n1_r0); end
+      1: begin mul_a1 <= 25'(i_d1_r0); mul_b1 <= 18'(i_n1_r0); end
+      2: begin mul_a1 <= 25'(i_n0_r1); mul_b1 <= 18'(e18_r0); end
       3: begin mul_a1 <= 25'(i_d2_r0); mul_b1 <= 18'(i_n2_r0); end
       4: begin mul_a1 <= 25'(lift); mul_b1 <= 18'(i_ng1_r0); end
-      5: begin mul_a1 <= 25'(e109_r0); mul_b1 <= 18'(17'sd44597); end
-      6: begin mul_a1 <= 25'(i_d0_r1); mul_b1 <= 18'(e49_r0); end
-      7: begin mul_a1 <= 25'(e14); mul_b1 <= 18'(i_n0_r0); end
+      5: begin mul_a1 <= 25'(e108_r0); mul_b1 <= 18'(17'sd49842); end
+      7: begin mul_a1 <= 25'(i_d0_r1); mul_b1 <= 18'(e49_r0); end
+      8: begin mul_a1 <= 25'(e14_r0); mul_b1 <= 18'(i_n0_r0); end
       default: begin mul_a1 <= 'x; mul_b1 <= 'x; end
     endcase
     case (phn)
       0: begin mul_a2 <= 25'(e96); mul_b2 <= 18'(17'sd51819); end
-      1: begin mul_a2 <= 25'(i_n0_r1); mul_b2 <= 18'(e22_r0); end
-      2: begin mul_a2 <= 25'(i_d2_r0); mul_b2 <= 18'(e48_r0); end
+      1: begin mul_a2 <= 25'(i_d2_r0); mul_b2 <= 18'(e48_r0); end
+      2: begin mul_a2 <= 25'(i_n0_r1); mul_b2 <= 18'(e22_r0); end
       3: begin mul_a2 <= 25'(lift); mul_b2 <= 18'(i_ng0_r0); end
       4: begin mul_a2 <= 25'(lift); mul_b2 <= 18'(i_ng2_r0); end
-      5: begin mul_a2 <= 25'(e108_r0); mul_b2 <= 18'(17'sd49842); end
-      6: begin mul_a2 <= 25'(i_d1_r1); mul_b2 <= 18'(e50); end
-      7: begin mul_a2 <= 25'(e108_r0); mul_b2 <= 18'(17'sd44597); end
+      5: begin mul_a2 <= 25'(e108_r0); mul_b2 <= 18'(17'sd44597); end
+      7: begin mul_a2 <= 25'(i_d1_r1); mul_b2 <= 18'(e50); end
       default: begin mul_a2 <= 'x; mul_b2 <= 'x; end
     endcase
   end
@@ -421,7 +425,7 @@ module pt_aim #
   logic [M_W-1:0] res;
   logic           done;
   always_ff @(posedge aclk) begin
-    done <= aresetn && ph[4] && v[2];
+    done <= aresetn && ph[5] && v[2];
     res  <= {tag[2],
              2'(e123_r1),
              17'(e127_r2),

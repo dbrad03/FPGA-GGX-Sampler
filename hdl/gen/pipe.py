@@ -246,7 +246,7 @@ class Block:
             t = max(t, 0)
             come = lambda t: max([a.at if a.t == t else START for a in args], default=START)
             if "unit" in n.kw:
-                while come(t) + 1.2 > BUDGET: t += 1
+                while come(t) + (1.2 if ii <= 6 else 1.6) > BUDGET: t += 1       # the mux in front
                 while (i := next((i for i in range(self.units[n.kw["unit"]]) if (n.kw["unit"], i, t % ii) not in self.table), None)) is None: t += 1
                 self.table[n.kw["unit"], i, t % ii] = n, t
                 n.kw["inst"], n.t, n.at = i, t + LAT, START + (.3 if n.op == "mul" else .8)

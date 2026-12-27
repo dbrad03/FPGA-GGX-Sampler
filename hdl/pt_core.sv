@@ -128,11 +128,22 @@ module pt_core
   k_t    back_k;
   pos_t  back_o;
   unit_t back_d;
-  wire        ray_we  = start || back_v;
-  wire tag_t  ray_tag = back_v ? back_tag : free_tag;
-  wire k_t    ray_k   = back_v ? back_k + 1'b1 : '0;
-  wire pos_t  ray_o   = back_v ? back_o : eye;
-  wire unit_t ray_d   = back_v ? back_d : cam.d;
+  // A clock of its own: four wide memories hang on it.
+  logic        ray_we, pix_we;
+  tag_t        ray_tag;
+  k_t          ray_k;
+  pos_t        ray_o;
+  unit_t       ray_d;
+  logic [35:0] ray_pix;
+  always_ff @(posedge aclk) begin
+    ray_we  <= aresetn && (start || back_v);
+    pix_we  <= aresetn && start;
+    ray_tag <= back_v ? back_tag : free_tag;
+    ray_k   <= back_v ? back_k + 1'b1 : '0;
+    ray_o   <= back_v ? back_o : eye;
+    ray_d   <= back_v ? back_d : cam.d;
+    ray_pix <= pix_new;
+  end
 
   wire  rayq_v, sr_v, sr_ready, rayq_pop;
   tag_t rayq_tag, sr_tag;
@@ -175,7 +186,7 @@ module pt_core
   // What met nothing, from either; the traversal's first
   wire  tr_miss = tr_v && !tr_hit;
   wire  su_miss = su_v && !su_in && !tr_miss;
-  wire  missq_v, missq_pop, sm_v, sm_ready, hitq_full, hitq_v, hitq_pop;
+  wire  missq_v, missq_pop, sm_v, sm_ready, hitq_full, hitq_some, hitq_next, hitq_v, hitq_pop;
   tag_t missq_tag, sm_tag;
   assign su_ready = su_in ? tr_s_ready : !tr_miss;
   assign tr_ready = !tr_hit || !hitq_full;
@@ -185,9 +196,11 @@ module pt_core
     .m_valid(sm_v), .m_data(sm_tag), .m_ready(sm_ready));
 
   localparam int HQ_W = TW + 64;
-  wire [HQ_W-1:0] hq;
+  wire [HQ_W-1:0] hq_head, hq;
   fifo_lutram #(.W(HQ_W), .D(16)) u_hitq (.clk(aclk), .resetn(aresetn), .push(tr_v && tr_hit && !hitq_full), .d({tr_tag, tr[63:0]}), .full(hitq_full),
-    .valid(hitq_v), .q(hq), .pop(hitq_pop));
+    .valid(hitq_some), .q(hq_head), .pop(hitq_some && hitq_next));
+  slot #(.W(HQ_W)) u_hq (.clk(aclk), .resetn(aresetn), .s_valid(hitq_some), .s_data(hq_head), .s_ready(hitq_next),
+    .m_valid(hitq_v), .m_data(hq), .m_ready(hitq_pop));
 
   // --------------------------------------------------------------------------
   // Miss
@@ -234,8 +247,8 @@ module pt_core
     .m_axis_tvalid(miss_v), .m_axis_tdata({miss_down, miss_k, miss_tag, miss}), .m_axis_tready(miss_ready));
 
   // --------------------------------------------------------------------------
-  // Hit. The queue's head stands still while its shading word is read; five clocks of
-  // the twelve that pt_hit takes.
+  // Hit. The next one stands still in u_hq while its shading word is read: seven
+  // clocks at most of the twelve that pt_hit takes.
   // --------------------------------------------------------------------------
   wire tag_t   hq_tag = hq[64 +: TW];
   wire [12:0]  hq_tri = hq[25 +: 13];
@@ -317,7 +330,7 @@ module pt_core
   wire [31:0]  mat_alpha;
   wire [16:0]  mat_a2;
   lutram #(.W(54), .D(PATHS)) u_ray_aim (.clk(aclk), .we(ray_we), .wa(ray_tag), .d(ray_d), .ra(jn.tag), .q(jn_d));
-  lutram #(.W(36), .D(PATHS)) u_pix_aim (.clk(aclk), .we(start), .wa(free_tag), .d(pix_new), .ra(jn.tag), .q(jn_pix));
+  lutram #(.W(36), .D(PATHS)) u_pix_aim (.clk(aclk), .we(pix_we), .wa(ray_tag), .d(ray_pix), .ra(jn.tag), .q(jn_pix));
   lutram #(.W(50), .D(64)) u_mat_gloss (.clk(aclk), .we(h_we && h_sel == AT_SURFACE), .wa(h_addr[5:0]), .d(h_data[151:102]), .ra(jn.mat), .q({mat_two, mat_alpha, mat_a2}));
   wire         jn_floor = jn.mat == FLOOR;
   wire [31:0]  jn_alpha = jn_floor ? {jn.alpha, 14'd0} : mat_alpha;
@@ -445,7 +458,7 @@ module pt_core
   slot #(.W(TW + 74)) u_done (.clk(aclk), .resetn(aresetn), .s_valid(bk_end || hit_end || miss_end), .s_data({end_tag, end_L, end_first, miss_down}), .s_ready(end_ready),
     .m_valid(m_axis_tvalid), .m_data({done_tag, dn_L, dn_first, dn_down}), .m_ready(m_axis_tready));
   lutram #(.W(6), .D(PATHS)) u_part (.clk(aclk), .we(jn_v && jn.k == 0), .wa(jn.tag), .d(jn.mat), .ra(done_tag), .q(dn_part));
-  lutram #(.W(36), .D(PATHS)) u_pix_done (.clk(aclk), .we(start), .wa(free_tag), .d(pix_new), .ra(done_tag), .q(dn_pix));
+  lutram #(.W(36), .D(PATHS)) u_pix_done (.clk(aclk), .we(pix_we), .wa(ray_tag), .d(ray_pix), .ra(done_tag), .q(dn_pix));
   assign m_axis_tdata = {dn_first ? (dn_down ? FLOOR : SKY) : dn_part, dn_L, dn_pix[19:0]};
   assign done = m_axis_tvalid && m_axis_tready;
 

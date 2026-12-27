@@ -55,6 +55,9 @@ order of the pixels matters:
 | 256, 64 | 21.1 | 15.7 |
 | 256, 128 | 20.1 | 15.2 |
 
+Placed and routed alone it meets that clock by 0.066 ns, with 140 of 220 DSPs, 60% of
+the LUTs and 102.5 of 140 block RAMs.
+
 This is the default view. Closer ones cost more: 57 ms on paper at a third of the
 distance.
 
