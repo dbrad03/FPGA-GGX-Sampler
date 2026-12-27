@@ -220,48 +220,47 @@ on chip at a time, waiting for their paths. A frame of one path per pixel takes 
 million cycles, 16.6 ms or 60 frames a second, 2% more than the core alone, with a memory
 that never makes it wait.
 
-## The filter on the PC
+## What the PC adds
 
-`view.html` smooths what it shows: twice, each pixel becomes a mean of 5 x 5 around it,
-weighed by how alike the colours are in a slightly blurred copy. It costs the chip
-nothing. RMS as displayed, 13 ms a frame, one view; the shader's arithmetic, in numpy:
+The chip sends the light of about one path a pixel; `view.html` makes the picture of it,
+at no cost to the chip. `follow.py` has the same in numpy and scores it, and
+`sim/test_pt_page.py` compares the two in a real browser: within rounding, but for one
+pixel in 2,500 on outlines.
 
-| distance | turning 0.25 degrees a frame: raw, filtered | still for a second: raw, filtered |
-|---|---|---|
-| 6.3 | .064, **.031** | .032, **.013** |
-| 3.5 | .118, **.063** | .074, **.026** |
-| 2.2 | .159, **.090** | .104, **.036** to **.041** |
+**A past that follows the camera.** The page has the triangles, so it can tell what each
+pixel shows and where that was a frame ago. While the camera turns the chip keeps no past.
+The page looks each point up in its own last picture, drops it if something else was
+there, and takes a mean in which the past counts for 4 paths at most. Each picture says
+which camera it is from. When the camera stops, the chip keeps its own mean again and the
+page's past fades as those paths add up.
 
-Also telling it which part each pixel shows gained a hundredth at most, so the chip does
-not send that. The filter narrows as a still picture settles, so it does not stay soft.
+**A filter.** Twice, each pixel becomes a mean of 5 x 5 around it, weighed by how alike
+the colours are in a slightly blurred copy; narrower the more paths a pixel stands for, in
+the end faster than the noise, so a still picture keeps its detail.
 
-### A past that follows the camera, on the PC
+**Light, not colours.** The screen's curve clips single noisy paths at white, and a mean of
+clipped pictures is wrong (.079 instead of .025 in one view). `pack.py` loads the chip's
+tone table with a logarithmic curve instead, in the same 8 bits; that alone costs .002.
 
-Measured in `follow.py`, not in the viewer yet. The PC has the triangles, so it can tell
-what each pixel shows and where that was a frame ago. The chip keeps no past while the
-camera turns (`--history 0`); the PC looks each point up in its own last picture, drops
-it if something else was there, and takes a mean in which the past counts for 4 frames.
-Then the filter, narrower where the past is longer. RMS as displayed at 13 ms a frame,
-the scene with its face; "now" is the chip's own history of 7 or 3 and the filter:
+RMS as displayed at 13 ms a frame, the scene with its face, in the software model.
+"Before" is the chip's own past of 7 or 3 paths and a filter of one width:
 
-| distance, yaw | 0.25 degrees a frame: now, following | 1 degree a frame: now, following |
-|---|---|---|
-| 6.3, 24 | .031, **.025** | .042, **.029** |
-| 3.5, 24 | .063, **.038** | .089, **.053** |
-| 2.2, 24 | .091, **.049** | .134, **.078** |
-| 6.3, 114 | .100, **.057** | .139, **.072** |
+| distance, yaw | 0.25 degrees a frame: before, now | 1 degree a frame: before, now | still for a second |
+|---|---|---|---|
+| 6.3, 24 | .031, **.025** | .042, **.029** | .014 |
+| 3.5, 24 | .063, **.038** | .089, **.053** | .024 |
+| 2.2, 24 | .091, **.049** | .134, **.078** | .032 |
+| 6.3, 114 | .100, **.057** | .139, **.072** | .052 |
 
-Edges stay sharp instead of smearing. It needs no new bitstream, only another tone table,
-which the host writes: the screen's curve clips single noisy paths at white, and a mean of
-clipped pictures is wrong (.079 instead of .023 in one view). A logarithmic curve in the
-same 8 bits does not clip, and by itself costs .002. A longer past is cleaner on the
-matte parts, but reflections do not move with the surface and lag.
+A longer past is cleaner on the matte parts, but reflections do not move with the surface
+and lag. Telling the filter which part each pixel shows gained a hundredth at most. The
+.052 is the sky map, see below, and not noise.
 
 ## Known gaps
 
-- One path per pixel is heavily speckled while the camera moves.
 - Materials are set in `preview.cpp`. The tables above were measured before the head had
   its face.
 - Paths that run out of bounces add a constant, not the light they would gather.
 - hw frames are 0.5% darker than ref at 256 paths, most of it from the sky map, whose
-  texels are wider than the glow on the horizon. At 64 x 64 it was 1.1%.
+  texels are wider than the glow on the horizon. The edge of the blue light, seen from
+  yaw 114, comes out ragged for the same reason, and there is a dark line on the horizon. At 64 x 64 it was 1.1%.

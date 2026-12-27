@@ -2,8 +2,8 @@
 
 To the board: {kind, bytes} and that many bytes. WORDS: writes for pt_axi's host port, 8
 words of 32 bits each, the seventh and last being where to. VIEW: seven such writes for the
-next frame, less the last (FRAME, which the board finishes), then history and budget.
-To the PC: HEADER, then the picture in the order the pixels are taken, red green blue 0.
+next frame, less the last (FRAME, which the board finishes), then history, budget and a
+note that comes back with the pictures it led to. To the PC: HEADER, then the picture in the order the pixels are taken, red green blue 0.
 """
 import json
 import math
@@ -14,10 +14,10 @@ import numpy as np
 
 PORT, WORDS, VIEW, SCENE = 5170, 1, 2, 3
 MESSAGE = struct.Struct("<II")
-HEADER = struct.Struct("<IIIIIII")           # MAGIC, frame, cycles, paths, limit, kHz, bytes
+HEADER = struct.Struct("<IIIIIII16s")        # MAGIC, frame, cycles, paths, limit, kHz, bytes, the view's note
 MAGIC = 0x50543031
 VIEW_WORDS = 4
-VIEW_TAIL = struct.Struct("<If")             # history, budget in ms
+VIEW_TAIL = struct.Struct("<If16s")          # history, budget in ms, a note for view.py
 FRAME = 12                                   # the select of a frame's own settings, see pt_frame.sv
 
 
@@ -58,6 +58,26 @@ def places(order):
     chunk = np.arange(across * down, dtype=np.int64) * (step_down * across + step_across) % (across * down)
     first = (top + chunk // across) * 640 + left + chunk % across * 16
     return (first[:, None] + np.arange(16)).ravel()
+
+
+# The curve the board sends light through, eight bits a colour. The screen's would clip: a
+# single path is often brighter than white, and view.html takes means of what it gets.
+BRIGHTEST, STRAIGHT = 12., .02               # the most a path adds, see preview.cpp; below the second it is nearly linear
+
+
+def encode(light):
+    return np.rint(255 * np.log1p(np.asarray(light) / STRAIGHT) / math.log1p(BRIGHTEST / STRAIGHT)).clip(0, 255).astype(np.uint8)
+
+
+def decode(code): return STRAIGHT * np.expm1(np.asarray(code) / 255 * math.log1p(BRIGHTEST / STRAIGHT))
+
+
+def tone_table():
+    """What each cell of pt_frame.sv's tone table sends: q::tone_middle of shade_q.hpp, encoded."""
+    cell = np.arange(1024)
+    top = (cell >> 6) + 12
+    step = np.maximum(13, top) - 6
+    return encode((((top > 12) * 64 | cell & 63) * 2. ** step + 2. ** step / 2) / 2 ** 24)
 
 
 def save_scene(path, words, about):

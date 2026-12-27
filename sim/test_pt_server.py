@@ -25,7 +25,7 @@ sys.path[:0] = [str(proj / "pt"), str(proj / "sw")]
 import pt_server                                                                # noqa: E402
 import view                                                                     # noqa: E402
 from board import camera_words, frame_word, places, save_scene                  # noqa: E402
-from pack import words_of                                                       # noqa: E402
+from pack import surfaces_of, words_of                                                       # noqa: E402
 from test_pt_core import rows                                                   # noqa: E402
 
 RUN = .004                                   # seconds a pretend frame takes
@@ -116,6 +116,7 @@ def main():
         for i, bits in (0, 24), (3, 24), (6, 18), (9, 18): want.append(sum((x & (1 << bits) - 1) << bits * k for k, x in enumerate(v[i:i + 3])))
         assert got == want, f"camera {n}: {got}, want {want}"
     print("cameras: the same as the model's")
+    about.update(surfaces_of(proj / "pt/assets/seven_face.pts"))
     save_scene(d / "scene.ptb", words, about)
 
     board = Board(about["order"])
@@ -132,33 +133,40 @@ def main():
     assert b"<canvas" in urllib.request.urlopen(url + "/").read()
 
     stream = urllib.request.urlopen(url + "/frames")
-    seen, began = [], time.monotonic()
+    seen, cameras, began = [], [], time.monotonic()
     where = np.arange(640 * 360)
     for n in range(150):
-        head = np.frombuffer(stream.read(16), "<u4")
+        head = np.frombuffer(stream.read(32), "<u4")
         assert abs(int(head[1]) - 16000) < 2 or abs(int(head[1]) - 24000) < 2                                  # microseconds: cycles at the clock it said
         picture = np.frombuffer(stream.read(640 * 360 * 4), "<u4")
         assert (picture & 0xffff == where & 0xffff).all(), "pixels out of place"
         assert (picture >> 24 == 255).all()
+        cameras.append(tuple(head[4:8].view("<f4")))
         numbers = np.unique(picture >> 16 & 255)
         assert len(numbers) == 1, "a picture torn between two frames"
         assert numbers[0] == head[0] & 255, "a header with another picture"
         seen.append(int(head[0]))
         if n == 50:
-            urllib.request.urlopen(urllib.request.Request(url + "/view", json.dumps({"yaw": 36, "pitch": 7, "dist": 6.3, "speed": .2}).encode()))
+            urllib.request.urlopen(urllib.request.Request(url + "/view", json.dumps({"yaw": 36, "pitch": 7, "dist": 6.3, "still": False}).encode()))
             board.regs.mem["cycles"] = 4000000                                  # 24 ms: too slow
     print(f"{len(seen)} pictures, {len(seen) / (time.monotonic() - began):.0f} a second, of {len(board.regs.started)} frames")
     assert seen == sorted(set(seen))
+    was = np.float32(24), 7, np.float32(6.3), 1
+    new = np.float32(36), 7, np.float32(6.3), 0
+    turn = cameras.index(new)                                                   # each picture says which camera it is from
+    assert 50 < turn < 60 and cameras == [was] * turn + [new] * (150 - turn)
+    chip = board.regs.started[seen[turn] - 2:seen[turn]]
+    assert chip[-1][9, 2] != board.regs.started[0][9, 2]
     first, last = board.regs.started[0], board.regs.started[-1]
     for w in words:
         if w[7] >> 16 == 9 and 2 <= w[7] & 0xffff <= 5: continue                 # the camera, which has moved
         assert first[w[7] >> 16, w[7] & 0xffff] == sum(x << 32 * i for i, x in enumerate(w[:7]))
     assert first[12, 0] == frame_word(about["order"], 1, 0, 1, 0)
     assert last[9, 2] == sum(x << 32 * i for i, x in enumerate(camera_words(about["view"], 36, 7, 6.3)[0][:7]))
-    assert last[12, 0] & 1 == 0 and last[12, 0] >> 1 & 0xfff == 7
+    assert last[12, 0] & 1 == 0 and last[12, 0] >> 1 & 0xfff == 0
     limits = [f[12, 0] >> 13 & 0xffff for f in board.regs.started]
     assert 0 < min(limits) and limits[-1] > max(limits[1:10])                   # slow frames ask for fewer paths
-    for bad in b"{}", b'{"yaw": 1e99, "pitch": 7, "dist": 6, "speed": 0}', b"x":
+    for bad in b"{}", b'{"yaw": 1e99, "pitch": 7, "dist": 6, "still": true}', b"x":
         try: urllib.request.urlopen(urllib.request.Request(url + "/view", bad))
         except urllib.error.HTTPError as e: assert e.code == 400
         else: raise AssertionError("took nonsense")

@@ -8,90 +8,186 @@
   canvas:active { cursor: grabbing }
   p { margin: 0; font-variant-numeric: tabular-nums }
 </style>
-<canvas id="screen" width="640" height="360" tabindex="0" aria-label="Live picture. Drag to turn, scroll to come closer, space to turn by itself, F for the unfiltered picture."></canvas>
+<canvas id="screen" width="640" height="360" tabindex="0" aria-label="Live picture. Drag to turn, scroll to come closer, space to turn by itself, F for the chip's picture as it comes."></canvas>
 <p id="note">Waiting for the first picture</p>
 <script>
 const canvas = document.getElementById("screen"), note = document.getElementById("note");
 
 // ---------------------------------------------------------------------------
-// Drawing, through a filter: twice, each pixel becomes a mean of 5 x 5 around it, one
-// apart and then two, weighed by how alike they are in a slightly blurred copy. `apart`
-// is how different two colours may be; it shrinks as a still picture settles.
+// Drawing. The chip sends the light of about one path a pixel, on a logarithmic curve. The
+// page draws the same triangles to know what each pixel shows and where that was in its own
+// last picture, and takes a mean of the two, the past counting for KEEP paths at most.
+// Once the camera stands still the chip keeps the mean and the page's past fades.
+// follow.py has the same in numpy. All pictures here have their first row at y = 0.
+//
+// Then a filter: twice, each pixel becomes a mean of 5 x 5 around it, one apart and then
+// two, weighed by how alike they are in a slightly blurred copy. How different two colours
+// may be shrinks with the paths a pixel stands for, in the end faster than the noise.
 // ---------------------------------------------------------------------------
-const VERTEX = `#version 300 es
-void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1., 0, 1); }`;
+const WIDTH = 640, HEIGHT = 360, ZOOM = 2 * Math.tan(17 * Math.PI / 180) / HEIGHT, KEEP = 4;
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+function camera(at, yaw, pitch, dist) {      // the eye, then the way ahead, a pixel to the right and a pixel up
+  const y = yaw * Math.PI / 180, p = pitch * Math.PI / 180, away = [Math.sin(y) * Math.cos(p), Math.sin(p), Math.cos(y) * Math.cos(p)];
+  const w = away.map(x => -x), r = cross(w, [0, 1, 0]), long = Math.hypot(...r), right = r.map(x => x / long);
+  return [at.map((x, i) => x + away[i] * dist), w, right.map(x => x * ZOOM), cross(right, w).map(x => x * ZOOM)].flat();
+}
+
 const HEADER = `#version 300 es
-precision highp float; uniform sampler2D picture, guide; uniform int stride; uniform float apart; out vec4 color;
-vec3 at(sampler2D t, ivec2 p) { return texelFetch(t, clamp(p, ivec2(0), textureSize(t, 0) - 1), 0).rgb; }
+precision highp float; precision highp int; precision highp sampler2D;
+const ivec2 SIZE = ivec2(${WIDTH}, ${HEIGHT});
+uniform vec3 cam[4], was[4];
+vec3 at(sampler2D t, ivec2 p) { return texelFetch(t, clamp(p, ivec2(0), SIZE - 1), 0).rgb; }
+vec3 toward(vec2 p) { return normalize(cam[1] + cam[2] * (p.x - ${WIDTH / 2}.) + cam[3] * (${HEIGHT / 2}. - p.y)); }
 `;
-const BLUR = HEADER + `void main() {
+const FULL = `#version 300 es
+void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1., 0, 1); }`;
+// What a pixel shows: how far away it is and its material, -1 the floor, -2 the sky
+const CORNER = HEADER + `layout(location = 0) in vec4 corner; out vec3 v; flat out float part;
+void main() {
+  v = corner.xyz - cam[0]; part = corner.w; float z = dot(v, cam[1]);
+  gl_Position = vec4(dot(v, cam[2]) / dot(cam[2], cam[2]) / ${WIDTH / 2}., -dot(v, cam[3]) / dot(cam[3], cam[3]) / ${HEIGHT / 2}., (50.05 * z - 5.) / 49.95, z);
+}`;
+const TRIANGLE = HEADER + `in vec3 v; flat in float part; out vec4 surface;
+void main() { surface = vec4(length(v), part, 0, 1); }`;
+const AROUND = HEADER + `uniform float ground; out vec4 surface;
+void main() { vec3 d = toward(gl_FragCoord.xy); float t = d.y < -1e-6 ? (ground - cam[0].y) / d.y : 0.; surface = t > 0. ? vec4(t, -1, 0, 1) : vec4(1e6, -2, 0, 1); }`;
+// The page's last picture as this camera sees it: light, and how many paths it stands for
+const MOVE = HEADER + `uniform sampler2D surface, before, mean; uniform float keep; out vec4 past;
+void main() {
+  vec2 here = texelFetch(surface, ivec2(gl_FragCoord.xy), 0).rg; vec3 d = toward(gl_FragCoord.xy); bool sky = here.y == -2.;
+  vec3 v = sky ? d : cam[0] + d * here.x - was[0]; float z = dot(v, was[1]), far = length(v);
+  past = vec4(0);
+  if (z < 1e-3) return;
+  vec2 p = vec2(${WIDTH / 2}. - .5 + dot(v, was[2]) / dot(was[2], was[2]) / z, ${HEIGHT / 2}. - .5 - dot(v, was[3]) / dot(was[3], was[3]) / z);
+  if (any(lessThan(p, vec2(-1))) || any(greaterThan(p, vec2(SIZE)))) return;
+  vec2 c = floor(p); float all = 0.;
+  for (int k = 0; k < 4; k++) {
+    ivec2 q = ivec2(c) + ivec2(k & 1, k >> 1);
+    if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, SIZE))) continue;
+    vec2 there = texelFetch(before, q, 0).rg, near = 1. - abs(p - vec2(q));
+    if (there.y != here.y || !sky && abs(there.x - far) >= .05 * far) continue;
+    float w = near.x * near.y; past += texelFetch(mean, q, 0) * w; all += w;
+  }
+  past = all > .01 ? vec4(past.rgb / all, min(past.a / all, keep)) : vec4(0);
+}`;
+// How many paths the chip's picture stands for. A pixel that got none sends what it did.
+const COUNT = HEADER + `uniform sampler2D picture, last, past, own; uniform bool again, any; uniform float each; out vec4 count;
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy); float n = again ? texelFetch(own, p, 0).r : 0.;
+  bool fresh = !any || at(picture, p) != at(last, p);
+  if (fresh) n += max(1., each); else if (n == 0. && texelFetch(past, p, 0).a == 0.) n = .25;
+  count = vec4(n, 0, 0, 1);
+}`;
+const BLEND = HEADER + `uniform sampler2D picture, past, own; out vec4 mean;
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy); vec4 old = texelFetch(past, p, 0); float n = texelFetch(own, p, 0).r;
+  vec3 light = .02 * (exp(at(picture, p) * log(601.)) - 1.);
+  mean = vec4((old.rgb * old.a + light * n) / (old.a + n), old.a + n);
+}`;
+const TONE = HEADER + `uniform sampler2D mean, picture; uniform bool plain; out vec4 color;
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy); vec3 x = 1.3 * (plain ? .02 * (exp(at(picture, p) * log(601.)) - 1.) : at(mean, p));
+  color = vec4(pow(clamp(x * (2.51 * x + .03) / (x * (2.43 * x + .59) + .14), 0., 1.), vec3(1. / 2.2)), 1);
+}`;
+const BLUR = HEADER + `uniform sampler2D picture; out vec4 color;
+void main() {
   ivec2 p = ivec2(gl_FragCoord.xy); vec3 sum = vec3(0);
   for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) sum += at(picture, p + ivec2(x, y)) * float((2 - abs(x)) * (2 - abs(y)));
   color = vec4(sum / 16., 1);
 }`;
-const FILTER = HEADER + `void main() {
-  ivec2 p = ivec2(gl_FragCoord.xy); vec3 sum = vec3(0), here = at(guide, p); float all = 0.;
-  float k[3] = float[3](6., 4., 1.);
+const FILTER = HEADER + `uniform sampler2D picture, guide, mean; uniform int stride; uniform float settled; out vec4 color;
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy); vec3 sum = vec3(0), here = at(guide, p); float all = 0., k[3] = float[3](6., 4., 1.);
+  float n = texelFetch(mean, p, 0).a, apart = min(min(.2, .55 / sqrt(n)), 4. / max(n, settled)) * (stride == 1 ? 1. : .7);
   for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
-    ivec2 q = clamp(p + ivec2(x, y) * stride, ivec2(0), ivec2(639, 359)); vec3 d = at(guide, q) - here;
+    ivec2 q = clamp(p + ivec2(x, y) * stride, ivec2(0), SIZE - 1); vec3 d = at(guide, q) - here;
     float w = k[abs(x)] * k[abs(y)] * exp(-dot(d, d) / (2. * apart * apart));
     sum += at(picture, q) * w; all += w;
   }
   color = vec4(sum / all, 1);
 }`;
-const SHOW = HEADER + `void main() { ivec2 p = ivec2(gl_FragCoord.xy); color = vec4(at(picture, ivec2(p.x, 359 - p.y)), 1); }`;
+const SHOW = HEADER + `uniform sampler2D picture; out vec4 color;
+void main() { ivec2 p = ivec2(gl_FragCoord.xy); color = vec4(at(picture, ivec2(p.x, SIZE.y - 1 - p.y)), 1); }`;
+
 let smooth = true;
-const show = (() => {
-  const gl = canvas.getContext("webgl2", {preserveDrawingBuffer: true});
-  if (!gl) {
-    const plain = canvas.getContext("2d");
-    return pixels => plain.putImageData(new ImageData(new Uint8ClampedArray(pixels), 640, 360), 0, 0);
-  }
-  const program = source => {
-    const p = gl.createProgram();
-    for (const [kind, text] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, source]]) {
+function drawing(scene) {
+  const gl = canvas.getContext("webgl2", {preserveDrawingBuffer: true, antialias: false});
+  if (!gl || !gl.getExtension("EXT_color_buffer_float")) throw Error("This page needs WebGL 2 that can draw to floating point textures.");
+  const program = (fragment, vertex = FULL) => {
+    const p = gl.createProgram(), to = {};
+    for (const [kind, text] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
       const s = gl.createShader(kind); gl.shaderSource(s, text); gl.compileShader(s); gl.attachShader(p, s);
       if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s));
     }
-    gl.linkProgram(p); gl.useProgram(p);
-    gl.uniform1i(gl.getUniformLocation(p, "picture"), 0); gl.uniform1i(gl.getUniformLocation(p, "guide"), 1);
-    return p;
-  };
-  const texture = () => {
-    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 640, 360);
-    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
-    return t;
-  };
-  const target = t => {
-    const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); return f;
-  };
-  const blur = program(BLUR), filter = program(FILTER), out = program(SHOW);
-  const [raw, soft, first, second] = [texture(), texture(), texture(), texture()], [toSoft, toFirst, toSecond] = [soft, first, second].map(target);
-  const draw = (p, from, to, stride, apart) => {
-    gl.useProgram(p); gl.bindFramebuffer(gl.FRAMEBUFFER, to);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, from);
-    if (p === filter) {
-      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, soft);
-      gl.uniform1i(gl.getUniformLocation(p, "stride"), stride); gl.uniform1f(gl.getUniformLocation(p, "apart"), apart);
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p));
+    gl.useProgram(p);
+    for (let i = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS), unit = 0; i--;) {
+      const {name, type} = gl.getActiveUniform(p, i), where = gl.getUniformLocation(p, name);
+      if (type === gl.SAMPLER_2D) { const mine = unit++; gl.uniform1i(where, mine); to[name] = t => { gl.activeTexture(gl.TEXTURE0 + mine); gl.bindTexture(gl.TEXTURE_2D, t.texture); }; }
+      else if (type === gl.FLOAT_VEC3) to[name.replace("[0]", "")] = v => gl.uniform3fv(where, v);
+      else if (type === gl.FLOAT) to[name] = v => gl.uniform1f(where, v);
+      else to[name] = v => gl.uniform1i(where, v);
     }
+    return {p, to};
+  };
+  const plane = format => {
+    const texture = gl.createTexture(), frame = gl.createFramebuffer();
+    gl.bindTexture(gl.TEXTURE_2D, texture); gl.texStorage2D(gl.TEXTURE_2D, 1, format, WIDTH, HEIGHT);
+    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    return {texture, frame};
+  };
+  const draw = (program, target, set) => {
+    gl.useProgram(program.p); gl.bindFramebuffer(gl.FRAMEBUFFER, target && target.frame);
+    for (const k in set) program.to[k](set[k]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null);
   };
-  gl.viewport(0, 0, 640, 360);
-  return (pixels, apart) => {
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, raw);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 640, 360, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-    if (!smooth) return draw(out, raw, null);
-    draw(blur, raw, toSoft); draw(filter, raw, toFirst, 1, apart);
-    draw(blur, first, toSoft); draw(filter, first, toSecond, 2, apart * .7);
-    draw(out, second, null);
-  };
-})();
+  const around = program(AROUND), triangle = program(TRIANGLE, CORNER), move = program(MOVE), count = program(COUNT), blend = program(BLEND);
+  const tone = program(TONE), blur = program(BLUR), filter = program(FILTER), out = program(SHOW);
+  const pair = format => [plane(format), plane(format)];
+  let [picture, last] = pair(gl.RGBA8), [surface, before] = pair(gl.RG32F), [mean, older] = pair(gl.RGBA32F), [own, had] = pair(gl.R32F);
+  const past = plane(gl.RGBA32F), [toned, soft, first, second] = [1, 2, 3, 4].map(() => plane(gl.RGBA8));
 
-const HEAD = 16, SIZE = HEAD + 640 * 360 * 4;
+  const corners = Uint8Array.from(atob(scene.corners), c => c.charCodeAt(0)), full = gl.createVertexArray(), model = gl.createVertexArray(), depth = gl.createRenderbuffer();
+  gl.bindVertexArray(model); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, corners, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+  gl.bindVertexArray(full);
+  gl.bindRenderbuffer(gl.RENDERBUFFER, depth); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, WIDTH, HEIGHT);
+  for (const s of [surface, before]) { gl.bindFramebuffer(gl.FRAMEBUFFER, s.frame); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth); }
+  gl.viewport(0, 0, WIDTH, HEIGHT); gl.clearDepth(1);
+
+  let was = null, stood = false, settled = 0;
+  return (pixels, {yaw, pitch, dist, still, each}) => {
+    const cam = camera(scene.at, yaw, pitch, dist), same = was && cam.every((x, i) => x === was[i]);
+    [picture, last] = [last, picture];
+    gl.bindTexture(gl.TEXTURE_2D, picture.texture); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, WIDTH, HEIGHT, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    const again = Boolean(same && still && stood);
+    settled = again ? settled + each : each;
+    if (!again) {
+      [surface, before] = [before, surface];
+      draw(around, surface, {cam, ground: scene.floor});
+      gl.useProgram(triangle.p); triangle.to.cam(cam); gl.bindVertexArray(model);
+      gl.enable(gl.DEPTH_TEST); gl.clear(gl.DEPTH_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES, 0, corners.length / 16);
+      gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(full);
+      if (was) draw(move, past, {cam, was, surface, before, mean, keep: KEEP});
+      else { gl.bindFramebuffer(gl.FRAMEBUFFER, past.frame); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
+    }
+    [own, had] = [had, own]; [mean, older] = [older, mean];
+    draw(count, own, {picture, last, past, own: had, again, any: Boolean(was), each});
+    draw(blend, mean, {picture, past, own});
+    was = cam; stood = still;
+    draw(tone, toned, {mean, picture, plain: !smooth});
+    if (!smooth) return draw(out, null, {picture: toned});
+    draw(blur, soft, {picture: toned}); draw(filter, first, {picture: toned, guide: soft, mean, settled, stride: 1});
+    draw(blur, soft, {picture: first}); draw(filter, second, {picture: first, guide: soft, mean, settled, stride: 2});
+    draw(out, null, {picture: second});
+  };
+}
+
+const HEAD = 32, SIZE = HEAD + 640 * 360 * 4;
 const view = {yaw: 24, pitch: 7, dist: 6.3};
-let shown = {...view}, turning = false, wasStill = true, posting = false, before = performance.now(), sent = before, settled = 0, count = 0, since = performance.now(), last = null;
+let shown = {...view}, turning = false, wasStill = true, posting = false, before = performance.now(), count = 0, since = performance.now(), last = null;
 
 canvas.addEventListener("pointerdown", e => { canvas.setPointerCapture(e.pointerId); canvas.focus(); });
 canvas.addEventListener("pointermove", e => {
@@ -106,17 +202,16 @@ async function steer(now) {
   if (turning) view.yaw += .015 * Math.min(100, now - before);        // degrees: 15 a second
   before = now;
   if (posting) return;
-  const frames = Math.max(1, (now - sent) * .06);        // of 60 a second, since the last camera
-  const speed = (Math.hypot(view.yaw - shown.yaw, view.pitch - shown.pitch) + 20 * Math.abs(view.dist - shown.dist) / view.dist) / frames;
-  if (speed === 0 && wasStill) return;
-  if (speed) settled = 0;
-  shown = {...view}; wasStill = speed === 0; posting = true; sent = now;
-  try { await fetch("/view", {method: "POST", body: JSON.stringify({...view, speed})}); } catch {}
+  const still = view.yaw === shown.yaw && view.pitch === shown.pitch && view.dist === shown.dist;
+  if (still && wasStill) return;
+  shown = {...view}; wasStill = still; posting = true;
+  try { await fetch("/view", {method: "POST", body: JSON.stringify({...view, still})}); } catch {}
   posting = false;
 }
 requestAnimationFrame(steer);
 
 (async () => {
+  const show = drawing(await (await fetch("/scene")).json());
   const reader = (await fetch("/frames")).body.getReader(), data = new Uint8Array(SIZE);
   let at = 0;
   for (;;) {
@@ -126,14 +221,14 @@ requestAnimationFrame(steer);
       const n = Math.min(value.length - from, SIZE - at);
       data.set(value.subarray(from, from + n), at); at += n; from += n;
       if (at < SIZE) continue;
-      at = 0; count++; last = new DataView(data.buffer, 0, HEAD);
-      settled += last.getUint32(8, true) / 230400;      // paths a pixel since the camera stopped
-      show(new Uint8Array(data.buffer, HEAD), Math.min(.2, .55 / Math.sqrt(settled + 1e-3)));
+      at = 0; count++; last = new DataView(data.buffer.slice(0, HEAD));
+      const [yaw, pitch, dist, still] = [16, 20, 24, 28].map(k => last.getFloat32(k, true));
+      show(new Uint8Array(data.buffer, HEAD), {yaw, pitch, dist, still: still === 1, each: last.getUint32(8, true) / (WIDTH * HEIGHT)});
     }
   }
   note.textContent = "The board has gone. Start the server again, then this page.";
   last = null;
-})();
+})().catch(e => { note.textContent = e.message; last = null; });
 setInterval(() => {
   if (!last) return;
   const now = performance.now();

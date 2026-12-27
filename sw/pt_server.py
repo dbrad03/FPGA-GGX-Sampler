@@ -96,8 +96,8 @@ class Tracer:
         self.threshold, self.count = 16. * 16, 0
 
     def start(self, view, picture):
-        """`view` is the camera's words, history and budget; None leaves the camera."""
-        words, history, _ = view
+        """`view` is the camera's words, history, budget and note."""
+        words, history, *_ = view
         self.write(words)
         first = self.count == 0
         self.limit = 1 if first else int(min(65535, max(1, self.threshold)))
@@ -129,8 +129,8 @@ class Client:
         elif kind == WORDS: self.tracer.wait(); self.tracer.write(np.frombuffer(data, "<u4").reshape(-1, 8))
         elif kind == VIEW:
             at = VIEW_WORDS * 32
-            history, budget = VIEW_TAIL.unpack_from(data, at)
-            self.view = np.frombuffer(data, "<u4", VIEW_WORDS * 8).reshape(-1, 8), min(history, 4080), min(1000., max(1., budget))
+            history, budget, note = VIEW_TAIL.unpack_from(data, at)
+            self.view = np.frombuffer(data, "<u4", VIEW_WORDS * 8).reshape(-1, 8), min(history, 4080), min(1000., max(1., budget)), note
         else: raise ConnectionError(f"a message of kind {kind}")
 
     def send(self):
@@ -163,7 +163,7 @@ class Client:
                 self.tracer.start(view, picture)
                 cycles, paths = self.tracer.finish(view[2])
                 with self.lock:
-                    self.newest = picture, HEADER.pack(MAGIC, self.tracer.count, cycles, paths, self.tracer.limit, round(self.tracer.board.mhz * 1000), self.tracer.pixels * 4)
+                    self.newest = picture, HEADER.pack(MAGIC, self.tracer.count, cycles, paths, self.tracer.limit, round(self.tracer.board.mhz * 1000), self.tracer.pixels * 4, view[3])
                     self.lock.notify()
                 frames += 1
                 if frames == 300:

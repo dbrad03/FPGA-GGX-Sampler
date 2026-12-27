@@ -16,7 +16,7 @@
 // --weights FILE   "PART WEIGHT" lines; PART is a material index, floor, sky or *
 // --budget MS   the live rule instead: a time per frame, --spp frames of it; see live()
 // --move DEG    with it, turn the camera this much a frame; --history N is what a pixel's
-//               past may count for, in paths: 3 while turning, 7 if slowly, 4080 when still
+//               past may count for, in paths: 3 while turning, 7 if slowly, 4080 when still; --stop M: the last M frames stand
 //
 // --dump-rtl BASE   writes the scene memories and a sample of rays, for sim/
 // --check N --vectors FILE   also writes a sample of the triangle tests, for sim/
@@ -57,7 +57,7 @@ struct Options {
     std::vector<int> spp{64};
     double yaw = 24, pitch = 7, dist = 6.3, fov = 34, yaw_step = 0, lift = 0.10;
     double budget = 0, move = 0;
-    int history = -1;
+    int history = -1, stop = 0;
     bool hw = true, index_seq = true, raw = false, tape = false;
 } opt;
 
@@ -1008,7 +1008,7 @@ static Stats live(double yaw, uint32_t first, int frames, const std::string& nam
     auto slot = [](int part) { return part == FLOOR ? 63 : part == SKY ? 62 : part; };
     std::vector<uint32_t> weight(64, 16);
     if (opt.allocate == "weights") for (size_t p = 0; p < part_weight.size(); ++p) weight[size_t(slot(int(p) - 2))] = uint32_t(std::min(255., std::max(1., part_weight[p] * 16 + .5)));
-    const int64_t history = opt.history >= 0 ? opt.history : !moves ? 4080 : std::abs(opt.move) < .5 ? 7 : 3;
+    const int64_t turning = opt.history >= 0 ? opt.history : !moves ? 4080 : std::abs(opt.move) < .5 ? 7 : 3;
     uint8_t tone[1024];
     for (int c = 0; c < 1024; ++c) tone[c] = uint8_t(255 * display(std::ldexp(q::tone_middle(c), -q::MEAN_W)) + .5);
 
@@ -1027,8 +1027,10 @@ static Stats live(double yaw, uint32_t first, int frames, const std::string& nam
     for (Pixel& p : pixel) p.seen = first & 0xffff;
     Stats total; double threshold = 0, slowest = 0, spent = 0;
     for (int frame = 0; frame < frames; ++frame) {
-        const Camera cam(yaw - (frames - 1 - frame) * opt.move);      // ends at yaw
+        const int ahead = std::max(0, frames - 1 - opt.stop - frame);
+        const Camera cam(yaw - ahead * opt.move);      // ends at yaw
         if (frame == 1) { for (const Pixel& p : pixel) threshold += weight[size_t(slot(p.part))] << 4; threshold /= px; }
+        const int64_t history = opt.stop && frame >= frames - opt.stop ? 4080 : turning;
         uint32_t limit = uint32_t(std::min(65535., std::max(1., threshold)));
         if (size_t(frame) < opt.limits.size()) limit = opt.limits[size_t(frame)];
         // Not the same pixels first in every frame
@@ -1165,6 +1167,7 @@ int main(int argc, char** argv) {
         else if (a == "--allocate") opt.allocate = next();
         else if (a == "--budget") opt.budget = std::stod(next());
         else if (a == "--move") opt.move = std::stod(next());
+        else if (a == "--stop") opt.stop = std::stoi(next());
         else if (a == "--history") opt.history = std::stoi(next());
         else if (a == "--limits") { std::stringstream in(next()); std::string v; while (std::getline(in, v, ',')) opt.limits.push_back(uint32_t(std::stoul(v))); }
         else if (a == "--weights") opt.weights = next();

@@ -21,12 +21,9 @@ and for the tracer if it closes there, else 142.857.
        100, 125, 166.667. Four whole frames against the simulation, to the bit. Then
        `serve MHZ` and `pt/view.py`: the real frame rate, and what the network and the
        ARM can carry. The script has not been run yet.
-2. [ ] Put the past that follows the camera into the viewer (`follow.py` has it in numpy;
-       README has the scores). Triangles into `scene.ptb`; the logarithmic tone table;
-       the server says which camera each picture is from; `view.html` draws the surfaces,
-       looks up its last picture, blends. When the camera stops the chip keeps its own
-       past again, and that takes over from the PC's as its paths add up. Check the page
-       against `follow.py` on the same frames.
+2. [ ] The sky map's faults, both in data the host loads: the blue light's edge is ragged
+       from yaw 114 and there is a dark line on the horizon. Give the lights edges as
+       wide as a texel, and the sky below the horizon the horizon's colour.
 3. [ ] The sampler alone on the board, after item 1: the golden Commands on
        `ggx_2clk_125_166_btt20_i17`, then matte and start-index Commands against words
        from simulation, then the real cycle cost of short Commands. Held like item 1.
@@ -46,6 +43,11 @@ and for the tracer if it closes there, else 142.857.
 
 ## Done
 
+- 2026-12-27 **The viewer follows the camera.** Triangles and a logarithmic tone table in
+  `scene.ptb`, every picture tagged with its camera, `view.html` as `follow.py` has it.
+  `sim/test_pt_page.py` compares the two in Chrome, turning and then standing: the same
+  within rounding, and four faults out of four caught. 57 to 59 pictures a second from a
+  pretend board, with Chrome drawing in software. Not on the board yet.
 - 2026-12-27 **Old frames that follow the camera: worth it, and on the PC, not the chip.**
   Error while turning 19 to 48% lower than the viewer has now, in eight cases of eight,
   with sharp edges; no new bitstream. In the software model, not on the board.
