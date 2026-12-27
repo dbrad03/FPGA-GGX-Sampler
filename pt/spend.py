@@ -5,7 +5,7 @@
 
 TRUTH is `preview --raw --sequence hash --first 100000 --spp 3000`. Time per frame is
 the slowest of the box test (1 step a clock), the triangle test (1 a clock) and the
-sampler (31 cycles a glossy Command, matte ones free), all at 166.667 MHz.
+sampler (17 cycles a glossy Command, matte ones free), all at 166.667 MHz.
 Error is RMS as displayed.
 """
 import re, subprocess, sys
@@ -40,7 +40,7 @@ for rule, args in rules.items():
                              check=True, capture_output=True, text=True).stdout
         rays, culled, cmds, matte = map(int, re.search(r"(\d+) rays, (\d+) culled.* (\d+) Commands \((\d+) matte", log).groups())
         steps, tris = map(float, re.search(r"([\d.]+) box steps, ([\d.]+) tri", log).groups())
-        ms = max((rays - culled) * steps, (rays - culled) * tris, (cmds - matte) * 31) / MHZ / 1e3
+        ms = max((rays - culled) * steps, (rays - culled) * tris, (cmds - matte) * 17) / MHZ / 1e3
         err = ((disp(load(f"{out}_{n}.f32")) - truth) ** 2).mean(-1)
         part = np.fromfile(f"{out}_{n}.part", "<i4").reshape(360, 640)
         big = np.isin(part, [i for i, c in zip(*np.unique(part[part >= 0], return_counts=True)) if c > 1500])

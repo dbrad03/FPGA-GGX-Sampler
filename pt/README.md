@@ -36,19 +36,24 @@ Default view at distance 5.6; nothing here is a hardware measurement.
 
 | block | ms |
 |---|---|
-| box test, 1 step a clock | 12 |
+| box test, 1 step a clock | **12** |
 | triangle test, 1 a clock | 9 |
-| divider for tests that pass, 27 clocks each | 16 |
-| sampler, 31 clocks a glossy Command, matte ones riding along | **21** |
+| two dividers for tests that pass, 27 clocks each | 8 |
+| sampler, 17 clocks a glossy Command, matte ones riding along | 11.5 |
 
-These run side by side, so the slowest sets the floor: about 48 frames a second,
-before any stall, wait or shading cost. The sampler was the bottleneck at 85 ms, then
-taking 84 cycles for every Command at 200 MHz. Matte Commands, which need no basis,
-and a faster basis changed that. The divider is next in line and cheap to double.
+These run side by side, so the slowest sets the floor: about 80 frames a second,
+before any stall, wait or shading cost. The goal is 45 at least and 60 if possible.
+The sampler was the bottleneck at 85 ms, then taking 84 cycles for every Command at
+200 MHz. Matte Commands, which need no basis, and a faster basis changed that.
+
+**Traversal unit, now RTL** (`hdl/axis_bvh_traverse.sv`, simulated): 64 rays in
+flight, two boxes a clock, two dividers. On 1,902 rays from a real frame it gives
+`trace_hw`'s answers bit for bit, in the same number of steps, at 13.7 cycles a ray
+with the box test 96% busy. So the 12 ms above is close to what it does.
 
 **Triangle test, now RTL** (`hdl/axis_bvh_tri.sv`, simulated): 24 multiplies, each
 meant for one DSP48E1; `BVH_SCOPING.md` allowed 20. One test a clock. About 100,000
-tests a frame pass, so a serial divider at 27 clocks each is enough: 16 ms at
+tests a frame pass, so two serial dividers at 27 clocks each are enough: 8 ms at
 166.667 MHz. No triangle edge may span more than about 0.4 of the scene, which the
 loader checks.
 Operands at 17 fractional bits, p and q at 25. Over 400,000 rays the traversal lost

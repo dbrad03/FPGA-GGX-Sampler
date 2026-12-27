@@ -62,7 +62,7 @@ Out of context (`sim/timing_history.csv`):
 | `3e4f6df` | basis length adder pinned to fabric | +0.006 | 0 | 79 |
 
 **1. Overlap.** The FSM used to wait for a Burst's last Sample before reading the next Command:
-about 440 cycles plus the Burst. Now a Command costs `max(N + 1, 84)` (31 instead of 84 on `path-tracer`). On the board the host still
+about 440 cycles plus the Burst. Now a Command costs `max(N + 1, 84)` (17 instead of 84 on `path-tracer`). On the board the host still
 spends about 5.18 us (~1,036 cycles) issuing each Command, so nothing speeds up there until Commands
 are batched or made in the PL.
 

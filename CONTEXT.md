@@ -37,7 +37,7 @@ _Avoid_: Channel, pipe, core
 **Per-burst**:
 Work computed once per Command and reused by every Sample in the Burst. Latency here is nearly free,
 so per-burst work may be serialized or resource-shared. Its INTERVAL is not: Commands overlap, so the
-slowest per-burst engine (31 cycles, the folded inverse square root) is the least time between them.
+slowest per-burst engine (17 cycles, the folded inverse square root) is the least time between them.
 _Avoid_: Per-command, setup, prologue
 
 **Per-sample**:

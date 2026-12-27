@@ -17,10 +17,10 @@
 // and scaling six basis components once per Command does the work of two
 // multiplies per Sample. Nothing on the per-sample path changes.
 //
-// No DSP: a Command has 31 cycles, so each product is 16 shift-adds, two alpha bits
-// a clock, LSB first, after one clock that prepares 3w. The bits shifted out are
-// final, so the result is the exact product rounded down to Q1.31. One Command every
-// 19 clocks.
+// No DSP: a Command has 17 cycles, so each product is 16 shift-adds, two alpha bits
+// a clock, LSB first; 3w is prepared on the way in. The bits shifted out are final,
+// so the result is the exact product rounded down to Q1.31. One Command every 17
+// clocks, the next one taken as a result leaves.
 //
 // z needs no max(0, .): Nh.z is non-negative by construction and rounding was
 // measured to reach -3e-7 at worst, below one Oct32 step.
@@ -31,7 +31,7 @@ module axis_ggx_basis_unstretch
     input  wire         resetn,
 
     input  wire         s_axis_tvalid,
-    output wire         s_axis_tready,      // flops only
+    output wire         s_axis_tready,      // flops, and m_axis_tready
     input  wire [95:0]  s_vh, s_t1, s_t2,   // {z, y, x} Q1.31
     input  wire [31:0]  s_alpha,            // UQ0.32
 
@@ -49,30 +49,26 @@ module axis_ggx_basis_unstretch
   logic [31:0] vh_z, t1_z, t2_z;
   logic [31:0] alpha_sr;
   logic [$clog2(STEPS)-1:0] step;
-  logic busy, ready3;                    // ready3: w3 is there, steps may run
+  logic busy;
 
-  assign s_axis_tready = !busy && !m_axis_tvalid;
+  assign s_axis_tready = !busy && (!m_axis_tvalid || m_axis_tready);
 
   always_ff @(posedge clk) begin
     if (!resetn) begin
       busy          <= 1'b0;
       m_axis_tvalid <= 1'b0;
       step          <= '0;
-      ready3        <= 1'b0;
     end else begin
-      ready3 <= busy;
+      if (m_axis_tready) m_axis_tvalid <= 1'b0;
       if (s_axis_tvalid && s_axis_tready) begin
         busy <= 1'b1;
         step <= '0;
-      end else if (busy && ready3) begin
+      end else if (busy) begin
         step <= step + 1'b1;
         if (step == STEPS-1) begin
           busy          <= 1'b0;
-          ready3        <= 1'b0;
           m_axis_tvalid <= 1'b1;
         end
-      end else if (m_axis_tvalid && m_axis_tready) begin
-        m_axis_tvalid <= 1'b0;
       end
     end
   end
@@ -90,19 +86,21 @@ module axis_ggx_basis_unstretch
       endcase
   end
 
+  wire signed [31:0] in [0:WORDS-1];
+  assign in[0] = s_t1[31:0];  assign in[1] = s_t1[63:32];
+  assign in[2] = s_t2[31:0];  assign in[3] = s_t2[63:32];
+  assign in[4] = s_vh[31:0];  assign in[5] = s_vh[63:32];
+
   always_ff @(posedge clk) begin
     if (s_axis_tready) begin
-      w[0] <= s_t1[31:0];   w[1] <= s_t1[63:32];
-      w[2] <= s_t2[31:0];   w[3] <= s_t2[63:32];
-      w[4] <= s_vh[31:0];   w[5] <= s_vh[63:32];
+      for (int i = 0; i < WORDS; i++) w[i] <= in[i];
       t1_z <= s_t1[95:64];  t2_z <= s_t2[95:64];  vh_z <= s_vh[95:64];
       alpha_sr <= s_alpha;
-      for (int i = 0; i < WORDS; i++) acc[i] <= '0;
-    end else if (busy && ready3) begin
+      for (int i = 0; i < WORDS; i++) begin acc[i] <= '0; w3[i] <= 34'(in[i]) + $signed({in[i][31], in[i], 1'b0}); end
+    end else if (busy) begin
       alpha_sr <= alpha_sr >> 2;
       for (int i = 0; i < WORDS; i++) acc[i] <= sum[i][33:2];
     end
-    for (int i = 0; i < WORDS; i++) w3[i] <= $signed({w[i][31], w[i], 1'b0}) + 34'(w[i]);
   end
 
   assign m_t1 = {t1_z, acc[1], acc[0]};

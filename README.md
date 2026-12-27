@@ -74,7 +74,7 @@ One Command produces `burst_len + 1` Samples, taken from the Sobol sequence star
 
 A **matte Command** is beat 0 alone, with TLAST. It means the view on the normal and alpha 1, whose Samples are cosine distributed. It needs no event basis, so one can follow another every `burst_len + 2` cycles, and none waits for the 31 below. Both features need a bitstream built from `path-tracer` or later; older ones drop a one-beat Command.
 
-Commands overlap: one Command occupies the Lane for `max(burst_len + 1, 31)` cycles, and the first Sample of an idle Lane follows its Command by about 297. The 31 is one pass of the folded inverse square root. (Simulated; bitstreams built before `55b74ed` take about 440 cycles plus the Burst.)
+Commands overlap: one Command occupies the Lane for `max(burst_len + 1, 17)` cycles, and the first Sample of an idle Lane follows its Command by about 351. The 17 is how often the folded inverse square root takes a value. (Simulated; bitstreams built before `55b74ed` take about 440 cycles plus the Burst.)
 
 ### Output (PL → S2MM)
 

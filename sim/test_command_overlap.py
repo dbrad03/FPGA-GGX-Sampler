@@ -37,7 +37,7 @@ from test_ggx_control import ensure_inv_sqrt_rom, ensure_trig_rom, reset        
 # One pass of the folded inverse-sqrt, accept to accept, inside u_basis: 12 sqrt
 # steps, 16 divide steps and 3 cycles of handshake. Two such engines run in
 # series on different Commands, so this is the interval and twice it is not.
-BASIS_INTERVAL = 31
+BASIS_INTERVAL = 17
 
 
 class Lane:
@@ -98,11 +98,11 @@ async def command_interval(dut):
     lane = Lane(dut)
     await lane.start()
     rng = np.random.default_rng(5)
-    for n in (1, 16, 30, 31, 64, 200):
+    for n in (1, 8, 15, 16, 17, 31, 64):
         first = len(lane.bursts)
-        for k in range(8):
+        for k in range(24):
             await lane.send(Command(n - 1, 100 + k, make_view(rng), 0.3))
-        await lane.until(first + 8)
+        await lane.until(first + 24)
         ends = [c for c, _ in lane.bursts[first:]]
         # Skip the fill: the interval is a steady-state claim.
         gaps = [b - a for a, b in zip(ends[3:], ends[4:])]
@@ -221,7 +221,7 @@ async def matte_is_the_long_form(dut):
         assert runs[0] == runs[1], f"glossy at {glossy}: a blocked output changed the words"
     lane.ready = lambda: 1
 
-    # Alternating: the matte ones should ride along in the glossy ones' 31 cycles.
+    # Alternating: the matte ones should ride along in the glossy ones' 17 cycles.
     first = len(lane.bursts)
     for k in range(40):
         await lane.send(Command(0, k, up, 0.3, matte=bool(k & 1)))
