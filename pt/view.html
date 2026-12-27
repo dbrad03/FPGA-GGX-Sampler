@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Live path tracer</title>
+<style>
+  body { margin: 0; background: #111; color: #ccc; font: 14px/1.5 system-ui, sans-serif; height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px }
+  canvas { width: min(100vw, calc((100vh - 48px) * 16 / 9)); image-rendering: auto; touch-action: none; cursor: grab }
+  canvas:active { cursor: grabbing }
+  p { margin: 0; font-variant-numeric: tabular-nums }
+</style>
+<canvas id="screen" width="640" height="360" tabindex="0" aria-label="Live picture. Drag to turn, scroll to come closer, space to turn by itself."></canvas>
+<p id="note">Waiting for the first picture</p>
+<script>
+const canvas = document.getElementById("screen"), note = document.getElementById("note"), ctx = canvas.getContext("2d");
+const HEAD = 16, SIZE = HEAD + 640 * 360 * 4;
+const view = {yaw: 24, pitch: 7, dist: 6.3};
+let shown = {...view}, turning = false, wasStill = true, posting = false, count = 0, since = performance.now(), last = null;
+
+canvas.addEventListener("pointerdown", e => { canvas.setPointerCapture(e.pointerId); canvas.focus(); });
+canvas.addEventListener("pointermove", e => {
+  if (!(e.buttons & 1)) return;
+  view.yaw -= e.movementX * .3; view.pitch = Math.min(60, Math.max(-5, view.pitch + e.movementY * .3));
+});
+canvas.addEventListener("wheel", e => { e.preventDefault(); view.dist = Math.min(9, Math.max(1.5, view.dist * Math.exp(e.deltaY * .001))); }, {passive: false});
+addEventListener("keydown", e => { if (e.code === "Space") { e.preventDefault(); turning = !turning; } });
+
+async function steer(now) {
+  requestAnimationFrame(steer);
+  if (posting) return;
+  if (turning) view.yaw += .25;
+  const speed = Math.hypot(view.yaw - shown.yaw, view.pitch - shown.pitch) + 20 * Math.abs(view.dist - shown.dist) / view.dist;
+  if (speed === 0 && wasStill) return;
+  shown = {...view}; wasStill = speed === 0; posting = true;
+  try { await fetch("/view", {method: "POST", body: JSON.stringify({...view, speed})}); } catch {}
+  posting = false;
+}
+requestAnimationFrame(steer);
+
+(async () => {
+  const reader = (await fetch("/frames")).body.getReader(), data = new Uint8Array(SIZE);
+  let at = 0;
+  for (;;) {
+    const {done, value} = await reader.read();
+    if (done) break;
+    for (let from = 0; from < value.length;) {
+      const n = Math.min(value.length - from, SIZE - at);
+      data.set(value.subarray(from, from + n), at); at += n; from += n;
+      if (at < SIZE) continue;
+      at = 0; count++; last = new DataView(data.buffer, 0, HEAD);
+      ctx.putImageData(new ImageData(new Uint8ClampedArray(data.buffer, HEAD), 640, 360), 0, 0);
+    }
+  }
+  note.textContent = "The board has gone. Start the server again, then this page.";
+  last = null;
+})();
+setInterval(() => {
+  if (!last) return;
+  const now = performance.now();
+  note.textContent = `${(count * 1000 / (now - since)).toFixed(0)} pictures a second. On the chip: ${(last.getUint32(4, true) / 166666.667).toFixed(1)} ms, ${(last.getUint32(8, true) / 230400).toFixed(2)} paths a pixel`;
+  count = 0; since = now;
+}, 1000);
+</script>
+</html>

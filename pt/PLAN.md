@@ -15,11 +15,9 @@ and for the tracer if it closes there, else 142.857.
 
 ## Queue
 
-1. [ ] The board design: `pt_frame` closing at 6.000 ns; its host port as AXI4-Lite;
-       state to and from DDR and the picture to DDR by DMA; the whole thing built, with
-       `phys_opt`. Then the program on the ARM (scene and camera in, limit once a frame,
-       picture out over the network) and the viewer on the PC. All but the last run
-       simulated first.
+1. [ ] The board design: `pt_frame` closing at 6.000 ns alone (it missed by 2.137, the
+       walk over the picture in one clock; rebuilding), then `vivado/pt_build.tcl`, which
+       is written and not yet run.
 2. [ ] Close views. The time is for the default distance; at a third of it (`--dist
        2.2`) one path a pixel is 57 ms on paper, box test first. The live rule already
        spends a time and not a path count, so it stays at 60 with fewer paths. Find out
@@ -43,10 +41,18 @@ and for the tracer if it closes there, else 142.857.
 
 ## Done
 
+- 2026-12-26 **Both ends of the wire**: `pt/pack.py` (scene for the board), `sw/pt_server.py`
+  (runs frames, moves the limit, sends pictures), `pt/view.py` (a page on localhost:
+  drag, wheel, space). Tested over a real socket with a pretend tracer
+  (`sim/test_pt_server.py`), cameras equal to the model's. A picture is 0.92 MB, so 60 a
+  second is 442 Mbit/s; if the ARM cannot send that it skips pictures, not frames.
+- 2026-12-26 `pt_axi.sv`: registers, and AXI3 bursts straight to HP0 and HP1 on the
+  tracer's clock instead of two DMA blocks. Simulated with a memory that answers 30 to 90
+  clocks late: bit for bit, and no slower.
 - 2026-12-26 **Around the core: `pt_frame.sv`**, the live rule, the running mean and the
   tone curve in integers, bit for bit with `preview`: turning and still, weights and
   even, stalls, path counts that wrap, whole 640 x 360 frames. 2.77 million cycles at one
-  path a pixel, 16.6 ms, if the memory keeps up (442 MB/s each way at 60). A pixel now
+  path a pixel, 16.6 ms, if the memory keeps up (221 MB/s each way at 60). A pixel now
   keeps a mean and a path count, so one rule covers a still camera and a turning one; at
   the same time per frame it is a little cleaner than the old blend. 17 deliberate
   faults: 13 caught, two change nothing, the brightness clamp checked with a lower

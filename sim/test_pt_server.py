@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""The board's server and the PC's viewer over a real socket, with a pretend tracer.
+
+    python sim/test_pt_server.py
+
+The pretend tracer keeps what is written to pt_axi's registers and paints its picture
+from the frame's number. What it was told is compared with the files test_pt_frame.py
+makes for the RTL, so both halves of the numbers a camera is turned into are checked too.
+"""
+import json
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+import numpy as np
+
+proj = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(proj / "pt"), str(proj / "sw")]
+import pt_server                                                                # noqa: E402
+import view                                                                     # noqa: E402
+from board import camera_words, frame_word, places, save_scene                  # noqa: E402
+from pack import words_of                                                       # noqa: E402
+from test_pt_core import rows                                                   # noqa: E402
+
+RUN = .004                                   # seconds a pretend frame takes
+
+
+class Registers:
+    def __init__(self, board):
+        self.board, self.reg, self.until, self.started = board, [0] * 16, 0, []
+        self.reg[6] = 0x50543031
+        self.mem = {}
+
+    def __getitem__(self, i):
+        if i == 0: return int(time.monotonic() < self.until)
+        if i == 1: return int(self.mem.get("cycles", 2666667))
+        if i == 2: return 1234
+        return self.reg[i]
+
+    def __setitem__(self, i, v):
+        self.reg[i] = int(v)
+        assert 0 <= self.reg[i] < 1 << 32
+        if i == 15: self.mem[v >> 16, v & 0xffff] = sum(x << 32 * k for k, x in enumerate(self.reg[8:15]))
+        if i == 0:
+            assert time.monotonic() >= self.until, "started while busy"
+            self.until = time.monotonic() + RUN
+            picture = self.board.at[self.reg[4]]
+            self.started.append({k: x for k, x in self.mem.items() if k != "cycles"})
+            order = self.board.order
+            n = len(self.started)
+            here = places(order)
+            picture.view("<u4")[:] = (here & 0xffff) | (n & 0xff) << 16
+
+
+class Buffer(np.ndarray):
+    def flush(self): pass
+    def invalidate(self): pass
+
+
+class Board:
+    mhz = 1000 / 6
+
+    def __init__(self, order):
+        self.at, self.order = {}, order
+        self.regs = Registers(self)
+
+    def buffer(self, n, dtype):
+        b = np.zeros(n, dtype).view(Buffer)
+        b.board = self
+        where = 0x10000000 + len(self.at) * 0x1000000
+        self.at[where] = b
+        return b, where
+
+
+def main():
+    d = Path(tempfile.mkdtemp())
+    subprocess.run([proj / "pt/preview", "--scene", proj / "pt/assets/seven_5000.pts", "--spp", "5", "--budget", "13", "--move", "7", "--yaw", "50",
+                    "--allocate", "weights", "--weights", proj / "pt/assets/seven_5000.weights", "--dump-rtl", d / "dump", "--out", d / "x"], check=True, stdout=subprocess.DEVNULL)
+    words, about = words_of(d / "dump")
+    frames = [list(map(int, r[1:])) for r in rows(d / "dump_live.txt") if r[0] == "frame"]
+    for n, (even, history, limit, acc, *v) in enumerate(frames):
+        got = [sum(x << 32 * i for i, x in enumerate(w[:7])) for w in camera_words(about["view"], 50 - (4 - n) * 7, 7, 6.3)]
+        want = []
+        for i, bits in (0, 24), (3, 24), (6, 18), (9, 18): want.append(sum((x & (1 << bits) - 1) << bits * k for k, x in enumerate(v[i:i + 3])))
+        assert got == want, f"camera {n}: {got}, want {want}"
+    print("cameras: the same as the model's")
+    save_scene(d / "scene.ptb", words, about)
+
+    board = Board(about["order"])
+    server = threading.Thread(target=pt_server.serve, args=(board, 5199, True), daemon=True)
+    server.start()
+    time.sleep(.3)
+    link = socket.create_connection(("127.0.0.1", 5199))
+    screen = view.Screen(link, d / "scene.ptb", 16.)
+    threading.Thread(target=screen.listen, daemon=True).start()
+    web = view.ThreadingHTTPServer(("127.0.0.1", 0), view.handler(screen))
+    web.daemon_threads = True
+    threading.Thread(target=web.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{web.server_port}"
+    assert b"<canvas" in urllib.request.urlopen(url + "/").read()
+
+    stream = urllib.request.urlopen(url + "/frames")
+    seen, began = [], time.monotonic()
+    where = np.arange(640 * 360)
+    for n in range(150):
+        head = np.frombuffer(stream.read(16), "<u4")
+        picture = np.frombuffer(stream.read(640 * 360 * 4), "<u4")
+        assert (picture & 0xffff == where & 0xffff).all(), "pixels out of place"
+        assert (picture >> 24 == 255).all()
+        numbers = np.unique(picture >> 16 & 255)
+        assert len(numbers) == 1, "a picture torn between two frames"
+        assert numbers[0] == head[0] & 255, "a header with another picture"
+        seen.append(int(head[0]))
+        if n == 50:
+            urllib.request.urlopen(urllib.request.Request(url + "/view", json.dumps({"yaw": 36, "pitch": 7, "dist": 6.3, "speed": .2}).encode()))
+            board.regs.mem["cycles"] = 4000000                                  # 24 ms: too slow
+    print(f"{len(seen)} pictures, {len(seen) / (time.monotonic() - began):.0f} a second, of {len(board.regs.started)} frames")
+    assert seen == sorted(set(seen))
+    first, last = board.regs.started[0], board.regs.started[-1]
+    for w in words:
+        if w[7] >> 16 == 9 and 2 <= w[7] & 0xffff <= 5: continue                 # the camera, which has moved
+        assert first[w[7] >> 16, w[7] & 0xffff] == sum(x << 32 * i for i, x in enumerate(w[:7]))
+    assert first[12, 0] == frame_word(about["order"], 1, 0, 1, 0)
+    assert last[9, 2] == sum(x << 32 * i for i, x in enumerate(camera_words(about["view"], 36, 7, 6.3)[0][:7]))
+    assert last[12, 0] & 1 == 0 and last[12, 0] >> 1 & 0xfff == 7
+    limits = [f[12, 0] >> 13 & 0xffff for f in board.regs.started]
+    assert 0 < min(limits) and limits[-1] > max(limits[1:10])                   # slow frames ask for fewer paths
+    for bad in b"{}", b'{"yaw": 1e99, "pitch": 7, "dist": 6, "speed": 0}', b"x":
+        try: urllib.request.urlopen(urllib.request.Request(url + "/view", bad))
+        except urllib.error.HTTPError as e: assert e.code == 400
+        else: raise AssertionError("took nonsense")
+    link.shutdown(socket.SHUT_RDWR)
+    server.join(5)
+    assert not server.is_alive(), "the server does not notice that the PC left"
+    print("server and viewer: all as expected")
+
+
+if __name__ == "__main__":
+    main()

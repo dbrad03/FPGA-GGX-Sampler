@@ -995,6 +995,8 @@ static Stats live(double yaw, uint32_t first, int frames, const std::string& nam
         if (!(log = std::fopen((opt.dump + "_live.txt").c_str(), "w"))) { std::perror(opt.dump.c_str()); std::exit(1); }
         std::fprintf(log, "tone"); for (int v : tone) std::fprintf(log, " %d", v);
         std::fprintf(log, "\nweight"); for (uint32_t v : weight) std::fprintf(log, " %u", v);
+        const Vec3 at = (mesh.lo + mesh.hi) * .5 + Vec3{0, -.10, 0};
+        std::fprintf(log, "\nview %.17g %.17g %.17g %.17g %.17g %.17g %.17g", at.x, at.y, at.z, qs.origin[0], qs.origin[1], qs.origin[2], double(qs.scale));
         std::fprintf(log, "\norder %d %d %d %d %d %d\n", order.left, order.top, order.across, order.down, order.stride / order.across, order.stride % order.across);
     }
     std::vector<Pixel> pixel(static_cast<size_t>(px)); std::vector<int> add(size_t(px), 1);

@@ -102,3 +102,6 @@ pt/preview
 pt/widths
 pt/assets/
 pt/out/
+
+# --- Path tracer board builds (vivado/pt_build.tcl) ---
+vivado/pt_*/

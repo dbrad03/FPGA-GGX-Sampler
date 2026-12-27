@@ -43,7 +43,7 @@ def main():
     subprocess.run(see + ["--dump-rtl", str(out / "dump")], check=True, stdout=subprocess.DEVNULL)
 
     live = {}
-    for name, *v in rows(out / "dump_live.txt"): live.setdefault(name, []).append(list(map(int, v)))
+    for name, *v in rows(out / "dump_live.txt"): live.setdefault(name, []).append(list(map(float if name == "view" else int, v)))
     with open(out / "host.txt", "w") as f:
         for who, i, w in host_words(out / "dump"): f.write(f"{who} {i} {w:x}\n")
         for i, w in enumerate(live["weight"][0]): f.write(f"10 {i} {w:x}\n")
