@@ -2,16 +2,14 @@
 //
 //   pt/preview --scene pt/assets/seven_5000.pts --spp 1,16,256 --out pt/out/a
 //
-// --arith hw   traversal, triangle hits and everything stored between blocks in
-//              the widths the hardware would carry (default)
+// --arith hw   the hardware's integers (default)
 // --arith ref  the same renderer in double precision
 //
-// WHAT IS EXACT AND WHAT IS NOT. In hw mode the box test is bvh/quant.hpp, which
-// the RTL is checked against bit for bit, and the triangle test is pt/tri.hpp, an
-// integer model of hdl/axis_bvh_tri.sv and its divider. Normals, half-vectors, barycentrics, hit
-// points and the sky are rounded to their planned widths. The shading arithmetic
-// between them is still double, and the sampler is its reference formula followed
-// by the Oct32 rounding, not the Lane bit for bit.
+// WHAT IS EXACT AND WHAT IS NOT. In hw mode a path is integers from the camera ray to
+// the light it adds: pt/shade_q.hpp for ray setup and shading, bvh/quant.hpp for the
+// box test and pt/tri.hpp for the triangles, the last two checked against the RTL bit
+// for bit. The sampler is its reference formula followed by the Oct32 rounding, not
+// the Lane bit for bit, and the sum over frames is in double.
 //
 // --allocate even|noise|hero|weights|both   where each frame's paths go; see allocate()
 // --weights FILE   "PART WEIGHT" lines; PART is a material index, floor, sky or *
@@ -25,6 +23,7 @@
 // It also counts what the hardware would do (box steps, triangle tests, stack
 // depth, Commands), which is where the frame-time estimate comes from.
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -39,6 +38,7 @@
 #include "../bvh/ggx.hpp"
 #include "../bvh/quant.hpp"
 #include "../bvh/shade.hpp"
+#include "shade_q.hpp"
 #include "tri.hpp"
 
 struct SceneMaterial { float base[3], alpha, metal, emit[3]; };
@@ -77,23 +77,6 @@ static BVH bvh;
 static QuantScene qs;
 static std::vector<TriQ> triq;
 static double floor_y;
-
-static double round_to(double x, int frac) { double k = std::ldexp(1.0, frac); return std::floor(x * k + 0.5) / k; }
-// Signed DIR_W + 1 bits: +1.0 itself is not representable.
-static Vec3 round_dir(Vec3 v) {
-    double top = 1 - std::ldexp(1.0, -DIR_W);
-    auto q = [&](double x) { return std::min(top, std::max(-top, round_to(x, DIR_W))); };
-    return {q(v.x), q(v.y), q(v.z)};
-}
-
-// A stored normal: octahedral, 11 bits a field, so three corners and a 6-bit
-// material fill one 72-bit word.
-static Vec3 oct_bits(Vec3 v, int bits) {
-    double u, w; oct_project(v, u, w);
-    double n = double(1 << bits);
-    auto q = [&](double x) { return (std::min(n - 1, std::max(0.0, std::floor((x * 0.5 + 0.5) * n))) + 0.5) / n * 2 - 1; };
-    return oct_unproject(q(u), q(w));
-}
 
 static bool load(const std::string& path) {
     FILE* f = std::fopen(path.c_str(), "rb");
@@ -160,14 +143,13 @@ static void prepare() {
             qs.boxes[i].lo[a] = int32_t(std::max<int64_t>(0, int64_t(std::floor((b.lo[a] - qs.origin[a]) * qs.scale * k - 1e-6))));
             qs.boxes[i].hi[a] = int32_t(std::min<int64_t>(k, int64_t(std::ceil((b.hi[a] - qs.origin[a]) * qs.scale * k + 1e-6))));
         }
-        for (Corner& c : corner) for (Vec3& n : c.n) n = oct_bits(n, 11);
     } else {
         bvh = build_bvh(mesh, 4);
     }
 }
 
 // ---------------------------------------------------------------------------
-// Sky: a function the host bakes once into a 64 x 64 octahedral map
+// Sky: a function the host bakes once into an octahedral map
 // ---------------------------------------------------------------------------
 
 static Vec3 sky_fn(Vec3 d) {
@@ -185,7 +167,7 @@ static Vec3 sky_fn(Vec3 d) {
     return a;
 }
 
-constexpr int SKY_N = 64;
+using q::SKY_N;
 static Vec3 sky_map[SKY_N][SKY_N];
 
 static Vec3 round_rgb9e5(Vec3 c) {
@@ -203,20 +185,6 @@ static void bake_sky() {
             s = s + sky_fn(oct_unproject((i + (k % 8 + .5) / 8) / SKY_N * 2 - 1, (j + (k / 8 + .5) / 8) / SKY_N * 2 - 1));
         sky_map[j][i] = round_rgb9e5(s * (1 / 64.));
     }
-}
-
-static Vec3 sky(Vec3 d) {
-    if (!opt.hw) return sky_fn(d);
-    double u, w; oct_project(d, u, w);
-    double x = (u * .5 + .5) * SKY_N - .5, y = (w * .5 + .5) * SKY_N - .5;
-    int i = int(std::floor(x)), j = int(std::floor(y));
-    double fx = round_to(x - i, 8), fy = round_to(y - j, 8);
-    auto at = [](int i, int j) {   // past an edge the map continues mirrored
-        if (i < 0) { i = 0; j = SKY_N - 1 - j; } else if (i >= SKY_N) { i = SKY_N - 1; j = SKY_N - 1 - j; }
-        if (j < 0) { j = 0; i = SKY_N - 1 - i; } else if (j >= SKY_N) { j = SKY_N - 1; i = SKY_N - 1 - i; }
-        return sky_map[j][i];
-    };
-    return (at(i, j) * (1 - fx) + at(i + 1, j) * fx) * (1 - fy) + (at(i, j + 1) * (1 - fx) + at(i + 1, j + 1) * fx) * fy;
 }
 
 // ---------------------------------------------------------------------------
@@ -305,27 +273,20 @@ static bool dump_scene(const std::string& base) {
     return (ray_file = std::fopen((base + "_rays.txt").c_str(), "w")) != nullptr;
 }
 
-static Surface trace_hw(const Ray& r, Stats& st) {
+struct HwHit { int tri = -1; int64_t t = 0; int32_t u = 0, v = 0; };
+
+// hdl/axis_bvh_traverse.sv, given its own ray word. The root box is not tested here.
+static HwHit traverse(const RayQ& rq, QuantRay q, Stats& st) {
     const QuantFormat& f = qs.fmt;
-    const double one = std::ldexp(1.0, TRI_W), inf_t = std::ldexp(1.0, 3);
-    RayQ rq;
-    for (int a = 0; a < 3; ++a) {
-        rq.o[a] = int32_t(std::llround((r.o[a] - qs.origin[a]) * qs.scale * one));
-        rq.d[a] = int32_t(std::llround(r.d[a] * std::ldexp(1.0, DIR_W)));
-    }
+    const double inf_t = std::ldexp(1.0, 3);
     int64_t best = int64_t(inf_t * std::ldexp(1.0, T_FRAC)) - 1;
-    Surface s; TriHit bh; uint32_t slot = 0;
+    HwHit s; uint32_t slot = 0;
     const uint64_t steps0 = st.steps, tris0 = st.tris;
     auto box_t = [&] {   // T_FRAC -> the box test's t, rounded up
         return std::min(f.t_max_q(), shr_ceil(best, T_FRAC - f.t_frac));
     };
-    QuantRay q = quantize_ray(r, qs, INF);
-    st.origin_oob += q.origin_out_of_range;
-    // The box test's origin is the triangle test's, rounded: one origin per ray.
-    for (int a = 0; a < 3; ++a) q.o[a] = (rq.o[a] + 2) >> 2;
     auto refresh = [&] { q.t_max = box_t(); q.drift = shr_ceil(q.t_max, f.t_frac + f.invd_int - f.coord_w); };
     refresh();
-    if (!slab_q(q, qs.boxes[0], f).hit) { st.culled++; return s; }
     struct Entry { uint32_t node; int64_t t; } stack[64];
     int sp = 0; uint32_t cur = 0;
     for (;;) {
@@ -336,7 +297,7 @@ static Surface trace_hw(const Ray& r, Stats& st) {
                 uint32_t p = bvh.prim_index[n.left_first + i]; st.tris++;
                 TriHit h = tri_q(rq, triq[p], best, st.w);
                 if (vec_file && st.tris % 23 == 0) write_vector(rq, triq[p]);
-                if (h.hit) { best = h.t; bh = h; s.tri = int(p); slot = n.left_first + i; }
+                if (h.hit) { best = h.t; s = {int(p), h.t, h.u, h.v}; slot = n.left_first + i; }
             }
             refresh();
         } else {
@@ -358,85 +319,15 @@ done:
     if (ray_file && st.rays % 97 == 0) {
         static std::mutex m; std::lock_guard<std::mutex> lock(m);
         for (int a = 0; a < 3; ++a) std::fprintf(ray_file, "%d %d %d %d %lld ", rq.o[a], rq.d[a], q.invd[a], q.degen[a], (long long)q.eps[a]);
-        std::fprintf(ray_file, "%d %lld %u %d %d %d %d\n", s.tri >= 0, s.tri >= 0 ? (long long)best : 0, slot, bh.u, bh.v, int(st.steps - steps0), int(st.tris - tris0));
-    }
-    if (s.tri >= 0) {
-        s.t = best / (std::ldexp(1.0, T_FRAC) * qs.scale);
-        s.u = bh.u / double(1 << UV_W); s.v = bh.v / double(1 << UV_W);
+        std::fprintf(ray_file, "%d %lld %u %d %d %d %d\n", s.tri >= 0, s.tri >= 0 ? (long long)best : 0, slot, s.u, s.v, int(st.steps - steps0), int(st.tris - tris0));
     }
     return s;
 }
 
-// Ray setup: round the direction, and advance an outside origin to the scene box.
 static Surface trace(Vec3 o, Vec3 d, Stats& st) {
     st.rays++;
     Ray r{o, d, {}}; r.prepare();
-    if (!opt.hw) return trace_ref(r, st);
-    double in = slab(bvh.nodes[0].box, r, INF);
-    if (in == INF) { st.culled++; return {}; }
-    double skip = std::max(0.0, in - 4 / (qs.scale * 32768));   // land just outside
-    r.o = o + d * skip;
-    Surface s = trace_hw(r, st);
-    s.t += skip;
-    return s;
-}
-
-// --check: every ray's hardware answer against testing all the triangles.
-//   brute, same integers   the traversal may not lose a real hit
-//   brute, double          measures what the integer triangle test itself changes
-static int self_check(int n) {
-    uint64_t lost = 0, rays = 0, hits = 0, fringe = 0, holes = 0, extra = 0, other = 0;
-    Stats st; uint32_t seed = 1;
-    auto rnd = [&] { seed = fmix32(seed + 0x9e3779b9u); return seed / 4294967296.0; };
-    Vec3 mid = (mesh.lo + mesh.hi) * .5; double size = length(mesh.hi - mesh.lo);
-    const double one = std::ldexp(1.0, TRI_W);
-    while (rays < uint64_t(n)) {
-        // Half from outside, aimed inside; half leaving a surface, like a bounce.
-        Vec3 o, d{rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1};
-        if (rays & 1) {
-            size_t k = size_t(rnd() * mesh.tris.size()); const Triangle& t = mesh.tris[k];
-            double u = rnd(), v = rnd(); if (u + v > 1) { u = 1 - u; v = 1 - v; }
-            Vec3 g = normalize(cross(t.v1 - t.v0, t.v2 - t.v0));
-            d = normalize(d); if (dot(d, g) < 0) g = -g;
-            o = t.v0 + (t.v1 - t.v0) * u + (t.v2 - t.v0) * v + g * 1.2e-3;
-        } else {
-            o = mid + normalize(d) * size;
-            Vec3 a{mesh.lo.x + rnd() * (mesh.hi.x - mesh.lo.x), mesh.lo.y + rnd() * (mesh.hi.y - mesh.lo.y), mesh.lo.z + rnd() * (mesh.hi.z - mesh.lo.z)};
-            d = normalize(a - o);
-        }
-        d = round_dir(d);
-        Ray r{o, d, {}}; r.prepare();
-        double in = slab(bvh.nodes[0].box, r, INF); rays++;
-        if (in == INF) continue;
-        r.o = o + d * std::max(0.0, in - 4 / (qs.scale * 32768));
-        Surface s = trace_hw(r, st);
-        RayQ q; TriWidths w; int64_t best = (int64_t(8) << T_FRAC) - 1, first = best;
-        for (int a = 0; a < 3; ++a) {
-            q.o[a] = int32_t(std::llround((r.o[a] - qs.origin[a]) * qs.scale * one));
-            q.d[a] = int32_t(std::llround(d[a] * std::ldexp(1.0, DIR_W)));
-        }
-        for (const TriQ& t : triq) { TriHit h = tri_q(q, t, best, w); if (h.hit) best = h.t; }
-        bool bhit = best != first;
-        Hit h = intersect_brute(mesh, r);
-        double bt = best / (std::ldexp(1.0, T_FRAC) * qs.scale);
-        // The edge tolerance can accept a point a hair outside the triangle, and so
-        // outside its box; the tree rightly never gets there. It only counts as lost
-        // if the exact test hits at that distance too, and the tree's own answer is not
-        // the closer of the two to it.
-        if (bhit != (s.tri >= 0) || (bhit && std::fabs(s.t - bt) > 1e-12)) {
-            bool nearer = s.tri >= 0 && h.valid() && std::fabs(s.t - h.t) <= std::fabs(bt - h.t);
-            if (bhit && h.valid() && std::fabs(bt - h.t) < .001 && !nearer) lost++; else fringe++;
-        }
-        hits += h.valid();
-        if (h.valid() && s.tri < 0) holes++;
-        else if (!h.valid() && s.tri >= 0) extra++;
-        else if (h.valid() && std::fabs(s.t - h.t) > .001) other++;
-    }
-    std::printf("check: %llu rays, %llu hits. Hits the traversal lost: %llu (and %llu fringe hits it skipped)\n"
-                "  against double: %llu missed, %llu extra, %llu more than 1 mm away\n",
-                (unsigned long long)rays, (unsigned long long)hits, (unsigned long long)lost, (unsigned long long)fringe,
-                (unsigned long long)holes, (unsigned long long)extra, (unsigned long long)other);
-    return lost != 0;
+    return trace_ref(r, st);
 }
 
 // ---------------------------------------------------------------------------
@@ -447,15 +338,28 @@ struct Shade { Vec3 n, base, f0, emit; double alpha; bool matte; };
 
 static Vec3 vmul(Vec3 a, Vec3 b) { return a * b; }
 
-static Vec3 path(Vec3 o, Vec3 d, uint32_t pixel, uint32_t index, Stats& st) {
+// The film's black metal, lifted to the reflectance of real dark steel; the cloth
+// keeps its colour. The head's texture is not carried over.
+static Shade surface_of(const SceneMaterial& q) {
+    Shade m{};
+    m.emit = Vec3{q.emit[0], q.emit[1], q.emit[2]} * 4;
+    if (q.base[0] > 5 * q.base[1]) { m.base = {q.base[0], q.base[1], q.base[2]}; m.f0 = {.04, .04, .04}; m.alpha = .35; }
+    else { m.base = {.02, .022, .027}; m.f0 = {.36, .39, .45}; m.alpha = .10; }
+    return m;
+}
+constexpr Vec3 FLOOR_BASE{.10, .10, .11}, FLOOR_F0{.07, .07, .075};
+
+constexpr int FLOOR = -1, SKY = -2;       // what a path meets first, or a material index
+
+static Vec3 path(Vec3 o, Vec3 d, uint32_t pixel, uint32_t index, Stats& st, int& first) {
     Vec3 L{}, thr{1, 1, 1};
     st.paths++;
     for (int k = 0;; ++k) {
-        if (opt.hw) d = round_dir(d);
         Surface s = trace(o, d, st);
         double tf = d.y < -1e-6 ? (floor_y - o.y) / d.y : INF;
         if (tf <= 0) tf = INF;
-        if (s.tri < 0 && tf == INF) return L + vmul(thr, sky(d));
+        if (!k) first = tf < s.t ? FLOOR : s.tri < 0 ? SKY : int(corner[size_t(s.tri)].mat);
+        if (s.tri < 0 && tf == INF) return L + vmul(thr, sky_fn(d));
 
         Shade m; Vec3 ng, p;
         if (tf < s.t) {
@@ -463,22 +367,14 @@ static Vec3 path(Vec3 o, Vec3 d, uint32_t pixel, uint32_t index, Stats& st) {
             // Polished floor with a slow variation in roughness; fades to sky.
             double wet = .5 + .5 * std::sin(p.x * 1.3 + std::sin(p.z * 1.7) * 1.5);
             double fog = 1 - std::exp(-tf * tf / 260);
-            L = L + vmul(thr, sky(normalize({d.x, 0.02, d.z}))) * fog;
+            L = L + vmul(thr, sky_fn(normalize({d.x, 0.02, d.z}))) * fog;
             thr = thr * (1 - fog);
-            m.base = {.10, .10, .11}; m.f0 = {.07, .07, .075}; m.alpha = .03 + .20 * wet * wet;
+            m.base = FLOOR_BASE; m.f0 = FLOOR_F0; m.alpha = .03 + .20 * wet * wet;
         } else {
-            const Triangle& t = mesh.tris[s.tri]; const Corner& c = corner[s.tri]; const SceneMaterial& q = mats[c.mat];
+            const Triangle& t = mesh.tris[s.tri]; const Corner& c = corner[s.tri]; m = surface_of(mats[c.mat]);
             p = o + d * s.t;
             ng = normalize(cross(t.v1 - t.v0, t.v2 - t.v0));
             m.n = normalize(c.n[0] * (1 - s.u - s.v) + c.n[1] * s.u + c.n[2] * s.v);
-            m.emit = Vec3{q.emit[0], q.emit[1], q.emit[2]} * 4;
-            m.base = {q.base[0], q.base[1], q.base[2]};
-            m.alpha = q.alpha;
-            // The film's black metal, lifted to the reflectance of real dark steel;
-            // the cloth keeps its colour. The head's texture is not carried over.
-            bool cloth = q.base[0] > 5 * q.base[1];
-            if (!cloth) { m.base = {.02, .022, .027}; m.f0 = {.36, .39, .45}; m.alpha = .10; }
-            else { m.f0 = {.04, .04, .04}; m.alpha = .35; }
         }
         if (dot(ng, d) > 0) ng = -ng;
         if (dot(m.n, ng) < 0) m.n = -m.n;
@@ -501,11 +397,9 @@ static Vec3 path(Vec3 o, Vec3 d, uint32_t pixel, uint32_t index, Stats& st) {
         if (m.matte) {
             // The matte lobe is the same Command with the view on the normal, alpha 1.
             wi = sample_ggx_vndf(u1, u2, {0, 0, 1}, 1 - std::ldexp(1.0, -32));
-            if (opt.hw) wi = oct_bits(wi, 16);
             thr = vmul(thr, m.base) * 2;
         } else {
             Vec3 half = sample_ggx_vndf(u1, u2, wo, m.alpha);
-            if (opt.hw) half = oct_bits(half, 16);
             double c = std::max(0.0, dot(wo, half));
             wi = half * (2 * c) - wo;
             if (wi.z <= 0) return L;
@@ -517,6 +411,165 @@ static Vec3 path(Vec3 o, Vec3 d, uint32_t pixel, uint32_t index, Stats& st) {
         if (dot(d, ng) <= 0) return L;
         o = p + ng * 1.2e-3;
     }
+}
+
+// ---------------------------------------------------------------------------
+// The same path in the hardware's integers: pt/shade_q.hpp around the traversal
+// ---------------------------------------------------------------------------
+static q::Scene scene_q;
+
+static q::Material material_q(Vec3 base, Vec3 f0, Vec3 emit, double alpha) {
+    q::Material m{};
+    for (int k = 0; k < 3; ++k) {
+        m.base[k] = q::fix(base[k], q::U); m.f0[k] = q::fix(f0[k], q::U);
+        m.emit[k] = q::fix(emit[k], q::RAD_W); m.last[k] = q::fix((base[k] + f0[k]) * .15, q::RAD_W);
+    }
+    m.alpha = alpha; m.a2 = q::fix(alpha * alpha, q::U); m.two = base.x > .05;
+    return m;
+}
+
+static int64_t grid(double x, int a) { return std::llround((x - qs.origin[a]) * qs.scale * q::ONE); }
+
+static void prepare_q() {
+    q::Scene& s = scene_q;
+    const AABB& box = bvh.nodes[0].box;
+    for (int a = 0; a < 3; ++a) { s.lo[a] = grid(box.lo[a], a); s.hi[a] = grid(box.hi[a], a); }
+    s.floor_y = grid(floor_y, 1); s.lift = std::llround(1.2e-3 * qs.scale * q::ONE);
+    auto oct = [](Vec3 v, uint16_t* o) { double u, w; oct_project(v, u, w); o[0] = uint16_t(oct_quantize(u, 11)); o[1] = uint16_t(oct_quantize(w, 11)); };
+    for (size_t i = 0; i < mesh.tris.size(); ++i) {
+        q::Shading t; const Triangle& m = mesh.tris[i];
+        for (int k = 0; k < 3; ++k) oct(corner[i].n[k], t.n[k]);
+        oct(normalize(cross(m.v1 - m.v0, m.v2 - m.v0)), t.ng); t.mat = uint8_t(corner[i].mat);
+        s.tri.push_back(t);
+    }
+    for (const SceneMaterial& m : mats) { Shade c = surface_of(m); s.mat.push_back(material_q(c.base, c.f0, c.emit, c.alpha)); }
+    s.floor = material_q(FLOOR_BASE, FLOOR_F0, {}, 0);
+    const double turn = std::ldexp(1.0, 32) / (2 * 3.14159265358979), step = 1 / (qs.scale * q::ONE);
+    s.kz = std::llround(1.7 * step * turn); s.cz = std::llround(1.7 * qs.origin.z * turn);
+    s.kx = std::llround(1.3 * step * turn); s.cx = std::llround(1.3 * qs.origin.x * turn);
+    for (int i = 0; i < 1024; ++i) {
+        const double x = std::sin((i + .5) / 1024 * 2 * 3.14159265358979), wet = .5 + .5 * x, alpha = .03 + .20 * wet * wet;
+        s.ripple[i] = std::llround(1.5 * x * turn);
+        s.floor_alpha[i] = alpha; s.floor_a2[i] = q::fix(alpha * alpha, q::U);
+    }
+    for (int i = 0; i <= 512; ++i) { const double t = i / 16. / qs.scale; s.fog[i] = q::unit(q::fix(1 - std::exp(-t * t / 260), q::U)); }
+    s.fog[512] = q::ONE - 1;
+    for (int j = 0; j < SKY_N; ++j) for (int i = 0; i < SKY_N; ++i) for (int k = 0; k < 3; ++k) s.sky[j][i][k] = q::fix(sky_map[j][i][k], q::RAD_W);
+}
+
+static Vec3 path_q(q::V o, q::V d, uint32_t pixel, uint32_t index, Stats& st, int& first) {
+    const q::Scene& s = scene_q;
+    q::V L{}, thr{1 << q::THR_W, 1 << q::THR_W, 1 << q::THR_W};
+    const auto light = [&] { return Vec3{std::ldexp(double(L[0]), -q::RAD_W), std::ldexp(double(L[1]), -q::RAD_W), std::ldexp(double(L[2]), -q::RAD_W)}; };
+    st.paths++;
+    for (int k = 0;; ++k) {
+        st.rays++;
+        const q::Setup in = q::setup(s, o, d);
+        HwHit h;
+        if (in.in) {
+            RayQ rq;
+            for (int a = 0; a < 3; ++a) { rq.o[a] = int32_t(in.at[a]); rq.d[a] = int32_t(d[a]); st.origin_oob += std::llabs(in.at[a]) >= q::ONE; }
+            h = traverse(rq, q::box_ray(in), st);
+        } else st.culled++;
+        if (!k) first = h.tri >= 0 ? s.tri[size_t(h.tri)].mat : d[1] < 0 ? FLOOR : SKY;
+
+        q::Surface f;
+        if (h.tri >= 0) {
+            f = q::at_triangle(s, in.at, d, s.tri[size_t(h.tri)], h.t, h.u, h.v);
+            q::add_light(L, thr, f.m->emit);
+        } else {
+            // The floor lies below the whole model, so it only shows where that is missed.
+            if (d[1] >= 0) { q::add_light(L, thr, q::sky(s, d).data()); return light(); }
+            const int64_t t = in.flat[1] ? int64_t(1) << 40 : q::wide(s.floor_y - o[1], in.invd[1]) >> 15;
+            const int64_t far = t >> (q::U - 4);
+            q::V glow = q::sky(s, {d[0], q::fix(.02, q::U), d[2]});
+            if (far >= 512) { q::add_light(L, thr, glow.data()); return light(); }      // all fog
+            const int64_t fog = s.fog[far] + q::rsh(q::mul(s.fog[far + 1] - s.fog[far], t & 8191), 13);
+            for (int c = 0; c < 3; ++c) glow[c] = q::rsh(q::mul(glow[c], fog), q::U);
+            q::add_light(L, thr, glow.data());
+            for (int c = 0; c < 3; ++c) thr[c] = q::rsh(q::mul(q::ONE - fog, thr[c]), q::U);
+            f = q::at_floor(s, o, d, t);
+        }
+        if (k == opt.bounces) { q::add_light(L, thr, f.m->last); return light(); }
+
+        // The Command, and the Lane's answer
+        const uint32_t turn = hash_combine(pixel, uint32_t(k));
+        const bool matte = f.m->two && ((index + turn) & 1);
+        const uint32_t i = f.m->two ? index >> 1 : index;
+        double u1, u2;
+        if (opt.index_seq) scrambled_sobol2d(i, hash_combine(pixel, uint32_t(k), matte), u1, u2);
+        else scrambled_sobol2d(0, hash_combine(pixel, uint32_t(k), index), u1, u2);
+        st.commands++; st.matte += matte;
+        const q::Frame b = q::basis(f.n);
+        const q::V wo = q::to_view(b, d);
+        const Vec3 view = matte ? Vec3{0, 0, 1} : Vec3{std::ldexp(double(wo[0]), -q::U), std::ldexp(double(wo[1]), -q::U), std::ldexp(double(wo[2]), -q::U)};
+        double a1, a2;
+        oct_project(sample_ggx_vndf(u1, u2, view, matte ? 1 - std::ldexp(1.0, -32) : f.alpha), a1, a2);
+        const q::V word = q::normalize(q::oct_decode(oct_quantize(a1, 16), oct_quantize(a2, 16), 16));
+        if (!q::bounce(f, b, matte, wo, word, thr, d)) return light();
+        o = q::leave(s, f);
+    }
+}
+
+// --check: every ray's hardware answer against testing all the triangles.
+//   brute, same integers   the traversal may not lose a real hit
+//   brute, double          measures what the integer triangle test itself changes
+static int self_check(int n) {
+    uint64_t lost = 0, rays = 0, hits = 0, fringe = 0, holes = 0, extra = 0, other = 0, gone = 0;
+    Stats st; uint32_t seed = 1;
+    auto rnd = [&] { seed = fmix32(seed + 0x9e3779b9u); return seed / 4294967296.0; };
+    Vec3 mid = (mesh.lo + mesh.hi) * .5; double size = length(mesh.hi - mesh.lo);
+    const double one = std::ldexp(1.0, TRI_W);
+    while (rays < uint64_t(n)) {
+        // Half from outside, aimed inside; half leaving a surface, like a bounce.
+        Vec3 o, d{rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1};
+        if (rays & 1) {
+            size_t k = size_t(rnd() * mesh.tris.size()); const Triangle& t = mesh.tris[k];
+            double u = rnd(), v = rnd(); if (u + v > 1) { u = 1 - u; v = 1 - v; }
+            Vec3 g = normalize(cross(t.v1 - t.v0, t.v2 - t.v0));
+            d = normalize(d); if (dot(d, g) < 0) g = -g;
+            o = t.v0 + (t.v1 - t.v0) * u + (t.v2 - t.v0) * v + g * 1.2e-3;
+        } else {
+            o = mid + normalize(d) * size;
+            Vec3 a{mesh.lo.x + rnd() * (mesh.hi.x - mesh.lo.x), mesh.lo.y + rnd() * (mesh.hi.y - mesh.lo.y), mesh.lo.z + rnd() * (mesh.hi.z - mesh.lo.z)};
+            d = normalize(a - o);
+        }
+        q::V oq, dq;
+        for (int a = 0; a < 3; ++a) {      // and back, so that double tests the very same ray
+            oq[a] = grid(o[a], a); o[a] = qs.origin[a] + double(oq[a]) / (one * qs.scale);
+            dq[a] = q::unit(q::fix(d[a], q::U)); d[a] = double(dq[a]) / one;
+        }
+        Ray r{o, d, {}}; r.prepare();
+        const q::Setup in = q::setup(scene_q, oq, dq); rays++;
+        Hit h = intersect_brute(mesh, r);
+        if (!in.in) { gone += h.valid(); continue; }
+        RayQ q; TriWidths w; int64_t best = (int64_t(8) << T_FRAC) - 1, first = best;
+        for (int a = 0; a < 3; ++a) { q.o[a] = int32_t(in.at[a]); q.d[a] = int32_t(dq[a]); }
+        const HwHit s = traverse(q, q::box_ray(in), st);
+        for (const TriQ& t : triq) { TriHit h = tri_q(q, t, best, w); if (h.hit) best = h.t; }
+        bool bhit = best != first;
+        // Distances from the clipped origin; it lies on the ray to within the grid.
+        const double cell = std::ldexp(1.0, T_FRAC) * qs.scale, ht = h.valid() ? h.t - dot(Vec3{qs.origin.x + double(in.at[0]) / (one * qs.scale), qs.origin.y + double(in.at[1]) / (one * qs.scale), qs.origin.z + double(in.at[2]) / (one * qs.scale)} - o, d) / dot(d, d) : INF;
+        const double bt = double(best) / cell, st_ = double(s.t) / cell;
+        // The edge tolerance can accept a point a hair outside the triangle, and so
+        // outside its box; the tree rightly never gets there. It only counts as lost
+        // if the exact test hits at that distance too, and the tree's own answer is not
+        // the closer of the two to it.
+        if (bhit != (s.tri >= 0) || (bhit && std::fabs(st_ - bt) > 1e-12)) {
+            bool nearer = s.tri >= 0 && h.valid() && std::fabs(st_ - ht) <= std::fabs(bt - ht);
+            if (bhit && h.valid() && std::fabs(bt - ht) < .001 && !nearer) lost++; else fringe++;
+        }
+        hits += h.valid();
+        if (h.valid() && s.tri < 0) holes++;
+        else if (!h.valid() && s.tri >= 0) extra++;
+        else if (h.valid() && std::fabs(st_ - ht) > .001) other++;
+    }
+    std::printf("check: %llu rays, %llu hits. Hits the traversal lost: %llu (and %llu fringe hits it skipped)\n"
+                "  against double: %llu missed, %llu extra, %llu more than 1 mm away\n",
+                (unsigned long long)rays, (unsigned long long)hits, (unsigned long long)lost, (unsigned long long)fringe,
+                (unsigned long long)holes, (unsigned long long)extra, (unsigned long long)other);
+    std::printf("  the scene-box clip dropped %llu rays that double says hit\n", (unsigned long long)gone);
+    return lost != 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -557,7 +610,6 @@ struct TileSum { double n = 0, x = 0, xx = 0; };
 
 // What a pixel shows first: a material index, or one of these. The weights are
 // indexed by it plus 2.
-constexpr int FLOOR = -1, SKY = -2;
 static std::vector<double> part_weight;
 
 static bool load_weights(const std::string& path) {
@@ -578,15 +630,6 @@ static bool load_weights(const std::string& path) {
     }
     std::fclose(f);
     return ok;
-}
-
-static int first_part(Vec3 eye, Vec3 d) {
-    Stats skip;
-    if (opt.hw) d = round_dir(d);
-    Surface s = trace(eye, d, skip);
-    double tf = d.y < -1e-6 ? (floor_y - eye.y) / d.y : INF;
-    if (tf > 0 && tf < s.t) return FLOOR;
-    return s.tri < 0 ? SKY : int(corner[size_t(s.tri)].mat);
 }
 
 static std::vector<int> allocate(const std::vector<int>& n, const std::vector<TileSum>& tile, const std::vector<int>& part) {
@@ -652,6 +695,20 @@ struct Camera {
         double jx = std::fmod(.5 + .7548776662466927 * index, 1), jy = std::fmod(.5 + .5698402909980532 * index, 1);
         return normalize(w + r * ((i + jx - opt.width * .5) * zoom) + u * ((opt.height * .5 - j - jy) * zoom));
     }
+    // The same in integers. Pixel coordinates carry 8 fractional bits, and one pixel's
+    // step across the picture 26 of 18 bits, so each term is one multiply.
+    q::V ray_q(int i, int j, uint32_t index) const {
+        const int64_t jx = (0x80000000u + 0xc13fa9a9u * index) >> 24, jy = (0x80000000u + 0x91e10da6u * index) >> 24;
+        const int64_t x = (int64_t(2 * i - opt.width) << 7) + jx, y = (int64_t(opt.height - 2 * j) << 7) - jy;
+        q::V d;
+        for (int a = 0; a < 3; ++a) d[a] = q::fix(w[a], 22) + q::rsh(q::mul(q::fix(r[a] * zoom, 26), x) + q::mul(q::fix(u[a] * zoom, 26), y), 12);
+        return q::normalize(d);
+    }
+    Vec3 shoot(int i, int j, uint32_t index, Stats& st, int& first) const {
+        const uint32_t pixel = uint32_t(j * opt.width + i);
+        if (!opt.hw) return path(eye, ray(i, j, index), pixel, index, st, first);
+        return path_q({grid(eye.x, 0), grid(eye.y, 1), grid(eye.z, 2)}, ray_q(i, j, index), pixel, index, st, first);
+    }
 };
 
 static double paper_ms(const Stats& s) {
@@ -698,8 +755,8 @@ static Stats live(double yaw, uint32_t first, int frames, const std::string& nam
                 Vec3 got{};
                 for (int q = 0; q < add[p]; ++q) {
                     uint32_t index = first + seen[p]++;
-                    Vec3 d = cam.ray(i, j, index), c = path(cam.eye, d, uint32_t(p), index, s);
-                    if (!q) part[p] = first_part(cam.eye, d);
+                    int met; Vec3 c = cam.shoot(i, j, index, s, met);
+                    if (!q) part[p] = met;
                     c = {std::min(c.x, 12.), std::min(c.y, 12.), std::min(c.z, 12.)};
                     got = got + c;
                     int32_t x = int32_t(display((c.x + 2 * c.y + c.z) / 4) * 255 + .5) << NOISE_FRAC;
@@ -746,9 +803,8 @@ static Stats render(double yaw, uint32_t first, const std::vector<int>& counts, 
                 TileSum& t = tile[size_t(tj) * ((opt.width + TILE - 1) / TILE) + i / TILE];
                 for (int q = 0; q < add[p]; ++q) {
                     uint32_t index = first + uint32_t(had[p]++);
-                    Vec3 d = cam.ray(i, j, index);
-                    if (!frame) part[p] = first_part(cam.eye, d);
-                    Vec3 c = path(cam.eye, d, uint32_t(p), index, s);
+                    int met; Vec3 c = cam.shoot(i, j, index, s, met);
+                    if (!frame) part[p] = met;
                     c = {std::min(c.x, 12.), std::min(c.y, 12.), std::min(c.z, 12.)};
                     sum[p] = sum[p] + c;
                     double x = display((c.x + 2 * c.y + c.z) / 4);
@@ -806,6 +862,7 @@ int main(int argc, char** argv) {
     const char* rules[] = {"even", "noise", "hero", "weights", "both"};
     if (std::find(std::begin(rules), std::end(rules), opt.allocate) == std::end(rules)) { std::fprintf(stderr, "unknown --allocate %s\n", opt.allocate.c_str()); return 2; }
     prepare(); bake_sky();
+    if (opt.hw) prepare_q();
     size_t pairs = 0, big = 0;
     for (const Node& n : bvh.nodes) { if (!n.is_leaf()) pairs++; big = std::max<size_t>(big, n.count); }
     std::printf("%s: %zu triangles, %zu node pairs, depth %u, largest leaf %zu\n", opt.hw ? "hw" : "ref", mesh.tris.size(), pairs, bvh.stats.max_depth, big);

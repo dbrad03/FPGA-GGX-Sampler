@@ -15,9 +15,9 @@ and for the tracer if it closes there, else 142.857.
 
 ## Queue
 
-1. [ ] Ray setup and shading at real widths in the model, so a frame can be compared
-       bit for bit.
-2. [ ] Trace the 1% darkness of hw frames.
+1. [ ] Ray setup RTL (`q::setup`, `q::box_ray`): a ray every 4 clocks, bit for bit.
+2. [ ] Shading RTL (`q::at_triangle`, `at_floor`, `basis`, `bounce`, `sky`): a hit every
+       10 clocks, multipliers shared, bit for bit.
 3. [ ] Reproject old frames while the camera moves: how much cleaner, at what cost.
 4. [ ] The head's face texture, if memory allows.
 5. [ ] Top level: tracer, sampler, frame buffer writes, simulated end to end.
@@ -38,6 +38,9 @@ and for the tracer if it closes there, else 142.857.
 
 ## Done
 
+- 2026-12-26 Ray setup and shading in integers, now the only `hw` mode. No product
+  wider than a DSP takes, checked by `make -C pt widths`; no hit lost in the clip. The
+  1% darkness was the 64 x 64 sky map: 128 x 128 now, about 12 more block RAMs.
 - 2026-12-26 The 17-cycle sampler closes at 166.667 MHz: +0.113 alone, **+0.422 in the
   board design**, 79 DSP, 13,619 LUT and 10 BRAM for the whole design. Bitstream
   `ggx_2clk_125_166_btt20_i17` written, not yet run.

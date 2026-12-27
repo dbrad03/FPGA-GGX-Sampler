@@ -60,6 +60,24 @@ Operands at 17 fractional bits, p and q at 25. Over 400,000 rays the traversal l
 no hit. Against double precision 5 of 212,308 hits were missed, 30 were extra and
 100 landed more than 1 mm away.
 
+**Ray setup and shading, in integers** (`shade_q.hpp`, not RTL yet): in `hw` mode a
+path is integers from the camera ray to the light it adds, except the sampler's own
+formula. Every divide and square root is a 1,024-entry table and one multiply. Every
+product fits one DSP48E1, or two for the scene-box clip and the floor's distance;
+`make -C pt widths` builds a copy that stops if one does not. 256 paths, against
+double precision, RMS as displayed:
+
+| | mean | RMS |
+|---|---|---|
+| robot | -0.4% | .008 |
+| floor | -0.6% | .003 |
+| sky | -0.4% | .007 |
+
+Clipping rays to the scene box takes six compares and no slab test, and dropped none
+of 53,006 rays that hit. A hit takes about 75 multiplies and there are about 11 clocks
+for each at 60 frames a second, so shading wants around 10 DSPs, shared. The tables
+and per-triangle shading words come to roughly 35 block RAMs, half of it the sky.
+
 **Sobol start index:** every Burst starts at index 0 today, so a pixel can only
 change its seed from frame to frame. Continuing the sequence instead (`--sequence
 index`, the default, against `hash`) needs this many fewer paths for equal noise:
@@ -159,7 +177,6 @@ a second if stalls take no more than a fifth. `noise` here is a running average 
 
 - One path per pixel is heavily speckled while the camera moves.
 - The head's face texture is not carried over; materials are set in `preview.cpp`.
-- The floor's roughness pattern uses sines; hardware would need a small table.
 - Paths that run out of bounces add a constant, not the light they would gather.
-- hw frames are 1% darker than ref at 256 paths. Not traced; the 64 x 64 sky map
-  is the likely cause.
+- hw frames are 0.5% darker than ref at 256 paths, most of it from the sky map, whose
+  texels are wider than the glow on the horizon. At 64 x 64 it was 1.1%.
