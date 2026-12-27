@@ -30,7 +30,7 @@ multi-lane expansion, Zybo bring-up, the BVH engine — is out of scope, and par
 be re-derived once one does.
 
 Background and the reasoning behind the Q-format, DSP-reduction and fold decisions already landed:
-[handoff.md](./handoff.md). Vocabulary: [CONTEXT.md](../CONTEXT.md).
+[handoff.md](./handoff.md). Vocabulary: [CONTEXT.md](../../CONTEXT.md).
 
 ## Definition of done
 
@@ -90,7 +90,7 @@ temporarily reintroducing the skew), and passes on HEAD.
 
 ## B. Latency package
 
-See [ADR-0002](./adr/0002-latency-package-is-law.md). Verified working on Icarus 13.0.
+See [ADR-0002](../adr/0002-latency-package-is-law.md). Verified working on Icarus 13.0.
 
 1. Add `hdl/ggx_latency_pkg.sv` — latencies as functions of module parameters.
 2. **Producers derive from it too**, not just consumers. A consumers-only package is documentation,
@@ -142,7 +142,7 @@ Ordered by leverage, then by risk. **Re-measure after each step and stop when WN
 
 ### D1. Oct32 output encoder — the primary lever
 
-See [ADR-0001](./adr/0001-octahedral-output-deletes-the-per-sample-normalize.md).
+See [ADR-0001](../adr/0001-octahedral-output-deletes-the-per-sample-normalize.md).
 
 Octahedral projection is exactly scale-invariant, so encoding the output makes the per-sample
 L2 normalize **redundant, not merely expensive**. `u_norm_h` (`axis_ggx_reproject_normalize.sv:749`) —

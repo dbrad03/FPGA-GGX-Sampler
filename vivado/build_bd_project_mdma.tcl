@@ -28,7 +28,7 @@
 #
 # The realigner gate is ADD_REALIGNER = indet_btt OR dre OR gp_sf
 # (axi_datamover_v5_1_vh_rfs.vhd:50351). It is NOT driven by stream vs
-# memory-map width -- that claim was wrong and is corrected in docs/handoff.md.
+# memory-map width -- that claim was wrong and is corrected in docs/archive/handoff.md.
 # Here: c_micro_dma zeroes indet_btt, SF off plus MATCHED widths zeroes gp_sf,
 # dre was already 0. The widths are 64/64 as of #46 (the wrapper now packs two
 # Samples per beat); what gp_sf cares about is that they MATCH, not what they
@@ -45,7 +45,7 @@
 # and drive its command stream from our own FSM: C_S2MM_SUPPORT_INDET_BTT (which
 # already DEFAULTS to 0), C_S2MM_INCLUDE_SF and C_INCLUDE_S2MM_DRE are all plain
 # generics on its top-level entity. No descriptors, no SG, no dmaengine driver.
-# See docs/handoff.md.
+# See docs/archive/handoff.md.
 #
 # Bandwidth here was exactly break-even at 32 bits: 800 MB/s against an 800 MB/s
 # Sample rate, zero headroom. With the #46 packer it is 64b x 200 MHz =

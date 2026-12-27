@@ -23,7 +23,7 @@ are exact. The error is the PLL mismatch alone, and it is invisible in every
 artefact except the running IO_PLL_CTRL register.
 
 The Lane is verified at II=1 -- one Sample per datapath clock -- so the
-"in-transfer ceiling of 166.5 MSample/s" that `docs/HOST_SIDE_PLAN.md`
+"in-transfer ceiling of 166.5 MSample/s" that `docs/archive/HOST_SIDE_PLAN.md`
 attributed to the HP path, the interconnect or the DataMover's write side was
 simply the datapath clock, delivered at 99.94% efficiency.
 

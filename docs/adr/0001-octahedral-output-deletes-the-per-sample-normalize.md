@@ -65,7 +65,7 @@ Two reasons, both worth carrying forward:
   78-stage dividers on the per-sample path. Fewer DSPs and fewer LUTs, but not obviously easier to
   place.
 - **Area reduction is not a timing lever on this design.** This is now the third measured instance, and
-  `docs/handoff.md` had already recorded the first two: the fold (75x fewer FFs, WNS −1.344 → −1.454)
+  `docs/archive/handoff.md` had already recorded the first two: the fold (75x fewer FFs, WNS −1.344 → −1.454)
   and the width de-inflation (bit-identical, −1.454 → −1.903, reverted). Removing logic from a
   congestion-bound design tends to densify it and route worse.
 

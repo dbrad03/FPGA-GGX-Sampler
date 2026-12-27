@@ -2,7 +2,7 @@
  *
  * Measured on PYNQ 3.0.1: two pynq transfer() calls cost ~400 us before any
  * waiting, which caps the Lane at 43% duty even with a 65,536-Sample transfer.
- * The claim in docs/HOST_SIDE_PLAN.md is that the real work is a handful of
+ * The claim in docs/archive/HOST_SIDE_PLAN.md is that the real work is a handful of
  * 32-bit register writes and that C should cost single-digit microseconds.
  * This measures it instead of projecting it.
  *

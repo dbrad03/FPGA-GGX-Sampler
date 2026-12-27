@@ -1,7 +1,7 @@
 # The host side is the bottleneck. What to do about it.
 
 Written 2026-08-06, after first board bring-up. Measured numbers are in
-`docs/handoff.md` ("BOARD BRING-UP") and `sw/results/`.
+`docs/archive/handoff.md` ("BOARD BRING-UP") and `sw/results/`.
 
 > ## STATUS: COMPLETE (2026-08-12). Kept for the reasoning, not as a work list.
 >

@@ -4,9 +4,10 @@ The loop takes the top unfinished item, does it, tests it, commits it here on
 `path-tracer`, and updates this file. Dylan's input adds or reorders work; nothing
 waits for it. Reorder or strike anything.
 
-**Always:** no push. Check that the Zybo is idle before every use (users, processes,
+**Always:** no push without Dylan's word (the branch was pushed as a backup on 2026-12-27). Check that the Zybo is idle before every use (users, processes,
 load, recent files in the home folder) and leave it if not. One Vivado build at a time. The Lane stays
-at 79 DSP or fewer. The robot model never enters git or leaves this machine.
+at 79 DSP or fewer. The robot model never enters
+this repository, which is public; it is kept in Dylan's private wingsuit repository.
 **Goal (Dylan, 2026-12-26): at least 45 frames a second, 60 as the target**, one path
 per pixel at 640 x 360. That is 22.2 ms and 16.7 ms, so with a quarter lost to stalls
 every block needs to be at 17 ms on paper, and 12 ms for the target.
@@ -15,7 +16,7 @@ and for the tracer if it closes there, else 142.857.
 
 ## Queue
 
-1. [ ] First run on the board, **held until Dylan has it on a stronger charger and says
+1. [ ] First run on the board, **held until the new 5 V supply is in and Dylan says
        go**. Slow first, to see what the supply takes:
        `sw/pt_deploy.sh xilinx@192.168.2.99 pt_166 check pt/out/check.npz 3 50`, then 83,
        100, 125, 166.667. Four whole frames against the simulation, to the bit. Then
@@ -25,12 +26,22 @@ and for the tracer if it closes there, else 142.857.
        `ggx_2clk_125_166_btt20_i17`, then matte and start-index Commands against words
        from simulation, then the real cycle cost of short Commands. Held like item 1.
 
+3. [ ] A review of the whole repository, in a fresh session: code, RTL design and verification
+       against good practice, ending in a ranked list for Dylan and no changes. `docs/README.md`
+       is where to start.
+       Known already: `sim/test_ggx_control.py` run from another folder finds no trig table,
+       simulates nothing and still exits 0; look for the same in the other tests.
+4. [ ] The tidying that list leads to, each step shown to change no result: unused RTL to
+       `deprecated/` (`axis_cordic_normalize` is used by its own test only), `pt/preview.cpp`
+       split up. The tracer's own RTL waits for item 1.
+5. [ ] Merge into `main`, after items 1 and 4, when Dylan says so.
+
 ## Questions, with what I am doing meanwhile
 
-- **A stronger supply for the Zybo.** It runs from USB and Dylan has no 5 V plug for it;
-  Dylan is looking for a charger. It lost power on 2026-12-26 around 23:32 while I
-  copied files, and nobody unplugged it. A USB 2 port allows 0.5 A, 2.5 W. I load nothing
-  until Dylan says go.
+- **A supply for the Zybo.** Dylan is buying one: 5 V, 2.5 to 4 A, a 5.5 x 2.1 mm plug with
+  plus in the middle, into J17, with jumper JP6 on WALL. A stronger USB charger would not
+  help: the board takes .75 A from USB at most. It lost power on 2026-12-26 around 23:32
+  while I copied files. I load nothing until Dylan says go.
 - **When is the Zybo free?** The Tandem session said on 2026-12-26 that it is done with it
   for now. I look before each run.
 - **May the robot's picture go to an outside model API?** Assuming no. Claude answers
@@ -39,6 +50,10 @@ and for the tracer if it closes there, else 142.857.
   weights as they are; at equal time the whole frame's error rises by about 4%.
 
 ## Done
+
+- 2026-12-27 **Documents and diagrams.** Eighteen block diagrams from one script, as pictures
+  in `docs/architecture.md` and as a page to click through; a README for both designs; the
+  sampler's details in `docs/sampler.md`; finished plans and the summer's log in `docs/archive/`.
 
 - 2026-12-27 **Less than half on the wire, and nothing lost.** Only 20 to 42% of the pixels
   get a path in a frame at 13 ms, so the board sends a bit for each pixel and the colours

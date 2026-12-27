@@ -100,7 +100,7 @@ this is genuine hardware, not an artifact.
 **Consequence: ~180, not 200, is the ceiling any host can reach through this
 DMA.** Any plan quoting 200 is quoting the Lane's output, not what leaves through
 the S2MM path. The remaining ~39% of HP1 is DDR efficiency — see
-`docs/HOST_SIDE_PLAN.md`.
+`docs/archive/HOST_SIDE_PLAN.md`.
 
 > **SUPERSEDED — the paragraph above is wrong, and §7 says why.** There is no
 > DMA ceiling and no DDR efficiency term. The datapath clock was **166.667 MHz,
@@ -141,8 +141,8 @@ not as a number.
 Added 2026-08-12. Everything above was measured on a datapath clock that was
 **166.667 MHz while every tool reported 200**. This section records the fixed
 bitstream and its validation. The cause and the two controls that establish it
-are in `docs/handoff.md` ("THE PL IS UNDERCLOCKED") and
-`docs/HOST_SIDE_PLAN.md`; the short version is that the PYNQ image's FSBL boots
+are in `docs/archive/handoff.md` ("THE PL IS UNDERCLOCKED") and
+`docs/archive/HOST_SIDE_PLAN.md`; the short version is that the PYNQ image's FSBL boots
 the IO PLL at 1000 MHz while Vivado's PS7 preset modelled 1200, so identical
 divisors landed every FCLK at 0.8333x.
 
@@ -226,7 +226,7 @@ p50 agrees with `2380214`'s 332.68 us to 0.03 us, on a fresh boot and a fresh
 overlay load, with `GGX_FCLK1_DIV` unset so the clocks come from the bitstream.
 
 **Why this needed a re-run at all:** `ggx_c_bench.py` only ever *printed*. That is
-why 197.0 MSample/s lived in a commit message and `docs/handoff.md` while every
+why 197.0 MSample/s lived in a commit message and `docs/archive/handoff.md` while every
 other board number in this file sat in `sw/results/` with its manifest attached.
 The script now writes a stamped CSV via `ggx_common.write_rows`.
 

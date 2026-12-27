@@ -236,7 +236,7 @@ module axis_ggx_projected_area #
   // Held in fabric, the BRAM read gets the cycle the RTL always gave it.
   // Cycle count, Q-formats and arithmetic unchanged. This is the same lever as
   // the `keep` on reproject's a0_t*_r18/r25 (issue #24) and the same defect as
-  // oct32's ring inferring as BRAM (issue #33) -- see docs/handoff.md.
+  // oct32's ring inferring as BRAM (issue #33) -- see docs/archive/handoff.md.
   (* keep = "true" *) logic [31:0] s1_u2_uq032;
   logic signed [31:0] s1_vhz_q131;
 

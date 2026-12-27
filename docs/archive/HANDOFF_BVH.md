@@ -1,7 +1,7 @@
 # Handoff — BVH work, branch `milestone-followup`
 
 Snapshot for restarting with fresh context, 2026-08-13. The stale
-`docs/handoff.md` describes the `refactor-dsp-quantize` branch and is not this.
+`docs/archive/handoff.md` describes the `refactor-dsp-quantize` branch and is not this.
 
 ## Where things stand
 

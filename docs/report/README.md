@@ -26,7 +26,7 @@ Every number in the report is traceable to a tracked artefact:
 - board throughput → `sw/results/*.csv` and `deploy/<tag>.json`
 - the soak → `sw/results/soak__ggx_2clk_125_200_f200__200MHz.summary.txt`
 
-**Do not re-transcribe figures out of prose.** `docs/handoff.md` is the
+**Do not re-transcribe figures out of prose.** `docs/archive/handoff.md` is the
 engineering log and it deliberately keeps superseded numbers in place, marked as
 superseded — several of its early figures no longer reproduce, and the file says
 which. Quote the evidence file, not the narrative.

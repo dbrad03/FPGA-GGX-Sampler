@@ -1,7 +1,7 @@
 """
 GGX VNDF Sampler — block diagrams.
 
-Run:  python block_diagram.py
+Run:  cd docs/deck && python block_diagram.py   (the August sampler; docs/diagrams/ has the current design)
 Out:  block_diagram.png            top level, five blocks — the one to lead with
       block_diagram_datapath.png   zoom into the per-sample datapath
 

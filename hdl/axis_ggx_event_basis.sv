@@ -285,7 +285,7 @@ module axis_ggx_event_basis #
 	// (* keep *): stage 0P below is a SECOND operand register, for the warp DSPs to
 	// absorb as AREG/BREG (#34). Without the keep Vivado absorbs both and the
 	// rnd_s18/rnd_u25 carry lands back on the reg -> DSP path -- the relocation
-	// #24 paid 0.281 ns to undo. See docs/handoff.md, "#24 is DONE".
+	// #24 paid 0.281 ns to undo. See docs/archive/handoff.md, "#24 is DONE".
 	(* keep = "true" *) logic signed [17:0] vx_r18, vy_r18;
 	(* keep = "true" *) logic signed [24:0] alpha_r25;
 	logic signed [31:0] vz_0r;

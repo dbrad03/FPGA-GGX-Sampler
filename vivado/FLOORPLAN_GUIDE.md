@@ -49,7 +49,7 @@ u_sampler/hash1/cmul_pp7_return0/CLK -> u_sampler/hash1/cmul_pp8_return0/A[12]
 ```
 
 That is the hash constant-multiply partial-product chain — the deliberate 16-bit split that
-`docs/handoff.md` says must not be truncated. Six logic levels is **not** a zero-levels placement
+`docs/archive/handoff.md` says must not be truncated. Six logic levels is **not** a zero-levels placement
 problem, and a Pblock is not obviously the right instrument for it.
 
 Route is still ~62% of that path and `u_reproject_normalize` is still smeared across four clock
@@ -65,7 +65,7 @@ Note the realigner is **not** engaged by the 32b-stream/64b-memory-map width dif
 used to say it was, and that was an unmeasured inference. `funct_need_realigner`
 (`axi_datamover_v5_1_vh_rfs.vhd:50351`) gates on `indet_btt OR dre OR gp_sf` with no width term; here
 DRE is 0 while store-and-forward and indeterminate-BTT are both 1, and indet-BTT is forced by Simple
-DMA mode (`C_INCLUDE_SG=0`). Widening the stream cannot remove it. See `docs/handoff.md` for the full
+DMA mode (`C_INCLUDE_SG=0`). Widening the stream cannot remove it. See `docs/archive/handoff.md` for the full
 derivation.
 
 ## What a Pblock is, and what you are actually trying to do
@@ -221,7 +221,7 @@ Pblocks changed at once tells you nothing about which one moved the number.
 
 ## Reading the result
 
-**WNS is the bar** (`docs/handoff.md` standing requirements). A floorplan that improves TNS or
+**WNS is the bar** (`docs/archive/handoff.md` standing requirements). A floorplan that improves TNS or
 failing-endpoint count while WNS regresses is a regression, and the trade must be stated explicitly,
 not netted out.
 
@@ -248,7 +248,7 @@ ps7_0_axi_periph      +0.094
 ```
 
 **These numbers do not go in `sim/timing_history.csv`.** That file is the OOC harness and its history
-must stay comparable across rows. In-context results belong in `docs/handoff.md`, as `4a507af` did.
+must stay comparable across rows. In-context results belong in `docs/archive/handoff.md`, as `4a507af` did.
 
 P&R is deterministic here — byte-identical RTL reproduces to the digit — so a changed number is a
 real result and not noise. It is a result about *the whole design*, though, not about the block whose

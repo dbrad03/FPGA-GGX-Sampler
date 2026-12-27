@@ -133,7 +133,7 @@ def test_dsp_deviation_is_silent_when_the_count_holds():
 def test_dsp_deviation_reports_direction_and_size():
     # The whole point of recording DSP alongside slack: a build that lost a
     # source file or a $readmem ROM reports a plausible WNS and is only caught
-    # here. See the ROM trap in docs/handoff.md.
+    # here. See the ROM trap in docs/archive/handoff.md.
     msg = dsp_deviation(_row(dsp=79), _row(dsp=67))
     assert msg is not None
     assert "79" in msg and "67" in msg and "-12" in msg, msg

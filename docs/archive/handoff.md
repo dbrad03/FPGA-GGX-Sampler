@@ -470,7 +470,7 @@ BVH engine; 1,744 spare slices are.**
   ~58% of HP1's 1200 MB/s theoretical. **So ~170, not 200, is the ceiling any host can reach through
   this DMA.** It is a LOWER BOUND: measured 373.4 µs vs 327.7 µs theoretical with a 262 KB receive
   buffer, so `nbytes`-proportional cache maintenance is not excluded. First experiment in
-  `docs/HOST_SIDE_PLAN.md` settles it.
+  `docs/archive/HOST_SIDE_PLAN.md` settles it.
 - At btt14 the same method could NOT resolve the rate (20 µs of signal under ~60 µs of spread). That
   is a fact about the method at that transfer size, not a broken instrument, and `sw/ggx_breakdown.py`
   now reports which regime it is in rather than issuing the same verdict either way.
@@ -512,7 +512,7 @@ bitstream tag), every row stamped with its manifest.
    constraints: slice occupancy is already **44.9%** at 22.9% LUT, and the BVH engine needs its own
    HP port and bandwidth line that nothing has drawn.
 
-**Next work is host-side, not RTL: see `docs/HOST_SIDE_PLAN.md`.**
+**Next work is host-side, not RTL: see `docs/archive/HOST_SIDE_PLAN.md`.**
 
 ## #46 is DONE — the packer lands, route B still closes at +0.076, and the winning STRATEGY CHANGED (2026-08-04)
 
@@ -755,7 +755,7 @@ column is kept because the whole route B decision was conditioned on this table.
 | 3 | DMA S2MM stream port | 32 → **64** b × 150 MHz | **600 MB/s** ← bound | 1200 MB/s | `c_s_axis_s2mm_tdata_width` 32 → **64** |
 | 4 | DMA S2MM memory map | 64 b × 150 MHz | 1200 MB/s | 1200 MB/s | `c_m_axi_s2mm_data_width 64` (unchanged) |
 | 5 | `S_AXI_HP1` | 64 b × 150 MHz | 1200 MB/s | 1200 MB/s ← **bound** | S2MM has HP1 to itself; MM2S is on HP0 |
-| 6 | DDR3 | — | ~4.26 GB/s | ~4.26 GB/s | shared with the BVH engine (`docs/roadmap.md:66`) |
+| 6 | DDR3 | — | ~4.26 GB/s | ~4.26 GB/s | shared with the BVH engine (`docs/archive/roadmap.md:66`) |
 
 **Pre-#46, stages 2–3 throttled the pipeline to 600 MB/s = 150 MSample/s.** The design stayed
 *correct* — AXIS backpressures, nothing is dropped or corrupted — but route B's 200 MHz datapath

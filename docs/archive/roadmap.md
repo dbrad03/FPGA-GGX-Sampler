@@ -8,7 +8,7 @@ Long-term intent for the project. **None of this is current work.**
 > does now (+0.107 ns in context, 197.0 MSample/s on silicon), so they were.
 >
 > **The multi-lane section below is superseded by
-> [ADR-0004](./adr/0004-one-lane-and-a-bvh-engine-not-five-lanes.md).** Two
+> [ADR-0004](../adr/0004-one-lane-and-a-bvh-engine-not-five-lanes.md).** Two
 > corrections in particular:
 >
 > - **A Lane is 79 DSP, not 85.** Five is 395 against 220 available. Four does
@@ -21,7 +21,7 @@ Long-term intent for the project. **None of this is current work.**
 >
 > The deeper reason multi-Lane is parked is not resource fit at all: one Lane
 > already oversupplies a BVH traversal unit by 20-60x, so a second Lane doubles a
-> supply that is not scarce. See [BVH_SCOPING.md](./BVH_SCOPING.md) section 3.
+> supply that is not scarce. See [BVH_SCOPING.md](../BVH_SCOPING.md) section 3.
 >
 > The bandwidth and BVH sections below still stand, and `BVH_SCOPING.md`
 > supersedes the BVH section with measured free-resource numbers.
@@ -29,9 +29,9 @@ Long-term intent for the project. **None of this is current work.**
 The plan that got here was [REFACTOR_PLAN.md](./REFACTOR_PLAN.md): close one Lane at 200 MHz.
 
 Octahedral encoding used to live here as a bandwidth feature. It has moved into the current plan as a
-timing lever — see [ADR-0001](./adr/0001-octahedral-output-deletes-the-per-sample-normalize.md).
+timing lever — see [ADR-0001](../adr/0001-octahedral-output-deletes-the-per-sample-normalize.md).
 
-Vocabulary follows [CONTEXT.md](../CONTEXT.md).
+Vocabulary follows [CONTEXT.md](../../CONTEXT.md).
 
 ---
 

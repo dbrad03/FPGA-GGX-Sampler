@@ -27,7 +27,7 @@ Why resources are recorded next to slack: a build that quietly loses a source
 file, or a $readmem ROM, still routes and still reports a perfectly plausible
 WNS. Its DSP count is what gives it away -- which is why `pnr` refuses to record
 a row whose DSP count moved from the previous row unless the run says why
-(--note). See the ROM trap in docs/handoff.md.
+(--note). See the ROM trap in docs/archive/handoff.md.
 
 The measurement flow itself lives in sim/harness_pnr.tcl. This file never
 decides what a number means; it runs the tool, parses what the tool printed, and

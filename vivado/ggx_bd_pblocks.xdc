@@ -8,8 +8,8 @@
 #   design_1_i/ggx_0/u_axis_ggx_control/u_reproject_normalize
 #
 # Anything Vivado writes here is a MEASUREMENT, not a decision: record the WNS it
-# produced in docs/handoff.md next to the constraint, or the next reader cannot
-# tell a good Pblock from a bad one. WNS is the bar (docs/handoff.md standing
+# produced in docs/archive/handoff.md next to the constraint, or the next reader cannot
+# tell a good Pblock from a bad one. WNS is the bar (docs/archive/handoff.md standing
 # requirements) -- endpoint or TNS gains do not substitute for it.
 
 # -----------------------------------------------------------------------------
@@ -32,7 +32,7 @@
 # resource -- this is above the ~70% the guide warns about.
 #
 # MEASURED (vivado -mode batch -source vivado/run_bd_impl.tcl). Full write-up in
-# docs/handoff.md, "pb_sampler".
+# docs/archive/handoff.md, "pb_sampler".
 #
 #                      208ea8e, no Pblocks     with pb_sampler
 #   design WNS         -0.650                  -0.671   <-- REGRESSION
@@ -41,7 +41,7 @@
 #   ggx_0              -0.596                  -0.478   <-- the target, +0.118
 #   axi_dma_0          -0.650                  -0.671   <-- holds design WNS
 #
-# WNS is the bar (docs/handoff.md standing requirements), so the TNS and
+# WNS is the bar (docs/archive/handoff.md standing requirements), so the TNS and
 # endpoint gains do NOT offset the -0.021: as a design-level change this is a
 # regression. It is kept here because it is the measurement issue #42 asked for
 # and because ggx_0's own +0.118 is the answer to "does the floorplan lever work

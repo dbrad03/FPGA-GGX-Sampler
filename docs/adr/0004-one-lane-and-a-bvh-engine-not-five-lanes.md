@@ -25,7 +25,7 @@ with four heterogeneous Lanes.
 2 DSP-based + 2 DSP-free — lands at **220/220 DSP**, exactly full, leaving
 **zero DSPs and ~7.9k LUT** for anything else. Möller–Trumbore intersection is
 multiply-heavy and wants the same DSPs. So multi-Lane and BVH are not sequential
-milestones; they are **competing plans for one die**. `docs/roadmap.md:110`
+milestones; they are **competing plans for one die**. `docs/archive/roadmap.md:110`
 records this risk in the abstract. The numbers make it concrete.
 
 **Free today, with one Lane and the full DMA infrastructure placed and routed:**
@@ -67,7 +67,7 @@ throughput that nothing on this device can consume.
   design moves to a larger part. #23 carries a hard measured note that DSP/area
   reduction does **not** ease timing on this design, so it was never a timing
   play.
-- **The 5-Lane bandwidth table in `docs/roadmap.md` is moot.** It computes DDR
+- **The 5-Lane bandwidth table in `docs/archive/roadmap.md` is moot.** It computes DDR
   contention at 1 Gsample/s. At one Lane, consumed in the PL, DDR is not in the
   Sample path at all.
 - **Consuming Samples in the PL removes the DMA ceiling.** Measured, the S2MM
@@ -98,7 +98,7 @@ throughput that nothing on this device can consume.
 
 ## Status
 
-Accepted, 2026-08-06. Supersedes the 5-Lane target in `docs/roadmap.md` and
+Accepted, 2026-08-06. Supersedes the 5-Lane target in `docs/archive/roadmap.md` and
 re-scopes #19. Resource figures from
 `vivado/ggx_bd_2clk_Performance_Explore_util.rpt` (routed, in context);
 throughput figures from `docs/validation/BOARD_VALIDATION_2026-08-06.md`.
