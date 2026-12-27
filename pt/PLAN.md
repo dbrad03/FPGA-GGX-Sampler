@@ -20,14 +20,11 @@ and for the tracer if it closes there, else 142.857.
        `sw/pt_deploy.sh xilinx@192.168.2.99 pt_166 check pt/out/check.npz 3 50`, then 83,
        100, 125, 166.667. Four whole frames against the simulation, to the bit. Then
        `serve MHZ` and `pt/view.py`: the real frame rate, and what the network and the
-       ARM can carry. The script has not been run yet.
+       ARM can carry. The script is rehearsed, `sim/test_pt_deploy.py`, but not run there yet.
 2. [ ] The sampler alone on the board, after item 1: the golden Commands on
        `ggx_2clk_125_166_btt20_i17`, then matte and start-index Commands against words
        from simulation, then the real cycle cost of short Commands. Held like item 1.
-3. [ ] Rehearse `sw/pt_deploy.sh` with pretend `ssh` and `scp` on this PC, a copy that
-       breaks off and a board that restarts midway included, so that the first real run
-       does not test the script too.
-4. [ ] A smaller picture on the wire, in case the ARM cannot send 442 Mbit/s: the fourth
+3. [ ] A smaller picture on the wire, in case the ARM cannot send 442 Mbit/s: the fourth
        byte is empty, and three quarters of the pixels or fewer change in a frame.
        Measure in numpy what packing saves and what it costs an ARM.
 
@@ -46,6 +43,12 @@ and for the tracer if it closes there, else 142.857.
 
 ## Done
 
+- 2026-12-27 `sw/pt_deploy.sh` rehearsed on a pretend board behind a real sshd: damaged and
+  broken-off copies, restarts at two moments, a wrong password and a wrong pixel all end as
+  they should, with nothing loaded where nothing should be. One fault found and fixed:
+  after Ctrl-C the server went on running on the board, and a second run would have loaded
+  under it. The board now stops the job when the PC goes, after the frame it is in, and
+  runs one at a time.
 - 2026-12-27 The sky's ragged edge and the dark line on the horizon are gone, by softer
   lights in the table the PC loads: .050 to .004 against the exact picture from yaw 114.
   Four whole frames in simulation again to the bit; `scene.ptb` and `check.npz` renewed.

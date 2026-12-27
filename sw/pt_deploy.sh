@@ -28,6 +28,18 @@ ssh "${opts[@]}" "$host" 'cd ptracer && sha256sum -c --quiet' <<< "$sums"
 [ "$(boot)" = "$before" ] || { echo "the board restarted during the copy; nothing was loaded"; exit 1; }
 echo "copied and checked; loading $name"
 . ~/.zybo_env
+# What runs there ends with this script: its input stays open as long as we are here, and the
+# board stops the job when that closes. One at a time: loading a bitstream under a running
+# server would take the tracer's memory from under it.
+exec 3< <(printf '%s\n' "$ZYBO_PW"; exec sleep infinity)
+trap "kill $! 2>/dev/null || true" EXIT
 ssh "${opts[@]}" "$host" "cd ptracer && sudo -S -p '' bash -c '
   [ \"\$(cat /proc/sys/kernel/random/boot_id)\" = $before ] || { echo restarted, not loading; exit 1; }
-  . /etc/profile.d/xrt_setup.sh; exec timeout $limit /usr/local/share/pynq-venv/bin/python3 -u $run'" <<< "$ZYBO_PW"
+  . /etc/profile.d/xrt_setup.sh
+  exec 3<&0
+  flock -n -F -E 75 /dev/shm/ptracer.lock timeout -k 10 $limit /usr/local/share/pynq-venv/bin/python3 -u $run 3<&- < /dev/null &
+  job=\$!
+  (cat <&3; kill \$job) > /dev/null 2>&1 &
+  wait \$job; result=\$?
+  [ \$result != 75 ] || echo \"the tracer is already running there; nothing was loaded\"
+  exit \$result'" <&3

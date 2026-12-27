@@ -10,9 +10,11 @@ Two threads. One runs the tracer and never waits for the network; the other send
 newest whole picture, so a slow link skips pictures and not frames. The limit that shares
 out paths moves once a frame, by how far the last one was from its budget.
 """
+import atexit
 import json
 import math
 import select
+import signal
 import socket
 import sys
 import threading
@@ -51,6 +53,7 @@ class Board:
         self.overlay.download()
         if abs(Clocks.fclk0_mhz - self.mhz) > .1: raise SystemExit(f"the clock is {Clocks.fclk0_mhz} MHz, not {self.mhz}")
         print(f"{about['tag']} at {self.mhz:.1f} MHz", flush=True)
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit("told to stop"))
         self.regs = self.overlay.pt_0.mmio.array
         self.allocate = allocate
 
@@ -65,6 +68,7 @@ class Tracer:
         if self.regs[NAME] != 0x50543031: raise SystemExit("there is no tracer behind these registers")
         self.pixels = 0
         self.wait()
+        atexit.register(self.wait)               # it writes to our memory until its frame is done
 
     def wait(self, seconds=2):
         until = time.monotonic() + seconds
