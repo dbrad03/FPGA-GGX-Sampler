@@ -59,7 +59,8 @@ Placed and routed alone it meets that clock by 0.066 ns, with 140 of 220 DSPs, 6
 the LUTs and 102.5 of 140 block RAMs.
 
 This is the default view. Closer ones cost more: 57 ms on paper at a third of the
-distance.
+distance. The live rule below keeps the frame time and gives such a view fewer paths,
+about a quarter of one per pixel, which is noisy but readable.
 
 The sampler was the bottleneck at 85 ms, then taking 84 cycles for every Command at
 200 MHz. Matte Commands, which need no basis, and a faster basis changed that.

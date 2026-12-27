@@ -15,16 +15,13 @@ and for the tracer if it closes there, else 142.857.
 
 ## Queue
 
-1. [ ] The board design: `pt_frame` closing at 6.000 ns alone (it missed by 2.137, the
-       walk over the picture in one clock; rebuilding), then `vivado/pt_build.tcl`, which
-       is written and not yet run.
-2. [ ] Close views. The time is for the default distance; at a third of it (`--dist
-       2.2`) one path a pixel is 57 ms on paper, box test first. The live rule already
-       spends a time and not a path count, so it stays at 60 with fewer paths. Find out
-       how that looks, and what a second box test or 128 rays would buy.
-3. [ ] Reproject old frames while the camera moves: how much cleaner, at what cost.
-4. [ ] The head's face texture, if memory allows.
-5. [ ] On the board, once it is free (`sudo` is sorted): the golden Commands
+1. [ ] The board design: `vivado/pt_build.tcl` to a bitstream at 166.667 MHz. The block
+       design validates; the build has to close with the processor around it.
+2. [ ] Cleaner while turning, and close up: first a filter in `view.py`'s page, which
+       costs the chip nothing, scored against converged pictures; then moving old
+       frames to where they would now be seen, if that is still needed.
+3. [ ] The head's face texture, if memory allows.
+4. [ ] On the board, once it is free (`sudo` is sorted): the golden Commands
        on `ggx_2clk_125_166_btt20_i17`,
        then matte and start-index Commands against words from simulation, then the
        real cycle cost of short Commands. The PL last held `tandem` (its bitstream is
@@ -41,6 +38,13 @@ and for the tracer if it closes there, else 142.857.
 
 ## Done
 
+- 2026-12-26 Close views keep the frame time and lose paths: at 13 ms, .54 paths a pixel
+  at the default distance, .32 at 3.5, .26 at 2.2 (one a pixel would take 57 ms). RMS while
+  turning slowly .064, .118, .159; after a second still .032, .074, .104. Noisy and
+  readable. No second box test: the triangle test comes right behind it (45 ms), so it
+  would gain a fifth at most, and the chip has no room.
+- 2026-12-26 `pt_frame` alone closes at 6.000 ns: **+0.031**, 142 DSP, 33,227 LUT, 108.5
+  BRAM, 12,492 of 13,300 slices.
 - 2026-12-26 **Both ends of the wire**: `pt/pack.py` (scene for the board), `sw/pt_server.py`
   (runs frames, moves the limit, sends pictures), `pt/view.py` (a page on localhost:
   drag, wheel, space). Tested over a real socket with a pretend tracer
