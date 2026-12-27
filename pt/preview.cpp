@@ -159,15 +159,21 @@ static void prepare() {
 // Sky: a function the host bakes once into an octahedral map
 // ---------------------------------------------------------------------------
 
+// The hardware has it as a map, and an edge must be many texels wide not to look ragged:
+// the lights fade over SOFT, and below the horizon, where only the floor hides it, it goes
+// on as at the horizon.
+constexpr double SOFT = .3;
 static Vec3 sky_fn(Vec3 d) {
-    double y = d.y;
-    Vec3 a = y > 0 ? Vec3{.055, .075, .13} * (1 - y) + Vec3{.010, .016, .040} * y : Vec3{.02, .02, .026};
+    double y = std::max(0., d.y);
+    Vec3 a = Vec3{.055, .075, .13} * (1 - y) + Vec3{.010, .016, .040} * y;
     a = a + Vec3{1.0, .36, .10} * (.55 * std::exp(-90 * y * y) * std::max(0.0, .25 - .75 * d.z));
     auto soft = [&](Vec3 c, double su, double sw, Vec3 col) {
         c = normalize(c);
         Vec3 u = normalize(cross(c, {0, 1, 0})), w = cross(u, c);
         double k = dot(d, c);
-        if (k > 0 && std::fabs(dot(d, u) / k) < su && std::fabs(dot(d, w) / k) < sw) a = a + col;
+        if (k <= 0) return;
+        auto in = [&](double x, double s) { const double t = std::min(1., std::max(0., .5 + (s - std::fabs(x / k)) / SOFT)); return t * t * (3 - 2 * t); };
+        a = a + col * (in(dot(d, u), su) * in(dot(d, w), sw));
     };
     soft({.55, .85, .60}, .85, .30, {2.6, 2.8, 3.1});
     soft({-.95, .35, .15}, .22, .8, {.6, 1.7, 3.0});

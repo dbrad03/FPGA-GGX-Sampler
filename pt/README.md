@@ -247,20 +247,21 @@ RMS as displayed at 13 ms a frame, the scene with its face, in the software mode
 
 | distance, yaw | 0.25 degrees a frame: before, now | 1 degree a frame: before, now | still for a second |
 |---|---|---|---|
-| 6.3, 24 | .031, **.025** | .042, **.029** | .014 |
-| 3.5, 24 | .063, **.038** | .089, **.053** | .024 |
-| 2.2, 24 | .091, **.049** | .134, **.078** | .032 |
-| 6.3, 114 | .100, **.057** | .139, **.072** | .052 |
+| 6.3, 24 | .030, **.023** | .040, **.027** | .013 |
+| 3.5, 24 | .061, **.035** | .087, **.051** | .022 |
+| 2.2, 24 | .087, **.046** | .130, **.075** | .029 |
+| 6.3, 114 | .064, **.021** | .114, **.043** | .010 |
 
 A longer past is cleaner on the matte parts, but reflections do not move with the surface
-and lag. Telling the filter which part each pixel shows gained a hundredth at most. The
-.052 is the sky map, see below, and not noise.
+and lag. Telling the filter which part each pixel shows gained a hundredth at most.
 
 ## Known gaps
 
 - Materials are set in `preview.cpp`. The tables above were measured before the head had
-  its face.
+  its face and the lights soft edges, except those under "What the PC adds".
 - Paths that run out of bounces add a constant, not the light they would gather.
 - hw frames are 0.5% darker than ref at 256 paths, most of it from the sky map, whose
-  texels are wider than the glow on the horizon. The edge of the blue light, seen from
-  yaw 114, comes out ragged for the same reason, and there is a dark line on the horizon. At 64 x 64 it was 1.1%.
+  texels are wider than the glow on the horizon. At 64 x 64 it was 1.1%.
+- The lights in the sky therefore fade out at their edges instead of ending: a hard edge came out
+  ragged (.050 against ref from yaw 114, .004 now),
+  and the sky goes on below the horizon.

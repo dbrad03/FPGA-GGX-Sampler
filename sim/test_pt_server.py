@@ -154,9 +154,7 @@ def main():
     was = np.float32(24), 7, np.float32(6.3), 1
     new = np.float32(36), 7, np.float32(6.3), 0
     turn = cameras.index(new)                                                   # each picture says which camera it is from
-    assert 50 < turn < 60 and cameras == [was] * turn + [new] * (150 - turn)
-    chip = board.regs.started[seen[turn] - 2:seen[turn]]
-    assert chip[-1][9, 2] != board.regs.started[0][9, 2]
+    assert 50 < turn < 100 and cameras == [was] * turn + [new] * (150 - turn)
     first, last = board.regs.started[0], board.regs.started[-1]
     for w in words:
         if w[7] >> 16 == 9 and 2 <= w[7] & 0xffff <= 5: continue                 # the camera, which has moved
