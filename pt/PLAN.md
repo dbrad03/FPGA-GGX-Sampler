@@ -21,11 +21,9 @@ and for the tracer if it closes there, else 142.857.
        100, 125, 166.667. Four whole frames against the simulation, to the bit. Then
        `serve MHZ` and `pt/view.py`: the real frame rate, and what the network and the
        ARM can carry. The script has not been run yet.
-2. [ ] Less power: where the 2.1 W of the logic goes (3.9 W for the chip by Vivado's
-       guess), and what switches without need.
-3. [ ] Move old frames to where they would now be seen while the camera turns: score it
+2. [ ] Move old frames to where they would now be seen while the camera turns: score it
        in `preview` with the viewer's filter on top, before deciding on any hardware.
-4. [ ] The sampler alone on the board, after item 1: the golden Commands on
+3. [ ] The sampler alone on the board, after item 1: the golden Commands on
        `ggx_2clk_125_166_btt20_i17`, then matte and start-index Commands against words
        from simulation, then the real cycle cost of short Commands. Held like item 1.
 
@@ -44,6 +42,15 @@ and for the tracer if it closes there, else 142.857.
 
 ## Done
 
+- 2026-12-27 **Power: 3.2 W for the chip, not 3.9.** Vivado's first figure guessed how
+  often signals switch. With 40,000 clocks recorded from the middle of a simulated frame
+  (Verilator `--trace-saif`, 30% of the nets matched by name, the rest worked out from
+  them) the tracer takes 1.41 W, the processor 1.53 W and leakage .21 W. Still an
+  estimate; the processor's part is Vivado's guess. By clock: 166.7 MHz 3.16 W, 125
+  2.81 W, 100 2.59 W, 83.3 2.45 W, 50 2.17 W, for the chip and not the rest of the board.
+  Lane .46 W, traversal .37 W, miss shader .14 W. Nothing big switches for nothing: the
+  traversal is busy 89% of clocks. Gating the idle memories might save .1 to .2 W (my
+  guess), and is not worth a design that closes by .030 ns; the clock setting does more.
 - 2026-12-27 The clock can be chosen when the bitstream is loaded, and is set before it,
   not after. The viewer's mouse and keys tried in Chrome with a script playing the user:
   a camera took 309 ms to get from Windows into WSL, a new connection each; 2 ms now.
