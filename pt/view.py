@@ -4,8 +4,8 @@
     python pt/view.py BOARD [--scene pt/out/scene.ptb] [--budget MS] [--http 8060]
 
 Sends the scene (pt/pack.py makes it) to sw/pt_server.py on the board, then opens a page
-on localhost: drag to turn, wheel to come closer, space to let it turn by itself. The
-budget is the time a frame may take on the chip.
+on localhost: drag to turn, wheel to come closer, space to let it turn by itself,
+F for the picture without its filter. The budget is the time a frame may take on the chip.
 """
 import argparse
 import json

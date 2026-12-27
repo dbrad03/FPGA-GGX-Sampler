@@ -8,13 +8,90 @@
   canvas:active { cursor: grabbing }
   p { margin: 0; font-variant-numeric: tabular-nums }
 </style>
-<canvas id="screen" width="640" height="360" tabindex="0" aria-label="Live picture. Drag to turn, scroll to come closer, space to turn by itself."></canvas>
+<canvas id="screen" width="640" height="360" tabindex="0" aria-label="Live picture. Drag to turn, scroll to come closer, space to turn by itself, F for the unfiltered picture."></canvas>
 <p id="note">Waiting for the first picture</p>
 <script>
-const canvas = document.getElementById("screen"), note = document.getElementById("note"), ctx = canvas.getContext("2d");
+const canvas = document.getElementById("screen"), note = document.getElementById("note");
+
+// ---------------------------------------------------------------------------
+// Drawing, through a filter: twice, each pixel becomes a mean of 5 x 5 around it, one
+// apart and then two, weighed by how alike they are in a slightly blurred copy. `apart`
+// is how different two colours may be; it shrinks as a still picture settles.
+// ---------------------------------------------------------------------------
+const VERTEX = `#version 300 es
+void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1., 0, 1); }`;
+const HEADER = `#version 300 es
+precision highp float; uniform sampler2D picture, guide; uniform int stride; uniform float apart; out vec4 color;
+vec3 at(sampler2D t, ivec2 p) { return texelFetch(t, clamp(p, ivec2(0), textureSize(t, 0) - 1), 0).rgb; }
+`;
+const BLUR = HEADER + `void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy); vec3 sum = vec3(0);
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) sum += at(picture, p + ivec2(x, y)) * float((2 - abs(x)) * (2 - abs(y)));
+  color = vec4(sum / 16., 1);
+}`;
+const FILTER = HEADER + `void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy); vec3 sum = vec3(0), here = at(guide, p); float all = 0.;
+  float k[3] = float[3](6., 4., 1.);
+  for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
+    ivec2 q = clamp(p + ivec2(x, y) * stride, ivec2(0), ivec2(639, 359)); vec3 d = at(guide, q) - here;
+    float w = k[abs(x)] * k[abs(y)] * exp(-dot(d, d) / (2. * apart * apart));
+    sum += at(picture, q) * w; all += w;
+  }
+  color = vec4(sum / all, 1);
+}`;
+const SHOW = HEADER + `void main() { ivec2 p = ivec2(gl_FragCoord.xy); color = vec4(at(picture, ivec2(p.x, 359 - p.y)), 1); }`;
+let smooth = true;
+const show = (() => {
+  const gl = canvas.getContext("webgl2", {preserveDrawingBuffer: true});
+  if (!gl) {
+    const plain = canvas.getContext("2d");
+    return pixels => plain.putImageData(new ImageData(new Uint8ClampedArray(pixels), 640, 360), 0, 0);
+  }
+  const program = source => {
+    const p = gl.createProgram();
+    for (const [kind, text] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, source]]) {
+      const s = gl.createShader(kind); gl.shaderSource(s, text); gl.compileShader(s); gl.attachShader(p, s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s));
+    }
+    gl.linkProgram(p); gl.useProgram(p);
+    gl.uniform1i(gl.getUniformLocation(p, "picture"), 0); gl.uniform1i(gl.getUniformLocation(p, "guide"), 1);
+    return p;
+  };
+  const texture = () => {
+    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 640, 360);
+    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+    return t;
+  };
+  const target = t => {
+    const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); return f;
+  };
+  const blur = program(BLUR), filter = program(FILTER), out = program(SHOW);
+  const [raw, soft, first, second] = [texture(), texture(), texture(), texture()], [toSoft, toFirst, toSecond] = [soft, first, second].map(target);
+  const draw = (p, from, to, stride, apart) => {
+    gl.useProgram(p); gl.bindFramebuffer(gl.FRAMEBUFFER, to);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, from);
+    if (p === filter) {
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, soft);
+      gl.uniform1i(gl.getUniformLocation(p, "stride"), stride); gl.uniform1f(gl.getUniformLocation(p, "apart"), apart);
+    }
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null);
+  };
+  gl.viewport(0, 0, 640, 360);
+  return (pixels, apart) => {
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, raw);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 640, 360, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    if (!smooth) return draw(out, raw, null);
+    draw(blur, raw, toSoft); draw(filter, raw, toFirst, 1, apart);
+    draw(blur, first, toSoft); draw(filter, first, toSecond, 2, apart * .7);
+    draw(out, second, null);
+  };
+})();
+
 const HEAD = 16, SIZE = HEAD + 640 * 360 * 4;
 const view = {yaw: 24, pitch: 7, dist: 6.3};
-let shown = {...view}, turning = false, wasStill = true, posting = false, count = 0, since = performance.now(), last = null;
+let shown = {...view}, turning = false, wasStill = true, posting = false, settled = 0, count = 0, since = performance.now(), last = null;
 
 canvas.addEventListener("pointerdown", e => { canvas.setPointerCapture(e.pointerId); canvas.focus(); });
 canvas.addEventListener("pointermove", e => {
@@ -22,7 +99,7 @@ canvas.addEventListener("pointermove", e => {
   view.yaw -= e.movementX * .3; view.pitch = Math.min(60, Math.max(-5, view.pitch + e.movementY * .3));
 });
 canvas.addEventListener("wheel", e => { e.preventDefault(); view.dist = Math.min(9, Math.max(1.5, view.dist * Math.exp(e.deltaY * .001))); }, {passive: false});
-addEventListener("keydown", e => { if (e.code === "Space") { e.preventDefault(); turning = !turning; } });
+addEventListener("keydown", e => { if (e.code === "Space") { e.preventDefault(); turning = !turning; } if (e.code === "KeyF") smooth = !smooth; });
 
 async function steer(now) {
   requestAnimationFrame(steer);
@@ -30,6 +107,7 @@ async function steer(now) {
   if (turning) view.yaw += .25;
   const speed = Math.hypot(view.yaw - shown.yaw, view.pitch - shown.pitch) + 20 * Math.abs(view.dist - shown.dist) / view.dist;
   if (speed === 0 && wasStill) return;
+  if (speed) settled = 0;
   shown = {...view}; wasStill = speed === 0; posting = true;
   try { await fetch("/view", {method: "POST", body: JSON.stringify({...view, speed})}); } catch {}
   posting = false;
@@ -47,7 +125,8 @@ requestAnimationFrame(steer);
       data.set(value.subarray(from, from + n), at); at += n; from += n;
       if (at < SIZE) continue;
       at = 0; count++; last = new DataView(data.buffer, 0, HEAD);
-      ctx.putImageData(new ImageData(new Uint8ClampedArray(data.buffer, HEAD), 640, 360), 0, 0);
+      settled += last.getUint32(8, true) / 230400;      // paths a pixel since the camera stopped
+      show(new Uint8Array(data.buffer, HEAD), Math.min(.2, .55 / Math.sqrt(settled + 1e-3)));
     }
   }
   note.textContent = "The board has gone. Start the server again, then this page.";

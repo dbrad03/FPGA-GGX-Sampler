@@ -17,9 +17,8 @@ and for the tracer if it closes there, else 142.857.
 
 1. [ ] The board design: `vivado/pt_build.tcl` to a bitstream at 166.667 MHz. The block
        design validates; the build has to close with the processor around it.
-2. [ ] Cleaner while turning, and close up: first a filter in `view.py`'s page, which
-       costs the chip nothing, scored against converged pictures; then moving old
-       frames to where they would now be seen, if that is still needed.
+2. [ ] Move old frames to where they would now be seen while the camera turns, if the
+       filtered picture on the real board still leaves something to gain.
 3. [ ] The head's face texture, if memory allows.
 4. [ ] On the board, once it is free (`sudo` is sorted): the golden Commands
        on `ggx_2clk_125_166_btt20_i17`,
@@ -38,6 +37,12 @@ and for the tracer if it closes there, else 142.857.
 
 ## Done
 
+- 2026-12-26 A filter in the viewer's page halves the error, turning or still, at every
+  distance (README). Seen working in Chrome with a saved picture sent through the real
+  viewer.
+- 2026-12-26 First board build at 166.667 MHz: -0.088, seven endpoints, all the box
+  test's cull distance rounded on its way out of memory. Now rounded when stored; same
+  answers in the same steps. Rebuilding.
 - 2026-12-26 Close views keep the frame time and lose paths: at 13 ms, .54 paths a pixel
   at the default distance, .32 at 3.5, .26 at 2.2 (one a pixel would take 57 ms). RMS while
   turning slowly .064, .118, .159; after a second still .032, .074, .104. Noisy and

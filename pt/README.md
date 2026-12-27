@@ -218,6 +218,21 @@ on chip at a time, waiting for their paths. A frame of one path per pixel takes 
 million cycles, 16.6 ms or 60 frames a second, 2% more than the core alone, with a memory
 that never makes it wait.
 
+## The filter on the PC
+
+`view.html` smooths what it shows: twice, each pixel becomes a mean of 5 x 5 around it,
+weighed by how alike the colours are in a slightly blurred copy. It costs the chip
+nothing. RMS as displayed, 13 ms a frame, one view; the shader's arithmetic, in numpy:
+
+| distance | turning 0.25 degrees a frame: raw, filtered | still for a second: raw, filtered |
+|---|---|---|
+| 6.3 | .064, **.031** | .032, **.013** |
+| 3.5 | .118, **.063** | .074, **.026** |
+| 2.2 | .159, **.090** | .104, **.036** to **.041** |
+
+Also telling it which part each pixel shows gained a hundredth at most, so the chip does
+not send that. The filter narrows as a still picture settles, so it does not stay soft.
+
 ## Known gaps
 
 - One path per pixel is heavily speckled while the camera moves.
