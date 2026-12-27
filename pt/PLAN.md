@@ -15,17 +15,14 @@ and for the tracer if it closes there, else 142.857.
 
 ## Queue
 
-1. [ ] Place and route: the 17-cycle sampler (alone, then in the board design) and the
-       traversal unit with its extra box stage. Record the rows. The last sampler with a
-       bitstream is `38e5023`, +0.286 in the board design.
-2. [ ] Weights and noise in hardware terms: tile sums and shares at real widths, and
-       what a moving camera does to them.
-3. [ ] Ray setup and shading at real widths in the model, so a frame can be compared
+1. [ ] Ray setup and shading at real widths in the model, so a frame can be compared
        bit for bit.
-4. [ ] Trace the 1% darkness of hw frames.
-5. [ ] The head's face texture, if memory allows.
-6. [ ] Top level: tracer, sampler, frame buffer writes, simulated end to end.
-7. [ ] On the board, once it is free (`sudo` is sorted): the golden Commands,
+2. [ ] Trace the 1% darkness of hw frames.
+3. [ ] Reproject old frames while the camera moves: how much cleaner, at what cost.
+4. [ ] The head's face texture, if memory allows.
+5. [ ] Top level: tracer, sampler, frame buffer writes, simulated end to end.
+6. [ ] On the board, once it is free (`sudo` is sorted): the golden Commands
+       on `ggx_2clk_125_166_btt20_i17`,
        then matte and start-index Commands against words from simulation, then the
        real cycle cost of short Commands. The PL last held `tandem` (its bitstream is
        still in `~/tandem`); a run replaces it until it is loaded again.
@@ -37,10 +34,16 @@ and for the tracer if it closes there, else 142.857.
 - **May the robot's picture go to an outside model API?** Assuming no. Claude answers
   the weights prompt inside a session instead.
 - **How much worse may the background get to clean up the robot?** Using the model's
-  weights as they are; the whole frame's error rises by about 13%.
+  weights as they are; at equal time the whole frame's error rises by about 4%.
 
 ## Done
 
+- 2026-12-26 The 17-cycle sampler closes at 166.667 MHz: +0.113 alone, **+0.422 in the
+  board design**, 79 DSP, 13,619 LUT and 10 BRAM for the whole design. Bitstream
+  `ggx_2clk_125_166_btt20_i17` written, not yet run.
+- 2026-12-26 The traversal unit alone at 6.000 ns: +0.128, 36 DSP, 4,235 LUT, 51.5 BRAM.
+- 2026-12-26 The live rule: weights spend a time per frame, within 4% of the budget
+  still or turning. Weights alone; the tile noise is not worth its memory (README).
 - 2026-12-26 A glossy Command every 17 cycles, same words out: four one-bit engines in
   a row. The 31-cycle version (`b287d42`) missed 6 ns by 0.795 with two bits a clock.
   Floors round the model: box 12, sampler 11.5, triangles 9, dividers 8 ms.

@@ -121,6 +121,40 @@ even. The whole frame gets about 13% worse, because the background pays. The gai
 knew which of 36 unnamed parts was the head could write the same line. The answer was
 given by Claude in the session that built this and was not tuned afterwards.
 
+### The live rule: a time per frame, not a number of paths
+
+The table above gives every frame one path per pixel, and then favouring the robot
+makes frames slower. For a steady frame rate `--budget MS` turns that round. Pixels
+are walked in order; each adds its part's weight to one accumulator and gets a path
+whenever that passes a threshold, and the threshold moves once a frame by how far the
+last frame was from its budget. That is an 8-bit table, one adder and one compare,
+with no totals and no divide per pixel.
+
+`live.py` scores it with the camera still and turning, each last frame against a
+converged picture, RMS as displayed, mean of three views. 13 ms on paper is 60 frames
+a second if stalls take no more than a fifth. `noise` here is a running average per tile.
+
+| camera | rule | slowest frame, ms | frame | robot | head | background |
+|---|---|---|---|---|---|---|
+| still, after 1 s | even | 13.1 | .025 | .042 | .049 | .020 |
+| | noise | 13.2 | .022 | .040 | .038 | .016 |
+| | weights | 13.1 | .026 | .035 | .030 | .024 |
+| | weights x noise | 13.2 | .026 | .038 | .028 | .024 |
+| 0.25 degrees a frame, blend 2 | even | 13.1 | .077 | .119 | .121 | .068 |
+| | noise | 13.1 | .075 | .115 | .103 | .066 |
+| | weights | 13.2 | .079 | .115 | .090 | .072 |
+| | weights x noise | 13.2 | .085 | .115 | .081 | .079 |
+| 1 degree a frame, blend 1 | even | 13.2 | .109 | .157 | .156 | .100 |
+| | weights | 13.5 | .113 | .151 | .124 | .107 |
+
+- **Weights alone, no noise measure.** Multiplying by the noise helps the head a
+  little more and nothing else, and would cost a memory and two adders per path.
+- **A pixel may go a frame without a path** and keep its colour. Insisting on one each
+  costs 15 to 16 ms while turning and looks no better.
+- **Blend:** a new frame counts a quarter while the camera turns slowly, a half when it
+  turns fast. An eighth smears the robot. Moving old frames to where they would now
+  be seen is not tried yet.
+
 ## Known gaps
 
 - One path per pixel is heavily speckled while the camera moves.
