@@ -9,9 +9,9 @@ module pt_core_tb #(parameter int PATHS = 128, RAYS = 64);
 
   logic resetn = 0, host_we = 0, s_valid = 0, m_ready = 0;
   logic [3:0] host_sel; logic [13:0] host_addr; logic [211:0] host_data;
-  logic [35:0] s_data; wire s_ready, m_valid; wire [97:0] m_data;
+  logic [35:0] s_data; wire s_ready, m_valid; wire [107:0] m_data;
   pt_core #(.PATHS(PATHS), .RAYS(RAYS)) dut (.aclk(clk), .aresetn(resetn), .host_we, .host_sel, .host_addr, .host_data,
-    .s_axis_tvalid(s_valid), .s_axis_tdata(s_data), .s_axis_tready(s_ready),
+    .s_axis_tvalid(s_valid), .s_axis_tdata({10'd0, s_data}), .s_axis_tready(s_ready),
     .m_axis_tvalid(m_valid), .m_axis_tdata(m_data), .m_axis_tready(m_ready));
 
   int f, light, words, n, sel, addr, sent = 0, got = 0;
@@ -64,7 +64,7 @@ module pt_core_tb #(parameter int PATHS = 128, RAYS = 64);
       $fwrite(light, "%0d %0d %0d %0d %0d %0d\n", m_data[19:10], m_data[9:0], m_data[97:92], m_data[43:20], m_data[67:44], m_data[91:68]);
     end
     if (dut.lane_v && dut.lane_ready)
-      $fwrite(words, "%0d %0d\n", {dut.u_pix_aim.mem[dut.cmdq_tag][19:0], dut.u_k_back.mem[dut.cmdq_tag]}, dut.lane_word);
+      $fwrite(words, "%0d %0d\n", {dut.u_pix_aim.mem[dut.cmdq_tag], dut.u_k_back.mem[dut.cmdq_tag]}, dut.lane_word);
     if (sent > 0) begin
       busy[0] += longint'(dut.start);                          busy[1] += longint'(dut.sr_v && dut.sr_ready);
       busy[2] += longint'(dut.su_v && dut.su_in && dut.tr_s_ready); busy[3] += longint'(dut.tr_v && dut.tr_ready);

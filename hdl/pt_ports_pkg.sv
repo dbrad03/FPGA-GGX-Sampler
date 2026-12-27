@@ -102,4 +102,17 @@ package pt_ports_pkg;
     logic [2:0][17:0] thr;
   } pt_bounce_out_t;
 
+  typedef struct packed {
+    logic [4:0] paths;
+    logic [12:0] n;
+    logic [2:0][28:0] got;
+    logic [2:0][28:0] mean;
+  } pt_blend_in_t;
+
+  typedef struct packed {
+    logic [2:0][8:0] rgb;
+    logic [12:0] n;
+    logic [2:0][28:0] mean;
+  } pt_blend_out_t;
+
 endpackage

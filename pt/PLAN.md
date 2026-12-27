@@ -15,9 +15,11 @@ and for the tracer if it closes there, else 142.857.
 
 ## Queue
 
-1. [ ] Around the core: who asks for which pixel (16 at a time from all over the
-       picture, the live rule's weights), the running mean in DDR, tone curve, and a
-       way to the PC. Simulated end to end.
+1. [ ] The board design: `pt_frame` closing at 6.000 ns; its host port as AXI4-Lite;
+       state to and from DDR and the picture to DDR by DMA; the whole thing built, with
+       `phys_opt`. Then the program on the ARM (scene and camera in, limit once a frame,
+       picture out over the network) and the viewer on the PC. All but the last run
+       simulated first.
 2. [ ] Close views. The time is for the default distance; at a third of it (`--dist
        2.2`) one path a pixel is 57 ms on paper, box test first. The live rule already
        spends a time and not a path count, so it stays at 60 with fewer paths. Find out
@@ -41,6 +43,14 @@ and for the tracer if it closes there, else 142.857.
 
 ## Done
 
+- 2026-12-26 **Around the core: `pt_frame.sv`**, the live rule, the running mean and the
+  tone curve in integers, bit for bit with `preview`: turning and still, weights and
+  even, stalls, path counts that wrap, whole 640 x 360 frames. 2.77 million cycles at one
+  path a pixel, 16.6 ms, if the memory keeps up (442 MB/s each way at 60). A pixel now
+  keeps a mean and a path count, so one rule covers a still camera and a turning one; at
+  the same time per frame it is a little cleaner than the old blend. 17 deliberate
+  faults: 13 caught, two change nothing, the brightness clamp checked with a lower
+  limit; the full window's guard is reached in a full frame but its absence is not tested.
 - 2026-12-26 `pt_core` alone closes at 6.000 ns: **+0.066**, 140 of 220 DSP, 31,764 of
   53,200 LUT, 102.5 of 140 BRAM, 12,163 of 13,300 slices touched. -0.336 before the ray
   write and the hit queue got a register each. Thin: the board design adds DMA and the

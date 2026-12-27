@@ -183,29 +183,39 @@ last frame was from its budget. That is an 8-bit table, one adder and one compar
 with no totals and no divide per pixel.
 
 `live.py` scores it with the camera still and turning, each last frame against a
-converged picture, RMS as displayed, mean of three views. 13 ms on paper is 60 frames
-a second if stalls take no more than a fifth. `noise` here is a running average per tile.
+converged double-precision picture, RMS as displayed, mean of three views. 13 ms on
+paper is 60 frames a second if stalls take no more than a fifth. `history` is how many
+paths a pixel's past may count for at the start of a frame.
 
-| camera | rule | slowest frame, ms | frame | robot | head | background |
-|---|---|---|---|---|---|---|
-| still, after 1 s | even | 13.1 | .025 | .042 | .049 | .020 |
-| | noise | 13.2 | .022 | .040 | .038 | .016 |
-| | weights | 13.1 | .026 | .035 | .030 | .024 |
-| | weights x noise | 13.2 | .026 | .038 | .028 | .024 |
-| 0.25 degrees a frame, blend 2 | even | 13.1 | .077 | .119 | .121 | .068 |
-| | noise | 13.1 | .075 | .115 | .103 | .066 |
-| | weights | 13.2 | .079 | .115 | .090 | .072 |
-| | weights x noise | 13.2 | .085 | .115 | .081 | .079 |
-| 1 degree a frame, blend 1 | even | 13.2 | .109 | .157 | .156 | .100 |
-| | weights | 13.5 | .113 | .151 | .124 | .107 |
+| camera | history | rule | slowest frame, ms | frame | robot | head | background |
+|---|---|---|---|---|---|---|---|
+| still, after 1 s | 4080 | even | 13.1 | .035 | .034 | .037 | .034 |
+| | | weights | 13.1 | .039 | .032 | .019 | .039 |
+| 0.25 degrees a frame | 3 | even | 13.1 | .086 | .117 | .122 | .079 |
+| | | weights | 13.2 | .090 | .114 | .112 | .084 |
+| | **7** | even | 13.1 | .074 | .117 | .107 | .066 |
+| | | weights | 13.2 | .082 | .109 | .092 | .077 |
+| 1 degree a frame | 1 | weights | 13.5 | .122 | .150 | .152 | .117 |
+| | **3** | even | 13.1 | .103 | .173 | .153 | .091 |
+| | | weights | 13.5 | .115 | .163 | .134 | .108 |
+| | 7 | weights | 13.5 | .143 | .211 | .129 | .134 |
 
-- **Weights alone, no noise measure.** Multiplying by the noise helps the head a
-  little more and nothing else, and would cost a memory and two adders per path.
+- **Weights alone, no noise measure.** An earlier version multiplied them by the noise
+  of each tile. It helped the head a little more and nothing else, and would cost a
+  memory and two adders per path.
 - **A pixel may go a frame without a path** and keep its colour. Insisting on one each
-  costs 15 to 16 ms while turning and looks no better.
-- **Blend:** a new frame counts a quarter while the camera turns slowly, a half when it
-  turns fast. An eighth smears the robot. Moving old frames to where they would now
-  be seen is not tried yet.
+  cost 15 to 16 ms while turning and looked no better.
+- **History:** more is cleaner and smears more. 7 paths while the camera turns slowly, 3
+  when it turns fast. Moving old frames to where they would now be seen is not tried yet.
+
+**In RTL** (`hdl/pt_frame.sv`, `sim/test_pt_frame.py`), around the core and bit for bit
+with `preview`: every pixel's mean, path count and part, and its colour on the screen.
+What the pixels keep is 16 bytes each, one stream from DDR and one back in the order the
+pixels are taken, so an ordinary DMA does it. The picture leaves as a second stream in
+that order, two pixels a beat, and whoever shows it puts it back in rows. 1,024 pixels are
+on chip at a time, waiting for their paths. A frame of one path per pixel takes 2.77
+million cycles, 16.6 ms or 60 frames a second, 2% more than the core alone, with a memory
+that never makes it wait.
 
 ## Known gaps
 

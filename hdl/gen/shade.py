@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The shading blocks, from pt/shade_q.hpp, for hdl/gen/pipe.py to pipeline.
 
-    python hdl/gen/shade.py            write hdl/pt_{camera,miss,hit,aim,bounce}.sv and
+    python hdl/gen/shade.py            write hdl/pt_{camera,miss,hit,aim,bounce,blend}.sv and
                                        hdl/pt_ports_pkg.sv
     python hdl/gen/shade.py --check    fail if they are out of date
 
@@ -249,7 +249,36 @@ def bounce(ii=10):
     return g
 
 
-BLOCKS = {b.__name__: b for b in (camera, miss, hit, aim, bounce)}
+def blend(ii=8):
+    g = Block("pt_blend", ii, """What a pixel keeps after a frame, and its colour on the screen. q::blend and
+        q::tone_cell of pt/shade_q.hpp, bit for bit. The mean has 24 fractional bits; `got` is
+        the sum of `paths` new ones, 20.""")
+    mean, got = g.vec("mean", 0, (1 << 28) - 1), g.vec("got", 0, (15 * 12 << 20))
+    n, paths = g.input("n", 0, 4095), g.input("paths", 0, 15)
+    history = g.cfg("history", 0, 4080)
+    tone = g.ram("tone", 10, 8)
+
+    n = g.sel(n > history, history, n) + paths
+    n = n.fit(0, 4095)
+    m, e = curve(g, False, g.sel(n.is0(), 1, n).fit(1, 4095), 0, 11)
+    rate = m.bits(7, 17)
+    out = []
+    for k in range(3):
+        off = (got[k] << 4) - (((mean[k] >> 14) * paths << 14) + mean[k].bits(0, 14) * paths)
+        off = off.fit(-(1 << 32) + 256, (1 << 32) - 256)
+        out.append(g.clamp(mean[k] + g.rsh(g.rsh(off, 8) * rate, e - 15), 0, (1 << 28) - 1))
+    g.output("mean", out)
+    g.output("n", n)
+    color = []
+    for v in out:
+        t = g.top_bit(v, 12, 27)
+        cell = g.shift(v, g.sel(t < 13, 13, t) - 6).bits(0, 6)
+        color.append(tone(((t - 12) << 6) + cell))
+    g.output("rgb", color)
+    return g
+
+
+BLOCKS = {b.__name__: b for b in (camera, miss, hit, aim, bounce, blend)}
 
 
 def package(blocks):

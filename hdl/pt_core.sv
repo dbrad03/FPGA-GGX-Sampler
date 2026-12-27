@@ -27,7 +27,8 @@ module pt_core
     parameter integer PATHS   = 128,     // power of two
     parameter integer RAYS    = 64,      // of them inside the traversal unit
     parameter integer NODE_AW = 11,
-    parameter integer TRI_AW  = 13
+    parameter integer TRI_AW  = 13,
+    parameter integer USER_W  = 10       // comes back with the path
   )
   (
     input  wire          aclk, aresetn,
@@ -37,15 +38,15 @@ module pt_core
     input  wire  [13:0]  host_addr,
     input  wire  [211:0] host_data,
 
-    // {paths this pixel has had, row, column}
+    // {user, paths this pixel has had, row, column}
     input  wire          s_axis_tvalid,
-    input  wire  [35:0]  s_axis_tdata,
+    input  wire  [35+USER_W:0]  s_axis_tdata,
     output wire          s_axis_tready,
 
-    // {what it met first, light zyx, row, column}. Light has 20 fractional bits. The
+    // {user, what it met first, light zyx, row, column}. Light has 20 fractional bits. The
     // first is a material, FLOOR or SKY.
     output wire          m_axis_tvalid,
-    output wire  [97:0]  m_axis_tdata,
+    output wire  [97+USER_W:0]  m_axis_tdata,
     input  wire          m_axis_tready
   );
 
@@ -93,18 +94,19 @@ module pt_core
   // --------------------------------------------------------------------------
   pt_camera_in_t  cam_in;
   pt_camera_out_t cam;
-  logic           cam_v, cam_tag;
+  logic           cam_v;
+  wire [USER_W-1:0] cam_user;
   wire            cam_ready;
   always_comb begin
     cam_in.i = {1'b0, s_axis_tdata[9:0]}; cam_in.j = {1'b0, s_axis_tdata[19:10]}; cam_in.index = {1'b0, s_axis_tdata[35:20]};
   end
-  pt_camera #(.TAG_W(1)) u_camera (
+  pt_camera #(.TAG_W(USER_W)) u_camera (
     .aclk(aclk), .aresetn(aresetn),
     .cam_width({1'b0, cam_width}), .cam_height({1'b0, cam_height}),
     .cam_w0(cam_w[0]), .cam_w1(cam_w[1]), .cam_w2(cam_w[2]), .cam_r0(cam_r[0]), .cam_r1(cam_r[1]), .cam_r2(cam_r[2]),
     .cam_u0(cam_u[0]), .cam_u1(cam_u[1]), .cam_u2(cam_u[2]),
-    .s_axis_tvalid(s_axis_tvalid), .s_axis_tdata({1'b0, cam_in}), .s_axis_tready(s_axis_tready),
-    .m_axis_tvalid(cam_v), .m_axis_tdata({cam_tag, cam}), .m_axis_tready(cam_ready));
+    .s_axis_tvalid(s_axis_tvalid), .s_axis_tdata({s_axis_tdata[36 +: USER_W], cam_in}), .s_axis_tready(s_axis_tready),
+    .m_axis_tvalid(cam_v), .m_axis_tdata({cam_user, cam}), .m_axis_tready(cam_ready));
 
   logic [TW:0] fresh;                    // tags never used yet, then those handed back
   wire         back_v, done, freed_v;
@@ -135,6 +137,7 @@ module pt_core
   pos_t        ray_o;
   unit_t       ray_d;
   logic [35:0] ray_pix;
+  logic [USER_W-1:0] ray_user;
   always_ff @(posedge aclk) begin
     ray_we  <= aresetn && (start || back_v);
     pix_we  <= aresetn && start;
@@ -143,6 +146,7 @@ module pt_core
     ray_o   <= back_v ? back_o : eye;
     ray_d   <= back_v ? back_d : cam.d;
     ray_pix <= pix_new;
+    ray_user <= cam_user;
   end
 
   wire  rayq_v, sr_v, sr_ready, rayq_pop;
@@ -445,7 +449,8 @@ module pt_core
   tag_t end_tag;
   logic end_first, dn_first, dn_down;
   logic [5:0]  dn_part;
-  wire  [35:0] dn_pix;
+  wire  [19:0] dn_pix;
+  wire  [USER_W-1:0] dn_user;
   always_comb begin
     for (int a = 0; a < 3; a++) begin hit_L[a] = hit.L[a][23:0]; miss_L[a] = miss.L[a][23:0]; end
     end_tag   = bk_end ? back_tag : hit_end ? hit_tag.tag : miss_tag;
@@ -458,8 +463,8 @@ module pt_core
   slot #(.W(TW + 74)) u_done (.clk(aclk), .resetn(aresetn), .s_valid(bk_end || hit_end || miss_end), .s_data({end_tag, end_L, end_first, miss_down}), .s_ready(end_ready),
     .m_valid(m_axis_tvalid), .m_data({done_tag, dn_L, dn_first, dn_down}), .m_ready(m_axis_tready));
   lutram #(.W(6), .D(PATHS)) u_part (.clk(aclk), .we(jn_v && jn.k == 0), .wa(jn.tag), .d(jn.mat), .ra(done_tag), .q(dn_part));
-  lutram #(.W(36), .D(PATHS)) u_pix_done (.clk(aclk), .we(pix_we), .wa(ray_tag), .d(ray_pix), .ra(done_tag), .q(dn_pix));
-  assign m_axis_tdata = {dn_first ? (dn_down ? FLOOR : SKY) : dn_part, dn_L, dn_pix[19:0]};
+  lutram #(.W(20 + USER_W), .D(PATHS)) u_pix_done (.clk(aclk), .we(pix_we), .wa(ray_tag), .d({ray_user, ray_pix[19:0]}), .ra(done_tag), .q({dn_user, dn_pix}));
+  assign m_axis_tdata = {dn_user, dn_first ? (dn_down ? FLOOR : SKY) : dn_part, dn_L, dn_pix};
   assign done = m_axis_tvalid && m_axis_tready;
 
   // synthesis translate_off

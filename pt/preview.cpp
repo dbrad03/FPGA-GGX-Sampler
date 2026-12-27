@@ -7,15 +7,16 @@
 //
 // WHAT IS EXACT AND WHAT IS NOT. In hw mode a path is integers from the camera ray to
 // the light it adds: pt/shade_q.hpp for ray setup and shading, bvh/quant.hpp for the
-// box test and pt/tri.hpp for the triangles, the last two checked against the RTL bit
+// box test and pt/tri.hpp for the triangles, all of it checked against the RTL bit
 // for bit. The sampler is its reference formula followed by the Oct32 rounding, not
-// the Lane bit for bit, and the sum over frames is in double.
+// the Lane bit for bit. Only live() keeps its picture in integers; elsewhere the sum over
+// frames is in double.
 //
 // --allocate even|noise|hero|weights|both   where each frame's paths go; see allocate()
 // --weights FILE   "PART WEIGHT" lines; PART is a material index, floor, sky or *
 // --budget MS   the live rule instead: a time per frame, --spp frames of it; see live()
-// --move DEG    with it, turn the camera this much a frame; --blend N keeps old frames,
-// --least 1 gives every pixel a path while it turns
+// --move DEG    with it, turn the camera this much a frame; --history N is what a pixel's
+//               past may count for, in paths: 3 while turning, 7 if slowly, 4080 when still
 //
 // --dump-rtl BASE   writes the scene memories and a sample of rays, for sim/
 // --check N --vectors FILE   also writes a sample of the triangle tests, for sim/
@@ -30,8 +31,10 @@
 #include <cstring>
 #include <functional>
 #include <mutex>
+#include <numeric>
 #include <unordered_map>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -50,10 +53,11 @@ struct Options {
     std::string dump, vectors, scene, out = "pt/out/preview", allocate = "even", weights;
     int width = 640, height = 360, bounces = 2, frames = 1, first_index = 0, check = 0;
     int window[4] = {0, 0, 0, 0};
+    std::vector<uint32_t> limits;       // of a live run to repeat
     std::vector<int> spp{64};
     double yaw = 24, pitch = 7, dist = 6.3, fov = 34, yaw_step = 0, lift = 0.10;
     double budget = 0, move = 0;
-    int blend = 0, least = 0;
+    int history = -1;
     bool hw = true, index_seq = true, raw = false;
 } opt;
 
@@ -352,6 +356,7 @@ static Shade surface_of(const SceneMaterial& q) {
 }
 constexpr Vec3 FLOOR_BASE{.10, .10, .11}, FLOOR_F0{.07, .07, .075};
 
+constexpr int64_t BRIGHTEST = int64_t(12) << q::RAD_W;      // the most a path may add to the mean
 constexpr int FLOOR = -1, SKY = -2;       // what a path meets first, or a material index
 
 // The Command at bounce k: which lobe, where in its Sobol sequence, which sequence.
@@ -519,15 +524,15 @@ static bool dump_setup(const std::string& path) {
     return true;
 }
 
-// --words: what the Lane in the simulated tracer said, one word per pixel and bounce,
+// --words: what the Lane in the simulated tracer said, one word per path and bounce,
 // so that the two can be compared to the bit. See sim/test_pt_core.py.
-static std::unordered_map<uint32_t, uint32_t> lane_words;
+static std::unordered_map<uint64_t, uint32_t> lane_words;     // {index, row, column, bounce}
 static FILE* light_file = nullptr;      // --light: row, column, part and the light of each path
 
 // --dump-rtl: what each shading block is given and what it answers, one event a line,
 // for sim/test_pt_shade.py. A field that means nothing is written as x.
-static FILE* shade_file[5];
-enum { MISS, HIT, AIM, BOUNCE, NOISE };       // NOISE: misses again, with noise in every table
+static FILE* shade_file[6];
+enum { MISS, HIT, AIM, BOUNCE, NOISE, BLEND };       // NOISE: misses again, with noise in every table
 struct Line {
     std::string s;
     Line& operator()(int64_t v) { s += std::to_string(v) + ' '; return *this; }
@@ -575,8 +580,8 @@ static bool dump_tables(const q::Scene& s, FILE* f) {
 
 // The host's tables, then events no frame would often have.
 static bool dump_shade(const std::string& base) {
-    const char* name[] = {"_miss.txt", "_hit.txt", "_aim.txt", "_bounce.txt", "_noise_miss.txt"};
-    for (int i = 0; i < 5; ++i) if (!(shade_file[i] = std::fopen((base + name[i]).c_str(), "w"))) return false;
+    const char* name[] = {"_miss.txt", "_hit.txt", "_aim.txt", "_bounce.txt", "_noise_miss.txt", "_blend.txt"};
+    for (int i = 0; i < 6; ++i) if (!(shade_file[i] = std::fopen((base + name[i]).c_str(), "w"))) return false;
     const q::Scene& s = scene_q;
     if (!dump_tables(s, shade_file[MISS])) return false;
     std::fprintf(shade_file[AIM], "%lld\n", (long long)s.lift);
@@ -588,6 +593,19 @@ static bool dump_shade(const std::string& base) {
         return q::normalize(v);
     };
     auto col = [&](int64_t top) { q::V v; const int64_t m = rnd(3) ? top : top >> rnd(17); for (int64_t& x : v) x = rnd(2) ? m - 1 - rnd(std::min<int64_t>(m, 9)) : rnd(m); return v; };
+    {
+        const int64_t history = 2000; uint8_t tone[1024];
+        std::fprintf(shade_file[BLEND], "%lld\n", (long long)history);
+        for (uint8_t& v : tone) { v = uint8_t(rnd(256)); std::fprintf(shade_file[BLEND], "%d ", v); }
+        std::fputc('\n', shade_file[BLEND]);
+        for (int i = 0; i < 6000; ++i) {
+            q::V mean, got; int64_t n = rnd(3) ? rnd(8) : rnd(4096); const int64_t paths = rnd(3) ? rnd(4) : rnd(16);
+            for (int a = 0; a < 3; ++a) { mean[a] = rnd(int64_t(1) << (4 + rnd(25))); got[a] = paths ? std::min(paths * BRIGHTEST, rnd(int64_t(1) << (4 + rnd(24))) * paths) : 0; }
+            Line l; l(mean)(got)(n)(paths);
+            q::blend(mean, n, got, paths, history);
+            l(mean)(n)({tone[q::tone_cell(mean[0])], tone[q::tone_cell(mean[1])], tone[q::tone_cell(mean[2])]}).to(BLEND);
+        }
+    }
     q::Scene noise = s;
     for (auto& row : noise.sky) for (auto& c : row) { const int e = int(rnd(16)); for (int64_t& x : c) x = (256 + rnd(256)) << e; }
     for (int64_t& x : noise.fog) x = rnd(q::ONE);
@@ -686,7 +704,7 @@ static Vec3 path_q(q::V o, q::V d, uint32_t pixel, uint32_t index, Stats& st, in
         double a1, a2;
         oct_project(sample_ggx_vndf(u1, u2, view, matte ? 1 - std::ldexp(1.0, -32) : f.alpha), a1, a2);
         uint32_t w1 = oct_quantize(a1, 16), w2 = oct_quantize(a2, 16);
-        if (!lane_words.empty()) { const uint32_t w = lane_words.at(pixel << 3 | uint32_t(k)); w1 = w & 0xffff; w2 = w >> 16; }
+        if (!lane_words.empty()) { const uint32_t w = lane_words.at(uint64_t(index) << 23 | pixel << 3 | uint32_t(k)); w1 = w & 0xffff; w2 = w >> 16; }
         const q::V word = q::normalize(q::oct_decode(w1, w2, 16)), d0 = d, thr0 = thr;
         const bool live = q::bounce(f, b, matte, wo, word, thr, d);
         o = q::leave(s, f);
@@ -848,22 +866,35 @@ static std::vector<int> allocate(const std::vector<int>& n, const std::vector<Ti
 }
 
 // ---------------------------------------------------------------------------
-// --budget MS: the live rule, as hardware would run it. A frame gets time, not a
-// number of paths, because a path into the sky costs almost nothing.
+// --budget MS: the live rule, integers throughout, as hdl/pt_frame.sv runs it. A frame
+// gets time, not a number of paths, because a path into the sky costs almost nothing.
 //
-// Pixels are walked in order. Each adds `want` to one accumulator and gets a path
-// every time that passes the threshold; the threshold moves once a frame, by how far
-// the last frame was from its budget. No totals, and no division per pixel.
-//   weight  8 bits, 4 of them fraction, looked up by the part the pixel last showed
-//   noise   per tile, the running mean of |x - running mean of x|, x a path's
-//           brightness as displayed, 8 bits. Two 14-bit numbers a tile, two adds a
-//           path, and it follows a moving camera by itself.
-// While the camera moves, a frame is blended over the last ones (--blend). A pixel
-// may still go without a path and keep its colour; --least 1 forbids that, and then
-// the budget no longer holds.
+// Pixels are taken 16 in a row at a time, from all over the picture, so that sky and
+// robot are always in the hardware together. Each adds the weight of the part it last
+// showed (8 bits, 4 of them fraction) to one accumulator and gets a path every time that
+// passes the limit; the limit moves once a frame, by how far the last frame was from its
+// budget. No totals, and no division per pixel. A pixel may go without a path and keep
+// its colour.
+//
+// A pixel keeps the mean of its light and how many paths that stands for, never more
+// than --history at the start of a frame. So a still picture settles and a turning one
+// follows, by the same sum.
 // ---------------------------------------------------------------------------
-constexpr int NOISE_FRAC = 6, NOISE_SHIFT = 6, MAX_PATHS = 15;
-struct TileAvg { int32_t mean = 128 << NOISE_FRAC, dev = 32 << NOISE_FRAC; };
+constexpr int MAX_PATHS = 15, CHUNK = 16;
+
+struct Pixel { uint32_t seen = 0; int64_t n = 0; int part = 0; q::V mean{}; };
+struct Order {      // of the pixels in a window
+    int left, top, across, down, stride;
+    Order() {
+        const bool all = !opt.window[2];
+        left = all ? 0 : opt.window[0]; top = all ? 0 : opt.window[1];
+        across = (all ? opt.width : opt.window[2]) / CHUNK; down = all ? opt.height : opt.window[3];
+        for (stride = int(chunks() * .618) + 1; std::gcd(stride, chunks()) != 1; ++stride) {}
+    }
+    int chunks() const { return across * down; }
+    int size() const { return chunks() * CHUNK; }
+    void at(int v, int& i, int& j) const { const int c = int(int64_t(v / CHUNK) * stride % chunks()); i = left + c % across * CHUNK + v % CHUNK; j = top + c / across; }
+};
 
 struct Camera {
     Vec3 eye, w, r, u; double zoom;
@@ -878,6 +909,12 @@ struct Camera {
     Vec3 ray(int i, int j, uint32_t index) const {
         double jx = std::fmod(.5 + .7548776662466927 * index, 1), jy = std::fmod(.5 + .5698402909980532 * index, 1);
         return normalize(w + r * ((i + jx - opt.width * .5) * zoom) + u * ((opt.height * .5 - j - jy) * zoom));
+    }
+    // What the hardware is told: w, then a pixel's step along r and u.
+    std::array<int64_t, 9> steps() const {
+        std::array<int64_t, 9> v;
+        for (int a = 0; a < 3; ++a) { v[size_t(a)] = q::fix(w[a], 22); v[size_t(3 + a)] = q::fix(r[a] * zoom, 26); v[size_t(6 + a)] = q::fix(u[a] * zoom, 26); }
+        return v;
     }
     // The same in integers. Pixel coordinates carry 8 fractional bits, and one pixel's
     // step across the picture 26 of 18 bits, so each term is one multiply.
@@ -944,57 +981,59 @@ static double paper_ms(const Stats& s) {
 }
 
 static Stats live(double yaw, uint32_t first, int frames, const std::string& name) {
-    const size_t px = size_t(opt.width) * opt.height;
-    const int across = (opt.width + TILE - 1) / TILE;
-    const bool moves = opt.move != 0, by_part = opt.allocate == "weights" || opt.allocate == "both";
-    const bool by_noise = opt.allocate == "noise" || opt.allocate == "both";
-    std::vector<uint32_t> weight;
-    for (double v : part_weight) weight.push_back(uint32_t(std::min(255., std::max(1., v * 16 + .5))));
-    std::vector<Vec3> sum(px);
-    std::vector<int> had(px, 0), part(px, SKY), add(px, 1);
-    std::vector<uint32_t> seen(px, 0);
-    std::vector<TileAvg> tile(size_t(across) * ((opt.height + TILE - 1) / TILE));
+    const Order order; const int px = order.size();
+    const bool moves = opt.move != 0;
+    auto slot = [](int part) { return part == FLOOR ? 63 : part == SKY ? 62 : part; };
+    std::vector<uint32_t> weight(64, 16);
+    if (opt.allocate == "weights") for (size_t p = 0; p < part_weight.size(); ++p) weight[size_t(slot(int(p) - 2))] = uint32_t(std::min(255., std::max(1., part_weight[p] * 16 + .5)));
+    const int64_t history = opt.history >= 0 ? opt.history : !moves ? 4080 : std::abs(opt.move) < .5 ? 7 : 3;
+    uint8_t tone[1024];
+    for (int c = 0; c < 1024; ++c) tone[c] = uint8_t(255 * display(std::ldexp(q::tone_middle(c), -q::MEAN_W)) + .5);
+
+    FILE* log = nullptr;
+    if (!opt.dump.empty()) {
+        if (!(log = std::fopen((opt.dump + "_live.txt").c_str(), "w"))) { std::perror(opt.dump.c_str()); std::exit(1); }
+        std::fprintf(log, "tone"); for (int v : tone) std::fprintf(log, " %d", v);
+        std::fprintf(log, "\nweight"); for (uint32_t v : weight) std::fprintf(log, " %u", v);
+        std::fprintf(log, "\norder %d %d %d %d %d %d\n", order.left, order.top, order.across, order.down, order.stride / order.across, order.stride % order.across);
+    }
+    std::vector<Pixel> pixel(static_cast<size_t>(px)); std::vector<int> add(size_t(px), 1);
+    for (Pixel& p : pixel) p.seen = first & 0xffff;
     Stats total; double threshold = 0, slowest = 0, spent = 0;
     for (int frame = 0; frame < frames; ++frame) {
         const Camera cam(yaw - (frames - 1 - frame) * opt.move);      // ends at yaw
+        if (frame == 1) { for (const Pixel& p : pixel) threshold += weight[size_t(slot(p.part))] << 4; threshold /= px; }
+        uint32_t limit = uint32_t(std::min(65535., std::max(1., threshold)));
+        if (size_t(frame) < opt.limits.size()) limit = opt.limits[size_t(frame)];
+        // Not the same pixels first in every frame
+        const uint32_t start = frame ? uint32_t(uint64_t(uint32_t(frame) * 2654435769u) * limit >> 32) : 0;
+        if (log) {
+            std::fprintf(log, "frame %d %lld %u %u", !frame, (long long)history, limit, start);
+            for (int a = 0; a < 3; ++a) std::fprintf(log, " %lld", (long long)grid(a == 0 ? cam.eye.x : a == 1 ? cam.eye.y : cam.eye.z, a));
+            for (int64_t v : cam.steps()) std::fprintf(log, " %lld", (long long)v);
+            std::fputc('\n', log);
+        }
         if (frame) {
-            auto want = [&](size_t i) {
-                const TileAvg& t = tile[(i / opt.width / TILE) * across + i % opt.width / TILE];
-                return (by_part ? weight[size_t(part[i] + 2)] : 16u) * (by_noise ? uint32_t(t.dev >> (NOISE_FRAC - 2)) + 2u : 16u);
-            };
-            if (frame == 1) { for (size_t i = 0; i < px; ++i) threshold += want(i); threshold /= double(px); }
-            const uint32_t limit = uint32_t(std::max(1., threshold));
-            uint32_t acc = 0;
-            for (size_t i = 0; i < px; ++i) {
-                acc += want(i); add[i] = 0;
-                while (acc >= limit) { acc -= limit; if (add[i] < MAX_PATHS) add[i]++; }
-                if (moves && !add[i]) add[i] = opt.least;
+            uint32_t acc = start;
+            for (int v = 0; v < px; ++v) {
+                acc += weight[size_t(slot(pixel[size_t(v)].part))] << 4; add[size_t(v)] = 0;
+                while (acc >= limit) { acc -= limit; if (add[size_t(v)] < MAX_PATHS) add[size_t(v)]++; }
             }
         }
-        std::atomic<int> row{0};
+        std::atomic<int> next{0};
         std::vector<Stats> st(std::max(1u, std::thread::hardware_concurrency()));
         std::vector<std::thread> pool;
         for (Stats& s : st) pool.emplace_back([&] {
-            for (int tj; (tj = row++) * TILE < opt.height;)
-            for (int j = tj * TILE; j < std::min(opt.height, (tj + 1) * TILE); ++j) for (int i = 0; i < opt.width; ++i) {
-                size_t p = size_t(j) * opt.width + i;
-                TileAvg& t = tile[size_t(tj) * across + i / TILE];
-                Vec3 got{};
-                for (int q = 0; q < add[p]; ++q) {
-                    uint32_t index = first + seen[p]++;
-                    int met; Vec3 c = cam.shoot(i, j, index, s, met);
-                    if (!q) part[p] = met;
-                    c = {std::min(c.x, 12.), std::min(c.y, 12.), std::min(c.z, 12.)};
-                    got = got + c;
-                    int32_t x = int32_t(display((c.x + 2 * c.y + c.z) / 4) * 255 + .5) << NOISE_FRAC;
-                    t.dev += (std::abs(x - t.mean) - t.dev) >> NOISE_SHIFT;
-                    t.mean += (x - t.mean) >> NOISE_SHIFT;
+            for (int c; (c = next++) < order.chunks();) for (int v = c * CHUNK; v < (c + 1) * CHUNK; ++v) {
+                Pixel& p = pixel[size_t(v)]; int i, j; order.at(v, i, j);
+                q::V got{}; int first_part = 64;                  // of several, the lowest: they come back in any order
+                for (int k = 0; k < add[size_t(v)]; ++k) {
+                    int met; const Vec3 l = cam.shoot(i, j, p.seen, s, met);
+                    if (slot(met) < first_part) { first_part = slot(met); p.part = met; }
+                    p.seen = (p.seen + 1) & 0xffff;
+                    for (int a = 0; a < 3; ++a) got[a] += std::min(BRIGHTEST, q::fix(l[a], q::RAD_W));
                 }
-                if (!moves) { sum[p] = sum[p] + got; had[p] += add[p]; }
-                else if (add[p]) {      // a running mean, new pictures counting 1 / 2^blend
-                    double k = frame ? std::ldexp(1.0, -opt.blend) : 1;
-                    sum[p] = sum[p] * (1 - k) + got * (k / add[p]); had[p] = 1;
-                }
+                q::blend(p.mean, p.n, got, add[size_t(v)], history);
             }
         });
         for (auto& t : pool) t.join();
@@ -1003,9 +1042,26 @@ static Stats live(double yaw, uint32_t first, int frames, const std::string& nam
         if (frame) threshold *= std::min(2., std::max(.5, ms / opt.budget));
         if (frame > 3) slowest = std::max(slowest, ms);
         spent += ms; total.add(f);
+        if (log) {
+            FILE* o = std::fopen((opt.dump + "_state_" + std::to_string(frame) + ".txt").c_str(), "w");
+            for (const Pixel& p : pixel) {
+                std::fprintf(o, "%u %lld %d", p.seen, (long long)p.n, slot(p.part));
+                for (int64_t m : p.mean) std::fprintf(o, " %lld", (long long)m);
+                for (int64_t m : p.mean) std::fprintf(o, " %d", tone[q::tone_cell(m)]);
+                std::fputc('\n', o);
+            }
+            std::fclose(o);
+        }
     }
-    write_image(name, sum, had);
-    if (opt.raw) { FILE* f = std::fopen((name + ".part").c_str(), "wb"); std::fwrite(part.data(), 4, px, f); std::fclose(f); }
+    if (log) std::fclose(log);
+    std::vector<float> light(size_t(opt.width) * opt.height * 3); std::vector<uint8_t> rgb(light.size()); std::vector<int> part(size_t(opt.width) * opt.height, SKY);
+    for (int v = 0; v < px; ++v) {
+        int i, j; order.at(v, i, j); const size_t p = size_t(j) * opt.width + i; part[p] = pixel[size_t(v)].part;
+        for (size_t a = 0; a < 3; ++a) { const int64_t m = pixel[size_t(v)].mean[a]; light[3 * p + a] = float(std::ldexp(double(m), -q::MEAN_W)); rgb[3 * p + a] = tone[q::tone_cell(m)]; }
+    }
+    auto save = [&](const char* end, const std::string& head, const void* data, size_t bytes) { FILE* f = std::fopen((name + end).c_str(), "wb"); std::fwrite(head.data(), 1, head.size(), f); std::fwrite(data, 1, bytes, f); std::fclose(f); };
+    save(".ppm", "P6\n" + std::to_string(opt.width) + " " + std::to_string(opt.height) + "\n255\n", rgb.data(), rgb.size());
+    if (opt.raw) { save(".f32", "", light.data(), light.size() * 4); save(".part", "", part.data(), part.size() * 4); }
     std::printf("live: budget %.1f ms, mean %.2f, slowest after four frames %.2f; %.2f paths a pixel\n", opt.budget, spent / frames, slowest, double(total.paths) / frames / double(px));
     return total;
 }
@@ -1074,13 +1130,13 @@ int main(int argc, char** argv) {
         else if (a == "--allocate") opt.allocate = next();
         else if (a == "--budget") opt.budget = std::stod(next());
         else if (a == "--move") opt.move = std::stod(next());
-        else if (a == "--least") opt.least = std::stoi(next());
-        else if (a == "--blend") opt.blend = std::stoi(next());
+        else if (a == "--history") opt.history = std::stoi(next());
+        else if (a == "--limits") { std::stringstream in(next()); std::string v; while (std::getline(in, v, ',')) opt.limits.push_back(uint32_t(std::stoul(v))); }
         else if (a == "--weights") opt.weights = next();
         else if (a == "--window") { for (int& v : opt.window) v = std::stoi(next()); }      // column, row, width, height
         else if (a == "--dump-rtl") opt.dump = next();
         else if (a == "--words") {
-            const std::string name = next(); std::ifstream in(name); uint32_t key, word;
+            const std::string name = next(); std::ifstream in(name); uint64_t key; uint32_t word;
             while (in >> key >> word) lane_words[key] = word;
             if (lane_words.empty()) { std::fprintf(stderr, "no words in %s\n", name.c_str()); return 1; }
         } else if (a == "--light") {
@@ -1112,6 +1168,8 @@ int main(int argc, char** argv) {
 
     auto t0 = std::chrono::steady_clock::now();
     Stats s; int n = 0;
+    if (opt.budget > 0 && opt.allocate != "even" && opt.allocate != "weights") { std::fprintf(stderr, "the live rule knows even and weights\n"); return 1; }
+    if (opt.budget > 0 && (opt.window[2] ? opt.window[2] : opt.width) % CHUNK) { std::fprintf(stderr, "a live picture is a multiple of 16 wide\n"); return 1; }
     if (opt.budget > 0) { s = live(opt.yaw, uint32_t(opt.first_index), opt.spp.back(), opt.out); n = opt.spp.back(); }
     else for (int f = 0; f < opt.frames; ++f) {
         s.add(render(opt.yaw + f * opt.yaw_step, uint32_t(opt.first_index + f), opt.spp, [&](int c) {

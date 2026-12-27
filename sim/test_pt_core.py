@@ -64,13 +64,13 @@ def host_words(base):                           # (who, address, word), as the l
         yield 9, i, w
 
 
-def build(out):
+def build(out, name="pt_core"):
     top = out / "obj"
     subprocess.run([sys.executable, str(proj / "sim" / "gen_roms.py")], check=True, capture_output=True)
     subprocess.run(["verilator", "--binary", "--timing", "-O3", "--x-assign", "fast", "-Wno-fatal", "-Wno-MULTIDRIVEN", "-Wno-lint", "-Wno-style", "-j", "4",
-                    "--top-module", "pt_core_tb", "--Mdir", str(top), *map(str, sources_for("pt_core")), str(proj / "sim" / "pt_core_tb.sv")],
+                    "--top-module", f"{name}_tb", "--Mdir", str(top), *map(str, sources_for(name)), str(proj / "sim" / f"{name}_tb.sv")],
                    check=True, stdout=subprocess.DEVNULL)
-    return top / "Vpt_core_tb"
+    return top / f"V{name}_tb"
 
 
 def main():

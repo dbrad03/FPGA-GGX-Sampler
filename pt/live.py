@@ -44,10 +44,9 @@ def score(rule, budget, move, frames, *extra):
 
 
 if __name__ == "__main__":
-    print("| camera | rule | least | blend | budget | slowest | frame | robot | head | background |\n|" + "---|" * 10)
-    rows = [("still, 1 s", r, b, 0, round(1000 / b), 1, 0) for b in (13,) for r in ("even", "noise", "weights", "both")]
-    rows += [(f"{m} deg a frame", r, 13, m, 32, l, k) for m in (.25, 1) for k in (0, 1, 2, 3) for l in (1, 0) for r in ("even", "noise", "weights", "both")
-             if not (k == 0 and l == 0)]
-    for cam, r, b, m, n, l, k in rows:
-        ms, e = score(r, b, m, n, "--least", l, "--blend", k)
-        print(f"| {cam} | {r} | {l} | {k} | {b} | {ms:.1f} | " + " | ".join(f"{x:.3f}" for x in e) + " |", flush=True)
+    print("| camera | rule | history | budget | slowest | frame | robot | head | background |\n|" + "---|" * 9)
+    rows = [("still, 1 s", r, 13, 0, round(1000 / 13), 4080) for r in ("even", "weights")]
+    rows += [(f"{m} deg a frame", r, 13, m, 32, h) for m in (.25, 1) for h in (0, 1, 3, 7) for r in ("even", "weights")]
+    for cam, r, b, m, n, h in rows:
+        ms, e = score(r, b, m, n, "--history", h)
+        print(f"| {cam} | {r} | {h} | {b} | {ms:.1f} | " + " | ".join(f"{x:.3f}" for x in e) + " |", flush=True)

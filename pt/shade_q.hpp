@@ -316,6 +316,32 @@ inline void add_light(V& L, V thr, const int64_t* c) {
     for (int k = 0; k < 3; ++k) L[k] = std::min<int64_t>(L[k] + rsh(mul(c[k], thr[k]), THR_W), (int64_t(1) << (RAD_W + 4)) - 1);
 }
 
+// ---------------------------------------------------------------------------
+// What a pixel keeps. hdl/pt_blend.sv.
+// ---------------------------------------------------------------------------
+constexpr int MEAN_W = 24;                  // the mean: 4 + 24 bits, unsigned
+
+// `got` is the sum of `paths` new paths, RAD_W. The mean stands for n paths, and before
+// the new ones for no more than `history`.
+inline void blend(V& mean, int64_t& n, V got, int64_t paths, int64_t history) {
+    n = std::min(n, history) + paths;
+    const Sci r = recip(std::max<int64_t>(1, n));
+    for (int64_t& m : mean) {
+        const int64_t off = (got[size_t(&m - &mean[0])] << (MEAN_W - RAD_W)) - (mul(m >> 14, paths) * (1 << 14) + mul(m & 16383, paths));
+        m = clampi(m + rsh(mul(rsh(off, 8), r.m >> 7), r.e - 15), 0, (int64_t(1) << 28) - 1);
+    }
+}
+
+// The tone curve's table: 64 cells up to 2^-11, then 64 to each octave.
+inline int tone_cell(int64_t mean) {
+    const int t = std::max(12, top_bit(mean));
+    return (t - 12) << 6 | int(mean >> (std::max(13, t) - 6) & 63);
+}
+inline double tone_middle(int cell) {       // in units of the mean
+    const int t = (cell >> 6) + 12, s = std::max(13, t) - 6;
+    return double(int64_t((t > 12) << 6 | (cell & 63)) << s) + (1 << s) / 2.;
+}
+
 }  // namespace q
 
 #endif  // PT_SHADE_Q_HPP
