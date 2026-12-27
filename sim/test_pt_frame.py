@@ -3,9 +3,10 @@
 pixel's state and colour, to the bit.
 
     python sim/test_pt_frame.py [--frames N] [--window X Y W H | --full] [--move DEG] [--history N]
-                                [--allocate even|weights] [--stall PERCENT] [--index N] [--yaw DEG] [--out DIR]
+                                [--allocate even|weights] [--stall PERCENT] [--index N] [--yaw DEG] [--axi] [--out DIR]
 
 As in test_pt_core.py the simulation goes first, and the model is given its Lane's words.
+--axi puts it behind pt_axi: registers, and a memory that answers late.
 """
 import argparse
 import subprocess
@@ -31,8 +32,10 @@ def main():
     p.add_argument("--index", type=int, default=0)
     p.add_argument("--stall", type=int, default=0)
     p.add_argument("--yaw", default="24")
+    p.add_argument("--axi", action="store_true")
     p.add_argument("--out", type=Path, default=proj / "sim/sim_build/pt_frame")
     a = p.parse_args()
+    if a.axi and a.window[2] * a.window[3] % 32: p.error("--axi takes a multiple of 32 pixels")
     out = a.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     see = [str(proj / "pt/preview"), "--scene", a.scene, "--spp", str(a.frames), "--first", str(a.index), "--window", *map(str, a.window), "--yaw", a.yaw,
@@ -52,7 +55,7 @@ def main():
             for i, x, bits in (2, eye, 24), (3, w, 24), (4, r, 18), (5, u, 18): f.write(f"9 {i} {pack([(k, bits) for k in x]):x}\n")
             f.write(f"12 0 {pack([(even, 1), (history, 12), (limit, 16), (acc, 16), (left, 10), (top, 10), (across, 7), (down, 10), (step_down, 10), (step_across, 7)]):x}\n")
 
-    exe = build(out, "pt_frame")
+    exe = build(out, "pt_axi" if a.axi else "pt_frame")
     pixels = a.window[2] * a.window[3]
     r = subprocess.run([str(exe), f"+dir={out}", f"+frames={a.frames}", f"+pixels={pixels}", f"+index={a.index}", f"+stall={a.stall}"], cwd=proj / "sim", capture_output=True, text=True)
     print("\n".join(x for x in r.stdout.splitlines() if not x.startswith("-")))
