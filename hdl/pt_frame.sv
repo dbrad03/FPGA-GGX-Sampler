@@ -127,7 +127,7 @@ module pt_frame
   typedef enum logic [1:0] {TAKE, WEIGH, ADD, GIVE} choose_t;
   choose_t        choose;
   logic [WAW:0]   wr, rd;                // pixels in and out of the window, one bit over
-  logic [9:0]     row, chunk_row;
+  logic [9:0]     chunk_row;
   logic [6:0]     chunk_col;
   logic           all_in;
   logic [15:0]    seen;
@@ -152,12 +152,25 @@ module pt_frame
   wire            more  = acc >= {1'b0, f.limit};
   wire            hand  = choose == GIVE && more && (mine == 4'd15 || !rq_v || rq_ready);
   wire            leave = choose == GIVE && !more;
-  wire [7:0]      chunk_down = 8'(f.step_across) + 8'(chunk_col);          // the next chunk's column, and the carry
-  wire            wraps = chunk_down >= 8'(f.across);
-  wire [10:0]     row_next = 11'(chunk_row) + 11'(f.step_down) + 11'(wraps);
-  // The walk is over when the next chunk would be the first again.
-  wire chunk_col_last = (wraps ? chunk_down == 8'(f.across) : chunk_down == 0)
-                     && (row_next == 0 || row_next == 11'(f.down));
+
+  // Where the next chunk is, a small step a clock: a chunk lasts 64 clocks at least, and
+  // these need six. The walk is over when the next chunk would be the first again.
+  logic [7:0]     col_sum, col_less;
+  logic [10:0]    row_sum, row_less;
+  logic [6:0]     col_next;
+  logic [9:0]     row_next;
+  logic           wraps, row_wraps, over;
+  always_ff @(posedge aclk) begin
+    col_sum   <= 8'(chunk_col) + 8'(f.step_across);
+    wraps     <= col_sum >= 8'(f.across);
+    col_less  <= col_sum - 8'(f.across);
+    col_next  <= wraps ? col_less[6:0] : col_sum[6:0];
+    row_sum   <= 11'(chunk_row) + 11'(f.step_down) + 11'(wraps);
+    row_wraps <= row_sum >= 11'(f.down);
+    row_less  <= row_sum - 11'(f.down);
+    row_next  <= row_wraps ? row_less[9:0] : row_sum[9:0];
+    over      <= col_next == 0 && row_next == 0;
+  end
   always_ff @(posedge aclk) begin
     if (!aresetn || begins) begin
       choose <= TAKE; wr <= '0; all_in <= 1'b0; asked <= '0; paths <= '0;
@@ -184,9 +197,9 @@ module pt_frame
           wr <= wr + 1'b1;
           if (&wr[3:0]) begin
             asked <= '0;
-            chunk_col <= wraps ? 7'(chunk_down - 8'(f.across)) : 7'(chunk_down);
-            chunk_row <= row_next >= 11'(f.down) ? 10'(row_next - 11'(f.down)) : 10'(row_next);
-            all_in    <= chunk_col_last;
+            chunk_col <= col_next;
+            chunk_row <= row_next;
+            all_in    <= over;
           end
         end
       endcase
