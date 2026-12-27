@@ -56,6 +56,12 @@ SOURCES = {
         "axis_bvh_tri_div.sv",
         "axis_bvh_traverse.sv",
     ),
+    "pt_ray_setup": _hdl(
+        "delay_line.sv",
+        "fifo_lutram.sv",
+        "curve_rom.sv",
+        "pt_ray_setup.sv",
+    ),
     "axis_bvh_slab2": _hdl(
         "axis_bvh_slab2.sv",
     ),

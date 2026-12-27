@@ -15,13 +15,12 @@ and for the tracer if it closes there, else 142.857.
 
 ## Queue
 
-1. [ ] Ray setup RTL (`q::setup`, `q::box_ray`): a ray every 4 clocks, bit for bit.
-2. [ ] Shading RTL (`q::at_triangle`, `at_floor`, `basis`, `bounce`, `sky`): a hit every
+1. [ ] Shading RTL (`q::at_triangle`, `at_floor`, `basis`, `bounce`, `sky`): a hit every
        10 clocks, multipliers shared, bit for bit.
-3. [ ] Reproject old frames while the camera moves: how much cleaner, at what cost.
-4. [ ] The head's face texture, if memory allows.
-5. [ ] Top level: tracer, sampler, frame buffer writes, simulated end to end.
-6. [ ] On the board, once it is free (`sudo` is sorted): the golden Commands
+2. [ ] Reproject old frames while the camera moves: how much cleaner, at what cost.
+3. [ ] The head's face texture, if memory allows.
+4. [ ] Top level: tracer, sampler, frame buffer writes, simulated end to end.
+5. [ ] On the board, once it is free (`sudo` is sorted): the golden Commands
        on `ggx_2clk_125_166_btt20_i17`,
        then matte and start-index Commands against words from simulation, then the
        real cycle cost of short Commands. The PL last held `tandem` (its bitstream is
@@ -38,6 +37,9 @@ and for the tracer if it closes there, else 142.857.
 
 ## Done
 
+- 2026-12-26 Ray setup RTL (`pt_ray_setup.sv`): a ray every 3 clocks, bit for bit on
+  20,000 rays; deliberate faults caught. Alone at 6.000 ns: +0.836, 4 DSP, 785 LUT, 1
+  BRAM. Its table is computed in the RTL; Vivado's copy matches the model's.
 - 2026-12-26 Ray setup and shading in integers, now the only `hw` mode. No product
   wider than a DSP takes, checked by `make -C pt widths`; no hit lost in the clip. The
   1% darkness was the 64 x 64 sky map: 128 x 128 now, about 12 more block RAMs.

@@ -60,7 +60,8 @@ Operands at 17 fractional bits, p and q at 25. Over 400,000 rays the traversal l
 no hit. Against double precision 5 of 212,308 hits were missed, 30 were extra and
 100 landed more than 1 mm away.
 
-**Ray setup and shading, in integers** (`shade_q.hpp`, not RTL yet): in `hw` mode a
+**Ray setup and shading, in integers** (`shade_q.hpp`; ray setup is RTL,
+`hdl/pt_ray_setup.sv`, a ray every 3 clocks; shading is not yet): in `hw` mode a
 path is integers from the camera ray to the light it adds, except the sampler's own
 formula. Every divide and square root is a 1,024-entry table and one multiply. Every
 product fits one DSP48E1, or two for the scene-box clip and the floor's distance;

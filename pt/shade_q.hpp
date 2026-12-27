@@ -51,7 +51,8 @@ inline int64_t dot(V a, V b, int line = __builtin_LINE()) { return mul(a[0], b[0
 inline int64_t fix(double x, int frac) { return std::llround(std::ldexp(x, frac)); }
 
 // ---------------------------------------------------------------------------
-// 1/x and 1/sqrt(x): normalize, look up a segment, one multiply. One block RAM each.
+// 1/x and 1/sqrt(x): normalize, look up a segment, one multiply. hdl/curve_rom.sv, one
+// block RAM each.
 // ---------------------------------------------------------------------------
 struct Sci { int64_t m; int e; };           // m * 2^-e, m 24 bits with the top one set
 
@@ -66,7 +67,7 @@ struct Curve {
             double mid = root ? 1 / std::sqrt((a + b) / 2) : 2 / (a + b);
             double sag = ((ya + yb) / 2 - mid) / 2;                 // split the chord's error
             base[i] = std::min<int64_t>(fix(ya - sag, 24), (1 << 24) - 1);
-            slope[i] = fix(ya - yb, 24);
+            slope[i] = 2 * fix(ya - yb, 23);                        // {base, slope} then fit 36 bits
         }
     }
     int64_t at(int seg, int64_t frac, int bits) const { return base[seg] - (mul(slope[seg], frac) >> bits); }

@@ -244,7 +244,7 @@ static void write_vector(const RayQ& r, const TriQ& t) {
 // --dump-rtl: the scene memories and a sample of rays with their answers, for
 // sim/test_bvh_traverse.py. A child is {leaf, count - 1, index}: a leaf's index is its
 // first triangle in leaf order, an interior node's is its pair.
-static FILE* ray_file = nullptr;
+static FILE *ray_file = nullptr, *setup_file = nullptr;
 static std::vector<uint32_t> pair_of;
 
 static uint32_t child_ref(uint32_t n) {
@@ -457,6 +457,52 @@ static void prepare_q() {
     for (int j = 0; j < SKY_N; ++j) for (int i = 0; i < SKY_N; ++i) for (int k = 0; k < 3; ++k) s.sky[j][i][k] = q::fix(sky_map[j][i][k], q::RAD_W);
 }
 
+// --dump-rtl: a ray and what setup makes of it, for sim/test_pt_ray_setup.py.
+static void write_setup(q::V o, q::V d) {
+    const q::Setup s = q::setup(scene_q, o, d); const QuantRay r = q::box_ray(s);
+    static std::mutex m; std::lock_guard<std::mutex> lock(m);
+    for (int a = 0; a < 3; ++a)
+        std::fprintf(setup_file, "%lld %lld %lld %lld %d %lld ", (long long)o[a], (long long)d[a], s.in ? (long long)s.at[a] : 0, (long long)s.invd[a], s.flat[a], (long long)r.eps[a]);
+    std::fprintf(setup_file, "%d\n", s.in);
+}
+
+// The box, some rays of a frame, and made-up ones: every size of direction, axes at
+// and around the limits, origins inside, far off and exactly on the box's planes.
+static bool dump_setup(const std::string& path) {
+    if (!(setup_file = std::fopen(path.c_str(), "w"))) return false;
+    for (const int64_t* b : {scene_q.lo, scene_q.hi}) std::fprintf(setup_file, "%lld %lld %lld ", (long long)b[0], (long long)b[1], (long long)b[2]);
+    std::fputc('\n', setup_file);
+    uint32_t seed = 7; auto rnd = [&](int64_t n) { seed = fmix32(seed + 0x9e3779b9u); return int64_t(seed % uint64_t(n)); };
+    for (int i = 0; i < 6000; ++i) {
+        q::V o, d;
+        for (int a = 0; a < 3; ++a) {
+            const int64_t lo = scene_q.lo[a], hi = scene_q.hi[a], edge = rnd(2) ? lo : hi, aim = lo + rnd(hi - lo + 1);
+            switch (rnd(4)) {
+            case 0: o[a] = lo + rnd(hi - lo + 1); break;
+            case 1: o[a] = edge + rnd(7) - 3; break;
+            case 2: o[a] = rnd(1 << 20) - (1 << 19); break;
+            default: o[a] = rnd(1 << 24) - (1 << 23);
+            }
+            switch (rnd(5)) {
+            case 0: d[a] = rnd(2 * q::ONE - 1) - q::ONE + 1; break;
+            case 1: d[a] = (rnd(2) ? 1 : -1) * std::min(q::ONE - 1, (int64_t(1) << rnd(18)) + rnd(3) - 1); break;
+            case 2: d[a] = (rnd(2) ? 1 : -1) * (250 + rnd(12)); break;
+            default: d[a] = q::unit((aim - o[a]) >> (i % 7)); break;       // often three alike: aimed at the box
+            }
+        }
+        if (i % 3 == 0) {       // reaches the box within a step or two of the slack beside it
+            const int in = int(rnd(3)), by = (in + 1) % 3, other = (in + 2) % 3; const bool up = rnd(2);
+            const int64_t gap = rnd(1 << 18) + 1, fast = 20000 + rnd(100000), t = (gap << q::U) / fast - 16;
+            o[in] = scene_q.lo[in] - gap; d[in] = fast;
+            d[by] = (up ? 1 : -1) * (3000 + rnd(60000));
+            o[by] = (up ? scene_q.hi[by] + 32 : scene_q.lo[by] - 32) + rnd(5) - 2 - ((d[by] * t) >> q::U);
+            o[other] = (scene_q.lo[other] + scene_q.hi[other]) / 2; d[other] = 0;
+        }
+        write_setup(o, d);
+    }
+    return true;
+}
+
 static Vec3 path_q(q::V o, q::V d, uint32_t pixel, uint32_t index, Stats& st, int& first) {
     const q::Scene& s = scene_q;
     q::V L{}, thr{1 << q::THR_W, 1 << q::THR_W, 1 << q::THR_W};
@@ -464,6 +510,7 @@ static Vec3 path_q(q::V o, q::V d, uint32_t pixel, uint32_t index, Stats& st, in
     st.paths++;
     for (int k = 0;; ++k) {
         st.rays++;
+        if (setup_file && st.rays % 97 == 0) write_setup(o, d);
         const q::Setup in = q::setup(s, o, d);
         HwHit h;
         if (in.in) {
@@ -870,7 +917,7 @@ int main(int argc, char** argv) {
     if (!opt.vectors.empty() && !(vec_file = std::fopen(opt.vectors.c_str(), "w"))) { std::perror(opt.vectors.c_str()); return 1; }
     if (!opt.dump.empty()) {
         if (!opt.hw || pairs > 8192 || mesh.tris.size() > 8192 || big > 4 || bvh.stats.max_depth > 16) { std::fprintf(stderr, "the scene does not fit the RTL's memories\n"); return 1; }
-        if (!dump_scene(opt.dump)) { std::perror(opt.dump.c_str()); return 1; }
+        if (!dump_scene(opt.dump) || !dump_setup(opt.dump + "_setup.txt")) { std::perror(opt.dump.c_str()); return 1; }
     }
     if (opt.check) { int bad = self_check(opt.check); if (vec_file) std::fclose(vec_file); return bad; }
 
@@ -894,6 +941,6 @@ int main(int argc, char** argv) {
     double khz = 1e6 / 6, box = s.steps / fr / khz, tri = s.tris / fr / khz, cmd = (s.commands - s.matte) / fr * 17 / khz;
     std::printf("floor on frame time at 166.667 MHz: box %.1f ms, triangles %.1f ms, Commands %.1f ms\n", box, tri, cmd);
     if (opt.hw) std::printf("operand bits: s %d, e %d, d %d, p/q %d, sums %d; origins out of range %llu\n", bits(s.w.s), bits(s.w.e), bits(s.w.d), bits(s.w.pq), bits(s.w.acc), (unsigned long long)s.origin_oob);
-    if (ray_file) std::fclose(ray_file);
+    if (ray_file) { std::fclose(ray_file); std::fclose(setup_file); }
     std::printf("%.1f s on this CPU\n", sec);
 }

@@ -217,3 +217,11 @@ set RTL_SOURCES(axis_trig_lut) [list \
   $_rtl_dir/ggx_latency_pkg.sv \
   $_rtl_dir/axis_trig_lut.sv \
 ]
+
+set RTL_SOURCES(pt_ray_setup) [list \
+  $_rtl_dir/ggx_latency_pkg.sv \
+  $_rtl_dir/delay_line.sv \
+  $_rtl_dir/fifo_lutram.sv \
+  $_rtl_dir/curve_rom.sv \
+  $_rtl_dir/pt_ray_setup.sv \
+]
