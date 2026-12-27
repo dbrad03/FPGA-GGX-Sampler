@@ -29,9 +29,9 @@ and for the tracer if it closes there, else 142.857.
 
 ## Questions, with what I am doing meanwhile
 
-- **What powers the Zybo, and did anyone switch it off on 2026-12-26 around 23:32?** It
+- **What powers the Zybo?** Dylan did not unplug it on 2026-12-26 around 23:32. It
   had a power-on reset while I copied files to it, tandem still in the PL, my design
-  never loaded. If nobody did, the supply is weak. Vivado guesses 3.9 W for the chip with
+  never loaded. So the supply, its cable or its connector is suspect. Vivado guesses 3.9 W for the chip with
   the tracer in it, before the rest of the board; a USB 2 port gives 2.5 W, so it should
   have a 5 V supply. Until I know, I load nothing.
 - **When is the Zybo free?** The Tandem session said on 2026-12-26 that it is done with it
