@@ -15,13 +15,18 @@ and for the tracer if it closes there, else 142.857.
 
 ## Queue
 
-1. [ ] Top level, moved up: it decides whether the paper frame rates are real. Path
-       state in LUT RAM by tag, the loop setup, traversal, miss or hit, aim, sampler,
-       bounce; materials and per-triangle words (about 24 BRAM); simulated end to end
-       against `preview`, pixel for pixel. Then its cycles per frame, then its fit.
-2. [ ] Reproject old frames while the camera moves: how much cleaner, at what cost.
-3. [ ] The head's face texture, if memory allows.
-4. [ ] On the board, once it is free (`sudo` is sorted): the golden Commands
+1. [ ] The core's fit: `pt_core` placed and routed alone at 6.000 ns. Then trim what it
+       says is too big or too slow.
+2. [ ] Around the core: who asks for which pixel (16 at a time from all over the
+       picture, the live rule's weights), the running mean in DDR, tone curve, and a
+       way to the PC. Simulated end to end.
+3. [ ] Close views. The time is for the default distance; at a third of it (`--dist
+       2.2`) one path a pixel is 57 ms on paper, box test first. The live rule already
+       spends a time and not a path count, so it stays at 60 with fewer paths. Find out
+       how that looks, and what a second box test or 128 rays would buy.
+4. [ ] Reproject old frames while the camera moves: how much cleaner, at what cost.
+5. [ ] The head's face texture, if memory allows.
+6. [ ] On the board, once it is free (`sudo` is sorted): the golden Commands
        on `ggx_2clk_125_166_btt20_i17`,
        then matte and start-index Commands against words from simulation, then the
        real cycle cost of short Commands. The PL last held `tandem` (its bitstream is
@@ -38,6 +43,15 @@ and for the tracer if it closes there, else 142.857.
 
 ## Done
 
+- 2026-12-26 **The whole tracer simulated: `pt_core.sv` renders a 640 x 360 frame bit for
+  bit with `preview`**, 230,400 paths and 188,185 Commands, also with stalls, from
+  behind and on the synthetic scene. 2,718,261 cycles: 16.3 ms, 61 frames a second at
+  166.667 MHz, before anything outside the core stalls it. In raster order it took
+  22.4 ms: sky then robot, each waiting on one block. Taking 16 pixels at a time from all
+  over the picture keeps the box test 91% busy with 128 paths. 256 paths and 128 rays
+  would make 15.2 ms.
+- 2026-12-26 The camera in RTL, and a cheaper seed: one `fmix32` for both the lobe and the
+  sequence. Same noise at 1 and 16 paths.
 - 2026-12-26 Shading RTL: `pt_miss`, `pt_hit`, `pt_aim`, `pt_bounce`, written by
   `hdl/gen/shade.py` and bit for bit with `shade_q.hpp`. Alone at 6.000 ns: +0.272,
   +0.102, +0.432, +0.433; together 17 DSP, 9,022 LUT, 22.5 BRAM. Each under 12 ms a

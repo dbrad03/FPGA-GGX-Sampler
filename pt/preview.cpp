@@ -30,6 +30,8 @@
 #include <cstring>
 #include <functional>
 #include <mutex>
+#include <unordered_map>
+#include <fstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -47,6 +49,7 @@ struct Corner { Vec3 n[3]; uint32_t mat; };
 struct Options {
     std::string dump, vectors, scene, out = "pt/out/preview", allocate = "even", weights;
     int width = 640, height = 360, bounces = 2, frames = 1, first_index = 0, check = 0;
+    int window[4] = {0, 0, 0, 0};
     std::vector<int> spp{64};
     double yaw = 24, pitch = 7, dist = 6.3, fov = 34, yaw_step = 0, lift = 0.10;
     double budget = 0, move = 0;
@@ -351,6 +354,15 @@ constexpr Vec3 FLOOR_BASE{.10, .10, .11}, FLOOR_F0{.07, .07, .075};
 
 constexpr int FLOOR = -1, SKY = -2;       // what a path meets first, or a material index
 
+// The Command at bounce k: which lobe, where in its Sobol sequence, which sequence.
+// Two lobes take turns so each keeps an unbroken one. One fmix32, in hdl/pt_aim.sv.
+struct Turn { uint32_t seed, start; bool matte; };
+static Turn turn_of(uint32_t pixel, int k, uint32_t index, bool two) {      // pixel: 10 bits of row, 10 of column
+    const uint32_t h = fmix32(pixel << 3 | uint32_t(k));
+    const bool matte = two && ((index + h) & 1);
+    return {h ^ uint32_t(matte) << 31, two ? index >> 1 : index, matte};
+}
+
 static Vec3 path(Vec3 o, Vec3 d, uint32_t pixel, uint32_t index, Stats& st, int& first) {
     Vec3 L{}, thr{1, 1, 1};
     st.paths++;
@@ -382,13 +394,11 @@ static Vec3 path(Vec3 o, Vec3 d, uint32_t pixel, uint32_t index, Stats& st, int&
         L = L + vmul(thr, m.emit);
         if (k == opt.bounces) return L + vmul(thr, m.base + m.f0) * .15;   // stand-in for the light it would have gathered
 
-        // Two lobes, taken in turn so each keeps an unbroken Sobol sequence.
         bool two = m.base.x > .05;
-        uint32_t h = hash_combine(pixel, uint32_t(k));
-        m.matte = two && ((index + h) & 1);
-        uint32_t i = two ? index >> 1 : index;
+        const Turn turn = turn_of(pixel, k, index, two);
+        m.matte = turn.matte;
         double u1, u2;
-        if (opt.index_seq) scrambled_sobol2d(i, hash_combine(pixel, uint32_t(k), m.matte), u1, u2);
+        if (opt.index_seq) scrambled_sobol2d(turn.start, turn.seed, u1, u2);
         else scrambled_sobol2d(0, hash_combine(pixel, uint32_t(k), index), u1, u2);
         st.commands++; st.matte += m.matte;
 
@@ -509,6 +519,11 @@ static bool dump_setup(const std::string& path) {
     return true;
 }
 
+// --words: what the Lane in the simulated tracer said, one word per pixel and bounce,
+// so that the two can be compared to the bit. See sim/test_pt_core.py.
+static std::unordered_map<uint32_t, uint32_t> lane_words;
+static FILE* light_file = nullptr;      // --light: row, column, part and the light of each path
+
 // --dump-rtl: what each shading block is given and what it answers, one event a line,
 // for sim/test_pt_shade.py. A field that means nothing is written as x.
 static FILE* shade_file[5];
@@ -530,8 +545,9 @@ static void dump_hit(q::V at, q::V d, int64_t t, int64_t u, int64_t v, const q::
     for (const auto& n : r.n) l(n[0])(n[1]);
     l(r.ng[0])(r.ng[1])({c[0], c[1], c[2]})(thr)(L0)(f.p)(f.n)(f.ng)(L).to(HIT);
 }
-static void dump_aim(const q::Surface& f, q::V d, const q::Frame& b, q::V wo, q::V o) {
-    Line()(f.p)(f.n)(f.ng)(d)(b.x)(b.y)(wo)(o).to(AIM);
+static void dump_aim(const q::Surface& f, q::V d, const q::Frame& b, q::V wo, q::V o, uint32_t pixel, int k, uint32_t index) {
+    const Turn t = turn_of(pixel, k, index, f.m->two);
+    Line()(f.p)(f.n)(f.ng)(d)(pixel << 3 | uint32_t(k))(index)(f.m->two)(b.x)(b.y)(wo)(o)(t.seed)(t.start)(t.matte).to(AIM);
 }
 static void dump_bounce(uint32_t w1, uint32_t w2, const q::Surface& f, const q::Frame& b, bool matte, q::V wo, q::V thr0, bool live, q::V thr, q::V d) {
     const q::Material& m = *f.m;
@@ -611,7 +627,7 @@ static bool dump_shade(const std::string& base) {
 
         if (i % 2) f.n = dir();
         const q::Frame b = q::basis(f.n); const q::V wo = q::to_view(b, d);
-        dump_aim(f, d, b, wo, q::leave(s, f));
+        dump_aim(f, d, b, wo, q::leave(s, f), uint32_t(rnd(1 << 20)), int(rnd(8)), uint32_t(rnd(1 << 16)));
 
         q::Material m{}; const q::V base = col(1 << 17), f0 = col(1 << 17);
         for (int k = 0; k < 3; ++k) { m.base[k] = base[k]; m.f0[k] = f0[k]; }
@@ -658,11 +674,10 @@ static Vec3 path_q(q::V o, q::V d, uint32_t pixel, uint32_t index, Stats& st, in
         }
 
         // The Command, and the Lane's answer
-        const uint32_t turn = hash_combine(pixel, uint32_t(k));
-        const bool matte = f.m->two && ((index + turn) & 1);
-        const uint32_t i = f.m->two ? index >> 1 : index;
+        const Turn turn = turn_of(pixel, k, index, f.m->two);
+        const bool matte = turn.matte;
         double u1, u2;
-        if (opt.index_seq) scrambled_sobol2d(i, hash_combine(pixel, uint32_t(k), matte), u1, u2);
+        if (opt.index_seq) scrambled_sobol2d(turn.start, turn.seed, u1, u2);
         else scrambled_sobol2d(0, hash_combine(pixel, uint32_t(k), index), u1, u2);
         st.commands++; st.matte += matte;
         const q::Frame b = q::basis(f.n);
@@ -670,11 +685,12 @@ static Vec3 path_q(q::V o, q::V d, uint32_t pixel, uint32_t index, Stats& st, in
         const Vec3 view = matte ? Vec3{0, 0, 1} : Vec3{std::ldexp(double(wo[0]), -q::U), std::ldexp(double(wo[1]), -q::U), std::ldexp(double(wo[2]), -q::U)};
         double a1, a2;
         oct_project(sample_ggx_vndf(u1, u2, view, matte ? 1 - std::ldexp(1.0, -32) : f.alpha), a1, a2);
-        const uint32_t w1 = oct_quantize(a1, 16), w2 = oct_quantize(a2, 16);
+        uint32_t w1 = oct_quantize(a1, 16), w2 = oct_quantize(a2, 16);
+        if (!lane_words.empty()) { const uint32_t w = lane_words.at(pixel << 3 | uint32_t(k)); w1 = w & 0xffff; w2 = w >> 16; }
         const q::V word = q::normalize(q::oct_decode(w1, w2, 16)), d0 = d, thr0 = thr;
         const bool live = q::bounce(f, b, matte, wo, word, thr, d);
         o = q::leave(s, f);
-        if (shade_file[0] && st.rays % 31 == 0) { dump_aim(f, d0, b, wo, o); dump_bounce(w1, w2, f, b, matte, wo, thr0, live, thr, d); }
+        if (shade_file[0] && st.rays % 31 == 0) { dump_aim(f, d0, b, wo, o, pixel, k, index); dump_bounce(w1, w2, f, b, matte, wo, thr0, live, thr, d); }
         if (!live) return light();
     }
 }
@@ -873,11 +889,54 @@ struct Camera {
         return q::normalize(d);
     }
     Vec3 shoot(int i, int j, uint32_t index, Stats& st, int& first) const {
-        const uint32_t pixel = uint32_t(j * opt.width + i);
+        const uint32_t pixel = uint32_t(j << 10 | i);
         if (!opt.hw) return path(eye, ray(i, j, index), pixel, index, st, first);
-        return path_q({grid(eye.x, 0), grid(eye.y, 1), grid(eye.z, 2)}, ray_q(i, j, index), pixel, index, st, first);
+        const Vec3 c = path_q({grid(eye.x, 0), grid(eye.y, 1), grid(eye.z, 2)}, ray_q(i, j, index), pixel, index, st, first);
+        if (light_file) {
+            static std::mutex m; std::lock_guard<std::mutex> lock(m);
+            std::fprintf(light_file, "%d %d %d %.0f %.0f %.0f\n", j, i, first, std::ldexp(c.x, q::RAD_W), std::ldexp(c.y, q::RAD_W), std::ldexp(c.z, q::RAD_W));
+        }
+        return c;
     }
 };
+
+// Everything else the host writes: the settings by name, the materials, the triangles'
+// shading words in the order of the triangle memory. And some camera rays.
+static bool dump_core(const std::string& base) {
+    const Camera cam(opt.yaw); const q::Scene& s = scene_q;
+    FILE* f = std::fopen((base + "_core.txt").c_str(), "w");
+    if (!f) return false;
+    auto put = [&](const char* name, const int64_t* v, int n) { std::fprintf(f, "%s", name); for (int i = 0; i < n; ++i) std::fprintf(f, " %lld", (long long)v[i]); std::fputc('\n', f); };
+    int64_t eye[3], w[3], r[3], u[3];
+    for (int a = 0; a < 3; ++a) { eye[a] = grid(a == 0 ? cam.eye.x : a == 1 ? cam.eye.y : cam.eye.z, a); w[a] = q::fix(cam.w[a], 22); r[a] = q::fix(cam.r[a] * cam.zoom, 26); u[a] = q::fix(cam.u[a] * cam.zoom, 26); }
+    for (int a = 0; a < 3; ++a) if (std::max(std::llabs(r[a]), std::llabs(u[a])) >= q::ONE) { std::fprintf(stderr, "a pixel's step does not fit 18 bits: the picture has too few rows\n"); return false; }
+    const int64_t size[] = {opt.width, opt.height}, rest[] = {opt.bounces, s.lift};
+    put("box_lo", s.lo, 3); put("box_hi", s.hi, 3); put("eye", eye, 3); put("cam_w", w, 3); put("cam_r", r, 3); put("cam_u", u, 3); put("size", size, 2); put("bounces_lift", rest, 2);
+    auto material = [&](const q::Material& m) {
+        std::fprintf(f, "material");
+        for (const int64_t* v : {m.emit, m.last, m.base, m.f0}) std::fprintf(f, " %lld %lld %lld", (long long)v[0], (long long)v[1], (long long)v[2]);
+        std::fprintf(f, " %lld %lld %d\n", (long long)m.a2, (long long)std::llround(std::min(std::ldexp(m.alpha, 32), 4294967295.)), m.two);
+    };
+    for (const auto& m : s.mat) material(m);
+    material(s.floor);
+    for (uint32_t p : bvh.prim_index) {
+        const q::Shading& t = s.tri[p];
+        std::fprintf(f, "triangle %d %d %d %d %d %d %d %d %d\n", t.n[0][0], t.n[0][1], t.n[1][0], t.n[1][1], t.n[2][0], t.n[2][1], t.ng[0], t.ng[1], t.mat);
+    }
+    std::fclose(f);
+    if (!(f = std::fopen((base + "_camera.txt").c_str(), "w"))) return false;
+    std::fprintf(f, "%d %d", opt.width, opt.height);
+    for (const int64_t* v : {w, r, u}) for (int a = 0; a < 3; ++a) std::fprintf(f, " %lld", (long long)v[a]);
+    std::fputc('\n', f);
+    uint32_t seed = 5; auto rnd = [&](uint32_t n) { seed = fmix32(seed + 0x9e3779b9u); return seed % n; };
+    for (int n = 0; n < 4000; ++n) {
+        const int i = n & 1 ? int(rnd(uint32_t(opt.width))) : (n >> 1 & 1) * (opt.width - 1), j = n & 1 ? int(rnd(uint32_t(opt.height))) : (n >> 2 & 1) * (opt.height - 1); const uint32_t index = rnd(1 << 16);
+        const q::V d = cam.ray_q(i, j, index);
+        std::fprintf(f, "%d %d %u %lld %lld %lld\n", i, j, index, (long long)d[0], (long long)d[1], (long long)d[2]);
+    }
+    std::fclose(f);
+    return true;
+}
 
 static double paper_ms(const Stats& s) {
     double glossy = double(s.commands - s.matte) * 17;
@@ -969,6 +1028,7 @@ static Stats render(double yaw, uint32_t first, const std::vector<int>& counts, 
             for (int j = tj * TILE; j < std::min(opt.height, (tj + 1) * TILE); ++j) for (int i = 0; i < opt.width; ++i) {
                 size_t p = size_t(j) * opt.width + i;
                 TileSum& t = tile[size_t(tj) * ((opt.width + TILE - 1) / TILE) + i / TILE];
+                if (opt.window[2] && (i < opt.window[0] || j < opt.window[1] || i >= opt.window[0] + opt.window[2] || j >= opt.window[1] + opt.window[3])) continue;
                 for (int q = 0; q < add[p]; ++q) {
                     uint32_t index = first + uint32_t(had[p]++);
                     int met; Vec3 c = cam.shoot(i, j, index, s, met);
@@ -1017,7 +1077,15 @@ int main(int argc, char** argv) {
         else if (a == "--least") opt.least = std::stoi(next());
         else if (a == "--blend") opt.blend = std::stoi(next());
         else if (a == "--weights") opt.weights = next();
+        else if (a == "--window") { for (int& v : opt.window) v = std::stoi(next()); }      // column, row, width, height
         else if (a == "--dump-rtl") opt.dump = next();
+        else if (a == "--words") {
+            const std::string name = next(); std::ifstream in(name); uint32_t key, word;
+            while (in >> key >> word) lane_words[key] = word;
+            if (lane_words.empty()) { std::fprintf(stderr, "no words in %s\n", name.c_str()); return 1; }
+        } else if (a == "--light") {
+            if (!(light_file = std::fopen(next().c_str(), "w"))) return 1;
+        }
         else if (a == "--vectors") opt.vectors = next();
         else if (a == "--raw") opt.raw = true;
         else if (a == "--spp") {
@@ -1038,7 +1106,7 @@ int main(int argc, char** argv) {
     if (!opt.vectors.empty() && !(vec_file = std::fopen(opt.vectors.c_str(), "w"))) { std::perror(opt.vectors.c_str()); return 1; }
     if (!opt.dump.empty()) {
         if (!opt.hw || pairs > 8192 || mesh.tris.size() > 8192 || big > 4 || bvh.stats.max_depth > 16) { std::fprintf(stderr, "the scene does not fit the RTL's memories\n"); return 1; }
-        if (!dump_scene(opt.dump) || !dump_setup(opt.dump + "_setup.txt") || !dump_shade(opt.dump)) { std::perror(opt.dump.c_str()); return 1; }
+        if (!dump_scene(opt.dump) || !dump_setup(opt.dump + "_setup.txt") || !dump_shade(opt.dump) || !dump_core(opt.dump)) { std::perror(opt.dump.c_str()); return 1; }
     }
     if (opt.check) { int bad = self_check(opt.check); if (vec_file) std::fclose(vec_file); return bad; }
 

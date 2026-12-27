@@ -64,6 +64,10 @@ class V:
         return self.g.node("bits", [self], 0, (1 << n) - 1, 0, lambda a: (a >> lo) & ((1 << n) - 1),
                            lambda a: f"$signed({{1'b0, {n}'({a} >>> {lo})}})", k=(lo, n))
 
+    def __xor__(self, o):       # of two that are not negative
+        assert self.lo >= 0 and o.lo >= 0
+        return self.g.node("^", [self, o], 0, (1 << max(self.hi, o.hi).bit_length()) - 1, .7, lambda a, b: a ^ b, lambda a, b: f"{a} ^ {b}")
+
     def fit(self, lo, hi):      # a promise about the range; what does not fit is cut
         lo, hi = max(lo, self.lo), min(hi, self.hi)
         w = width(lo, hi)
@@ -376,6 +380,19 @@ endmodule
 `default_nettype wire""")
         self.held_bits = sum(v.w * v.copies for v in keep)
         return "\n".join(out) + "\n"
+
+
+def structs(g):                                 # the port words of a block, by field name
+    out = []
+    for way, ps in ("in", [(v.kw["name"], v.w) for v in g.inputs]), ("out", [(n, v.w) for n, v in g.outputs]):
+        have, fields = dict(ps), []
+        for n, w in ps:                         # x0 x1 x2 make a vector, x0 the lowest
+            if n[:-1] and n[-1] in "012" and all(have.get(n[:-1] + c) == w for c in "012"):
+                if n[-1] == "0": fields.append(f"    logic [2:0][{w - 1}:0] {n[:-1]};")
+            else:
+                fields.append(f"    logic [{w - 1}:0] {n};")
+        out += ["  typedef struct packed {"] + fields[::-1] + [f"  }} {g.name}_{way}_t;", ""]
+    return out
 
 
 def curve_table(root, memo={}):                 # the same arithmetic as hdl/curve_rom.sv

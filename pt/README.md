@@ -41,8 +41,23 @@ Default view at distance 5.6; nothing here is a hardware measurement.
 | two dividers for tests that pass, 27 clocks each | 8 |
 | sampler, 17 clocks a glossy Command, matte ones riding along | 11.5 |
 
-These run side by side, so the slowest sets the floor: about 80 frames a second,
-before any stall, wait or shading cost. The goal is 45 at least and 60 if possible.
+These run side by side, so the slowest sets the floor. The goal is 45 frames a second
+at least and 60 if possible.
+
+**The whole tracer, simulated** (`hdl/pt_core.sv`, `sim/test_pt_core.py`): a 640 x 360
+frame, every path the same as `preview` to the bit, in 2.72 million cycles. That is 16.3
+ms or 61 frames a second at 166.667 MHz, with nothing outside holding it up yet. The
+order of the pixels matters:
+
+| paths in flight, rays in the traversal unit | raster order | 16 pixels at a time from all over |
+|---|---|---|
+| 128, 64 | 22.4 ms | **16.3 ms** |
+| 256, 64 | 21.1 | 15.7 |
+| 256, 128 | 20.1 | 15.2 |
+
+This is the default view. Closer ones cost more: 57 ms on paper at a third of the
+distance.
+
 The sampler was the bottleneck at 85 ms, then taking 84 cycles for every Command at
 200 MHz. Matte Commands, which need no basis, and a faster basis changed that.
 
@@ -82,7 +97,8 @@ Paper time is for one path a pixel at 166.667 MHz.
 
 | block | a new one every | asked for, per frame | time |
 |---|---|---|---|
-| `pt_ray_setup`: 1/d, clip to the scene box | 3 clocks | 416,000 rays | 7.5 ms |
+| `pt_camera`: a pixel to its ray | 8 clocks | 230,400 paths | 11.1 ms |
+| `pt_ray_setup`: 1/d, clip to the scene box | 3 | 416,000 rays | 7.5 |
 | `pt_miss`: sky, fog, floor | 5 | 368,000 | 11.0 |
 | `pt_hit`: point and normals on a triangle | 12 | 47,000 | 3.4 |
 | `pt_aim`: frame for the Command, next origin | 10 | 188,000 | 11.3 |

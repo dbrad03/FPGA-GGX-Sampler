@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""pt_miss, pt_hit, pt_aim and pt_bounce against pt/shade_q.hpp, bit for bit.
+"""pt_camera, pt_miss, pt_hit, pt_aim and pt_bounce against pt/shade_q.hpp, bit for bit.
 
     pt/preview --scene S --spp 1 --dump-rtl pt/out/rtl --out pt/out/x
     python sim/test_pt_shade.py [BASE ...]              default pt/out/rtl
@@ -24,7 +24,8 @@ from shade import BLOCKS                                                        
 from sources import sources_for                                                 # noqa: E402
 from tri_model import pack                                                      # noqa: E402
 
-CFG = {"miss": ["floor_y", "kx", "cx", "kz", "cz", "floor_last0", "floor_last1", "floor_last2"], "aim": ["lift"]}
+CFG = {"miss": ["floor_y", "kx", "cx", "kz", "cz", "floor_last0", "floor_last1", "floor_last2"], "aim": ["lift"],
+       "camera": ["cam_width", "cam_height"] + [f"cam_{n}{k}" for n in "wru" for k in range(3)]}
 
 
 def cases(name, path):                          # -> block, settings, tables, [(in, {out: value or None})]
@@ -45,10 +46,11 @@ def cases(name, path):                          # -> block, settings, tables, [(
             g.mem[ram] = t + [0] * (-len(t) % 1024)
     ins = [v.kw["name"] for v in g.inputs]
     outs = {"miss": "live L0 L1 L2 thr0 thr1 thr2 p0 p1 p2 alpha a2", "hit": "p0 p1 p2 n0 n1 n2 ng0 ng1 ng2 L0 L1 L2",
-            "aim": "x0 x1 x2 y0 y1 y2 wo0 wo1 wo2 o0 o1 o2", "bounce": "live thr0 thr1 thr2 d0 d1 d2"}[name].split()
-    assert sorted(outs) == sorted(n for n, _ in g.outputs)
+            "aim": "x0 x1 x2 y0 y1 y2 wo0 wo1 wo2 o0 o1 o2 seed start matte", "camera": "d0 d1 d2", "bounce": "live thr0 thr1 thr2 d0 d1 d2"}[name].split()
+    given_back = [n for n, _ in g.outputs if n in ins and n not in outs]            # passed through
+    assert sorted(outs + given_back) == sorted(n for n, _ in g.outputs)
     for x in lines[at:]: assert len(x) == len(ins) + len(outs)
-    return g, cfg, [(dict(zip(ins, x)), dict(zip(outs, x[len(ins):]))) for x in lines[at:]]
+    return g, cfg, [(dict(zip(ins, x)), dict(zip(outs + given_back, x[len(ins):] + [x[ins.index(n)] for n in given_back]))) for x in lines[at:]]
 
 
 def check_model(g, cfg, events):

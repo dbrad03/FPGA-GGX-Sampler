@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
 """The shading blocks, from pt/shade_q.hpp, for hdl/gen/pipe.py to pipeline.
 
-    python hdl/gen/shade.py            write hdl/pt_{miss,hit,aim,bounce}.sv
+    python hdl/gen/shade.py            write hdl/pt_{camera,miss,hit,aim,bounce}.sv and
+                                       hdl/pt_ports_pkg.sv
     python hdl/gen/shade.py --check    fail if they are out of date
 
 A frame of the default view asks about 368,000 times for miss, 47,000 for hit and
-188,000 for aim and bounce. The intervals put each under 12 ms at 166.667 MHz, hit with
+188,000 for aim and bounce, and once a pixel for camera. The intervals put each under 12 ms at 166.667 MHz, hit with
 room for a view the robot fills.
 """
 import sys
 from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parent))
-from pipe import Block                                                          # noqa: E402
+from pipe import Block, structs                                                          # noqa: E402
 
 U, ONE = 17, 1 << 17
 UNIT = (1 - ONE, ONE - 1)
@@ -37,10 +38,13 @@ def curve(g, root, x, lo, hi):                  # recip, rsqrt: x in [2^lo, 2^(h
     return base - (slope * m.bits(0, 13) >> 13), n + 24
 
 
-def normalize(g, v, lo, hi, zero=False):        # the largest component in [2^lo, 2^(hi+1)), hi <= 16
+def normalize(g, v, lo, hi, zero=False):        # the largest component in [2^lo, 2^(hi+1)), all of lo..hi on one side of 16
     big = g.max(g.max(g.abs(v[0]), g.abs(v[1])), g.abs(v[2]))
-    up = 16 - g.top_bit(big, lo, hi)
-    n = [g.shift(x, up, left=True, w=18).fit(*UNIT) for x in v]
+    top = g.top_bit(big, lo, hi)
+    if hi > 16:
+        n = [unit(g, g.rsh(x, top - 16).fit(-ONE, ONE)) for x in v]
+    else:
+        n = [g.shift(x, 16 - top, left=True, w=18).fit(*UNIT) for x in v]
     m, e = curve(g, True, dot(n, n).fit(1 << 32, (3 << 34) - 1), 32, 35)
     n = [unit(g, g.rsh(m.fit(0, (1 << 24) - 1) * x, e - U).fit(-(1 << 18), (1 << 18) - 1)) for x in n]
     return g.sel(big.is0(), [0, ONE - 1, 0], n) if zero else n
@@ -151,11 +155,43 @@ def hit(ii=12):
     return g
 
 
+def fmix32(x):                                  # MurmurHash3's finalizer
+    def times(x, c):                            # mod 2^32, three products
+        lo, hi, cl, ch = x.bits(0, 16), x.bits(16, 16), c & 0xffff, c >> 16
+        return (lo * cl + ((hi * cl + lo * ch).bits(0, 16) << 16)).bits(0, 32)
+    x = x ^ x >> 16
+    x = times(x, 0x85ebca6b)
+    x = x ^ x >> 13
+    x = times(x, 0xc2b2ae35)
+    return x ^ x >> 16
+
+
+def camera(ii=8):
+    g = Block("pt_camera", ii, """A pixel and how many paths it has had to the ray for its next one. Camera::ray_q of
+        pt/preview.cpp, bit for bit. The offset in the pixel is the R2 sequence. cam_w has 22
+        fractional bits, cam_r and cam_u, a pixel's step along either, 26.""")
+    i, j, index = g.input("i", 0, 1023), g.input("j", 0, 1023), g.input("index", 0, 0xffff)
+    wide, high = g.cfg("cam_width", 0, 1023), g.cfg("cam_height", 0, 1023)
+    w, r, u = ([g.cfg(f"cam_{n}{k}", *lim) for k in range(3)] for n, lim in (("w", POS), ("r", UNIT), ("u", UNIT)))
+
+    def offset(c):                              # the top 8 bits of 2^31 + c * index, mod 2^32
+        return (index * (c & 0xffff) + ((index * (c >> 16)).bits(0, 16) << 16) + (1 << 31)).bits(24, 8)
+    x = (((i << 1) - wide) << 7) + offset(0xc13fa9a9)
+    y = ((high - (j << 1)) << 7) - offset(0x91e10da6)
+    v = [w[k] + g.rsh(r[k] * x.fit(*UNIT) + u[k] * y.fit(*UNIT), 12) for k in range(3)]
+    v = [a.fit(-(1 << 23), (1 << 23) - 1) for a in v]
+    g.output("d", normalize(g, v, 20, 22))
+    for name, a in ("i", i), ("j", j), ("index", index): g.output(name, a)
+    return g
+
+
 def aim(ii=10):
     g = Block("pt_aim", ii, """The frame around a normal, the way back along the ray in it, which is what the
         Command carries, and the point the next ray starts from. q::basis, q::to_view and
-        q::leave of pt/shade_q.hpp, bit for bit.""")
+        q::leave of pt/shade_q.hpp, bit for bit. Then the rest of the Command: turn_of of
+        pt/preview.cpp, where key is {row, column, bounce} and `two` a surface with both lobes.""")
     p, n, ng, d = g.vec("p", *POS), g.vec("n", *UNIT), g.vec("ng", *OCT11), g.vec("d", *UNIT)
+    key, index, two = g.input("key", 0, (1 << 23) - 1), g.input("index", 0, 0xffff), g.input("two", 0, 1)
     lift = g.cfg("lift", 0, ONE - 1)
     down = n[2] < 0
     m, e = curve(g, False, (g.abs(n[2]) + ONE).fit(ONE, 2 * ONE - 1), 17, 17)
@@ -169,6 +205,11 @@ def aim(ii=10):
     g.output("y", Y)
     g.output("wo", [unit(g, -g.rsh(dot(d, A), U)) for A in (X, Y, n)])
     g.output("o", [(p[k] + g.rsh(ng[k] * lift, 11)).fit(*POS) for k in range(3)])
+    h = fmix32(key)
+    matte = two & (index.bits(0, 1) ^ h.bits(0, 1))
+    g.output("seed", h ^ (matte << 31))
+    g.output("start", g.sel(two, index >> 1, index))
+    g.output("matte", matte)
     return g
 
 
@@ -208,17 +249,27 @@ def bounce(ii=10):
     return g
 
 
-BLOCKS = {b.__name__: b for b in (miss, hit, aim, bounce)}
+BLOCKS = {b.__name__: b for b in (camera, miss, hit, aim, bounce)}
+
+
+def package(blocks):
+    return "\n".join(["// Written by hdl/gen/shade.py: the port words of the blocks, without their tags.",
+                      "// Every field is signed, so one that cannot be negative has a zero on top.",
+                      "package pt_ports_pkg;", ""] + [x for g in blocks for x in structs(g)] + ["endpackage", ""])
+
 
 if __name__ == "__main__":
     hdl, stale = Path(__file__).resolve().parent.parent, []
-    for name, make in BLOCKS.items():
-        g = make()
-        text, f = g.emit(), hdl / f"pt_{name}.sv"
+    blocks = [make() for make in BLOCKS.values()]
+    files = {f"{g.name}.sv": g.emit() for g in blocks}
+    files["pt_ports_pkg.sv"] = package(blocks)
+    for name, text in files.items():
+        f = hdl / name
         if "--check" in sys.argv:
-            stale += [f.name] * (not f.exists() or f.read_text() != text)
+            stale += [name] * (not f.exists() or f.read_text() != text)
         else:
             f.write_text(text)
-            print(f"{f.name}: every {g.ii} clocks, latency {g.end + 1}, units {g.units}, {g.held_bits} bits held")
     if stale:
         raise SystemExit("out of date: " + ", ".join(stale))
+    if "--check" not in sys.argv:
+        for g in blocks: print(f"{g.name}: every {g.ii} clocks, latency {g.end + 1}, units {g.units}, {g.held_bits} bits held")
