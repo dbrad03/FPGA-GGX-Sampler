@@ -15,8 +15,9 @@ and for the tracer if it closes there, else 142.857.
 
 ## Queue
 
-1. [ ] The board design: `vivado/pt_build.tcl` to a bitstream at 166.667 MHz. The block
-       design validates; the build has to close with the processor around it.
+1. [ ] First run on the board: `deploy/pt_166.bit`, `sw/pt_server.py` there, `pt/view.py`
+       here. Check a few frames' state against `preview` to the bit, then the real frame
+       rate, then what the network and the ARM can carry.
 2. [ ] Move old frames to where they would now be seen while the camera turns, if the
        filtered picture on the real board still leaves something to gain.
 3. [ ] The head's face texture, if memory allows.
@@ -42,7 +43,8 @@ and for the tracer if it closes there, else 142.857.
   viewer.
 - 2026-12-26 First board build at 166.667 MHz: -0.088, seven endpoints, all the box
   test's cull distance rounded on its way out of memory. Now rounded when stored; same
-  answers in the same steps. Rebuilding.
+  answers in the same steps. **Second build closes: +0.030, hold +0.050**, 34,526 LUT,
+  142 DSP, 12,670 of 13,300 slices. `deploy/pt_166.bit` written, not yet run.
 - 2026-12-26 Close views keep the frame time and lose paths: at 13 ms, .54 paths a pixel
   at the default distance, .32 at 3.5, .26 at 2.2 (one a pixel would take 57 ms). RMS while
   turning slowly .064, .118, .159; after a second still .032, .074, .104. Noisy and
