@@ -15,9 +15,12 @@ and for the tracer if it closes there, else 142.857.
 
 ## Queue
 
-1. [ ] First run on the board: `deploy/pt_166.bit`, `sw/pt_server.py` there, `pt/view.py`
-       here. Check a few frames' state against `preview` to the bit, then the real frame
-       rate, then what the network and the ARM can carry.
+1. [ ] First run on the board, **held until Dylan answers the power question below**.
+       `sw/pt_deploy.sh xilinx@192.168.2.99 pt_166 check pt/out/check.npz` compares four
+       whole frames with the simulation to the bit. Then `serve` and `pt/view.py`: the
+       real frame rate, and what the network and the ARM can carry. The script has not
+       been run yet. The copy of `pt_166.bit` on the board is damaged; the script
+       replaces it.
 2. [ ] Move old frames to where they would now be seen while the camera turns, if the
        filtered picture on the real board still leaves something to gain.
 3. [ ] The head's face texture, if memory allows.
@@ -29,8 +32,13 @@ and for the tracer if it closes there, else 142.857.
 
 ## Questions, with what I am doing meanwhile
 
-- **When is the Zybo free?** Dylan's other project was on it on the evening of
-  2026-12-26. I look before each run and leave it alone unless it is clearly idle.
+- **What powers the Zybo, and did anyone switch it off on 2026-12-26 around 23:32?** It
+  had a power-on reset while I copied files to it, tandem still in the PL, my design
+  never loaded. If nobody did, the supply is weak. Vivado guesses 3.9 W for the chip with
+  the tracer in it, before the rest of the board; a USB 2 port gives 2.5 W, so it should
+  have a 5 V supply. Until I know, I load nothing.
+- **When is the Zybo free?** The Tandem session said on 2026-12-26 that it is done with it
+  for now. I look before each run.
 - **May the robot's picture go to an outside model API?** Assuming no. Claude answers
   the weights prompt inside a session instead.
 - **How much worse may the background get to clean up the robot?** Using the model's

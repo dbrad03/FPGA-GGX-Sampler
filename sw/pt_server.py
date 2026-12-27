@@ -29,11 +29,13 @@ LONGEST = 64 << 20
 class Board:
     """The real one. `regs` is pt_axi's registers, buffers are (array, physical address)."""
     def __init__(self, bitfile):
-        from pynq import Overlay, allocate
+        from pynq import Clocks, Overlay, allocate
         about = json.loads(Path(bitfile).with_suffix(".json").read_text())
         if about["wns_ns"] < 0: raise SystemExit("this bitstream does not meet timing")
         self.mhz = about["mhz"]
         self.overlay = Overlay(str(bitfile))
+        Clocks.set_pl_clk(0, round(1000 / self.mhz), 1)         # someone may have left another
+        if abs(Clocks.fclk0_mhz - self.mhz) > .1: raise SystemExit(f"the clock is {Clocks.fclk0_mhz} MHz, not {self.mhz}")
         self.regs = self.overlay.pt_0.mmio.array
         self.allocate = allocate
 
