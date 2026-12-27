@@ -8,10 +8,9 @@ This repository holds two designs for a Zybo Z7-20 board (Zynq-7020), one inside
   held on the chip, and shows it in a browser at 640 × 360. In simulation: **60 frames a second**
   at one path a pixel.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/svg/system-dark.svg">
-  <img alt="The PC steers and draws, the board's processor keeps frames going, the FPGA traces the light" src="docs/diagrams/svg/system.svg">
-</picture>
+![You drag on the PC, the board traces the light and sends back what changed](docs/diagrams/svg/system-scene.svg)
+
+![The PC steers and draws, the board's processor keeps frames going, the FPGA traces the light](docs/diagrams/svg/system.svg)
 
 **[See inside each block](docs/architecture.md)**, down to the arithmetic. For a version to click
 through, open `docs/diagrams/index.html` from a copy of this repository.
@@ -58,9 +57,10 @@ python sim/test_pt_shade.py
 python sim/test_bvh_traverse.py
 ```
 
-Whole frames run in Verilator (`sim/test_pt_core.py`, `sim/test_pt_frame.py`). The robot in the
-live demo comes from a private project and is not in this repository;
-[pt/README.md](pt/README.md) says how to make a scene from a model of your own.
+Whole frames run in Verilator (`sim/test_pt_core.py`, `sim/test_pt_frame.py`). For Seven, the
+robot of the live demo, use `pt/assets/seven_face.pts` in place of `pt/out/soup.pts`. It comes from
+[metal-wingsuit](https://github.com/dbrad03/metal-wingsuit), and [pt/README.md](pt/README.md) says how
+to make a scene from a model of your own.
 
 On the board, with [Vivado](vivado/pt_build.tcl) and a Zybo running PYNQ:
 

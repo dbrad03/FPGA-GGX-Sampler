@@ -9,8 +9,7 @@ weights file for `preview --allocate weights|both --weights FILE`:
 
     python pt/importance.py check pt/assets/seven_5000.pts WEIGHTS
 
-NOTHING HERE CONTACTS A SERVICE. The scene is private; who sees it is the owner's
-choice. The model never runs while rendering: its answer is a short table indexed
+NOTHING HERE CONTACTS A SERVICE. Who sees the scene is its owner's choice. The model never runs while rendering: its answer is a short table indexed
 by the part a ray hit first, so a poor answer costs noise and never correctness.
 """
 import colorsys, subprocess, sys

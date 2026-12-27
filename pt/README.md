@@ -7,10 +7,12 @@ that fits in on-chip memory, one path per pixel per frame, three rays at most.
     $P pt/scene.py seven_open.glb pt/assets/seven_5000.pts --tris 5000
     python pt/face.py pt/assets/seven_5000.pts pt/assets/seven_face.pts       the face, cut in
     make -C pt
-    pt/preview --scene pt/assets/seven_5000.pts --spp 1,16,256 --out pt/out/hw
-    pt/preview --scene pt/assets/seven_5000.pts --check 400000
+    pt/preview --scene pt/assets/seven_face.pts --spp 1,16,256 --out pt/out/hw
+    pt/preview --scene pt/assets/seven_face.pts --check 400000
 
-The scene comes from a private project, so `assets/` and `out/` are not tracked.
+Seven comes from [metal-wingsuit](https://github.com/dbrad03/metal-wingsuit): `seven_open.glb` is in its
+`farline/out/`. The finished scene, `assets/seven_face.*`, is kept here, so the last two lines work
+without the first two. Everything else in `assets/` and `out/` is not tracked.
 
 ## What is exact
 

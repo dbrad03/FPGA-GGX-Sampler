@@ -97,10 +97,11 @@ deploy/*.hwh
 # decimation. Regenerate a full log with sw/ggx_soak.py.
 sw/results/soak__ggx_2clk_125_200_f200__200MHz.csv
 
-# --- Path tracer model (pt/): the scene comes from a private project ---
+# --- Path tracer model (pt/): only the scene the demo shows is kept ---
 pt/preview
 pt/widths
-pt/assets/
+pt/assets/*
+!pt/assets/seven_face.*
 pt/out/
 
 # --- Path tracer board builds (vivado/pt_build.tcl) ---

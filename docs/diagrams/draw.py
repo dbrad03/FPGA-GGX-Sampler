@@ -2,19 +2,20 @@
 from html import escape
 
 KINDS = {"step": "step", "store": "store", "out": "out", "lane": "lane"}
-LIGHT = dict(bg="#ffffff", ink="#14161a", soft="#565c66", line="#6b727d", step="#ffffff", store="#fdf0cf", storeline="#b98a1d",
-             out="#eceef1", outline="#9aa1ab", lane="#d7efec", laneline="#0b6e66", zone="#f7f8f9", zoneline="#cfd4da", go="#0b5d63")
-DARK = dict(bg="#0d1117", ink="#eef1f5", soft="#a5adb8", line="#8d96a3", step="#1a212b", store="#3a2f12", storeline="#d6a739",
-            out="#262d37", outline="#77808c", lane="#0f3b38", laneline="#4cc2b5", zone="#121820", zoneline="#38414d", go="#5cc9bd")
+INK = dict(bg="#06070d", ink="#f2f6ff", soft="#a7b1c7", line="#4f6187", step="#0c1a2b", stepline="#22e6ff", store="#2a1d06", storeline="#ffb02e",
+           out="#141a28", outline="#8f9bb3", lane="#2b0f24", laneline="#ff5fae", zone="#0a0e19", zoneline="#2c3956", flow="#8ff4ff", go="#4dff9d")
 STYLE = """
 text{font-family:-apple-system,"Segoe UI",Inter,Roboto,"Helvetica Neue",Arial,sans-serif;fill:var(--ink)}
-.t{font-size:16px;font-weight:650}.s{font-size:13px;fill:var(--soft)}.m{font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:var(--soft)}
-.z{font-size:14px;font-weight:650;fill:var(--soft)}.l{font-size:13px;paint-order:stroke;stroke:var(--under,var(--bg));stroke-width:5px;stroke-linejoin:round}
-.box{stroke-width:1.4}.step{fill:var(--step);stroke:var(--line)}.store{fill:var(--store);stroke:var(--storeline)}
-.out{fill:var(--out);stroke:var(--outline)}.lane{fill:var(--lane);stroke:var(--laneline)}
+.t{font-size:16px;font-weight:700}.s{font-size:13px;fill:var(--soft)}.m{font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:var(--soft)}
+.z{font-size:14px;font-weight:650;fill:var(--soft)}.l{font-size:13px;paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
+.box{stroke-width:1.8}.halo{fill:none;stroke-width:7;opacity:.13}.step{fill:var(--step);stroke:var(--stepline)}.store{fill:var(--store);stroke:var(--storeline)}
+.out{fill:var(--out);stroke:var(--outline);stroke-dasharray:7 4}.lane{fill:var(--lane);stroke:var(--laneline)}
+.halo.step,.halo.store,.halo.lane{fill:none}
 .zone{fill:var(--zone);stroke:var(--zoneline);stroke-width:1.2}
-.e{fill:none;stroke:var(--line);stroke-width:1.7}.e.once{stroke-dasharray:6 5}.h{fill:var(--line)}
-.open{fill:var(--go)}
+.e{fill:none;stroke:var(--line);stroke-width:2}.e.once{stroke-dasharray:6 5}.h{fill:var(--flow)}.open{fill:var(--go)}
+.p{fill:none;stroke:var(--flow);stroke-width:3.4;stroke-linecap:round;stroke-dasharray:9 71;animation:pulse 1.5s linear infinite}.p.once{stroke:var(--storeline);animation-duration:4s}
+@keyframes pulse{from{stroke-dashoffset:80}to{stroke-dashoffset:0}}
+@media(prefers-reduced-motion:reduce){.p{display:none}}
 """
 
 
@@ -101,22 +102,23 @@ class Diagram:
     def body(self, links):
         out = []
         for x, y, w, h, title in self.zones:
-            out.append(f'<rect class="zone" x="{x}" y="{y}" width="{w}" height="{h}" rx="10"/><text class="z" x="{x + 14}" y="{y + 23}">{escape(title)}</text>')
+            out.append(f'<rect class="zone" x="{x}" y="{y}" width="{w}" height="{h}" rx="14"/><text class="z" x="{x + 14}" y="{y + 23}">{escape(title)}</text>')
         for e in self.edges:
             p = e["p"]
             (x0, y0), (x1, y1) = p[-2:]
             ux, uy = (x1 > x0) - (x1 < x0), (y1 > y0) - (y1 < y0)
             tip = f"{x1},{y1} {x1 - 9 * ux - 4.5 * uy},{y1 - 9 * uy - 4.5 * ux} {x1 - 9 * ux + 4.5 * uy},{y1 - 9 * uy + 4.5 * ux}"
             line = " ".join(f"{x:g},{y:g}" for x, y in [*p[:-1], (x1 - 6 * ux, y1 - 6 * uy)])
-            out.append(f'<polyline class="e{" once" if e["once"] else ""}" points="{line}"/><polygon class="h" points="{tip}"/>')
+            out.append(f'<polyline class="e{" once" if e["once"] else ""}" points="{line}"/><polyline class="p{" once" if e["once"] else ""}" points="{line}"/><polygon class="h" points="{tip}"/>')
         for k, b in self.boxes.items():
             x, y, w, h = b["x"], b["y"], b["w"], b["h"]
             rows = [("t", b["title"])] + ([("m", b["mono"])] if b["mono"] else []) + [("s", t) for t in b["lines"]]
             top = y + h / 2 - 17 * (len(rows) - 1) / 2 + 5
             text = "".join(f'<text class="{c}" x="{x + w / 2:g}" y="{top + 17 * i:g}" text-anchor="middle">{escape(t)}</text>' for i, (c, t) in enumerate(rows))
-            shape = f'<rect class="box {KINDS[b["kind"]]}" x="{x}" y="{y}" width="{w}" height="{h}" rx="{3 if b["kind"] == "store" else 8}"/>{text}'
+            halo = "" if b["kind"] == "out" else f'<rect class="halo {KINDS[b["kind"]]}" x="{x}" y="{y}" width="{w}" height="{h}" rx="{3 if b["kind"] == "store" else 12}"/>'
+            shape = f'{halo}<rect class="box {KINDS[b["kind"]]}" x="{x}" y="{y}" width="{w}" height="{h}" rx="{3 if b["kind"] == "store" else 12}"/>{text}'
             if b["zoom"] and links:
-                shape = f'<a href="#{b["zoom"]}" aria-label="Open {escape(b["title"])}">{shape}<path class="open" d="M{x + w - 19} {y + 8}h11v11z"/></a>'
+                shape = f'<a href="#{b["zoom"]}" aria-label="Open {escape(b["title"])}">{shape}<path class="open" d="M{x + w - 23} {y + 9}h13v13z"/></a>'
             out.append(shape)
         for e in self.edges:
             if not e["label"]: continue
@@ -124,17 +126,11 @@ class Diagram:
             out += [f'<text class="l" x="{x:g}" y="{y + 16 * i:g}" text-anchor="{anchor}">{escape(t)}</text>' for i, t in enumerate(lines)]
         return "".join(out)
 
-    def svg(self, colours):
-        ink = ";".join(f"--{k}:{v}" for k, v in colours.items())
-        return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {self.w} {self.h}" width="{self.w}" height="{self.h}" role="img" aria-label="{escape(self.claim)}" style="{ink}">'
-                f'<style>{flat(colours)}</style><rect width="{self.w}" height="{self.h}" fill="{colours["bg"]}"/>{self.body(False)}</svg>\n')
+    def svg(self):
+        css = STYLE                                          # colours written in: not every SVG viewer knows var()
+        for k, v in INK.items(): css = css.replace(f"var(--{k})", v)
+        return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {self.w} {self.h}" width="{self.w}" height="{self.h}" role="img" aria-label="{escape(self.claim)}">'
+                f'<style>{css.replace(chr(10), "")}</style><rect width="{self.w}" height="{self.h}" rx="12" fill="{INK["bg"]}"/>{self.body(False)}</svg>\n')
 
     def inline(self):
         return f'<svg viewBox="0 0 {self.w} {self.h}" role="group" aria-label="{escape(self.claim)}">{self.body(True)}</svg>'
-
-
-def flat(colours):
-    """The stylesheet with the colours written in: not every SVG viewer knows var()."""
-    css = STYLE.replace("var(--under,var(--bg))", colours["bg"])
-    for k in sorted(colours, key=len, reverse=True): css = css.replace(f"var(--{k})", colours[k])
-    return css.replace("\n", "")
