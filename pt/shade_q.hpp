@@ -115,7 +115,7 @@ inline V oct_decode(uint32_t a, uint32_t b, int bits) {
 // ---------------------------------------------------------------------------
 struct Material {
     int64_t base[3], f0[3];                 // 17 fractional bits
-    int64_t emit[3], last[3];               // RAD_W; `last` stands for the light after the last bounce
+    int64_t emit[3], last[3];               // RAD_W; `last` for the last bounce: emit and a guess at the light after it
     int64_t a2;                             // alpha squared, 17
     double alpha;                           // as UQ0.32 on the wire
     bool two;                               // has a matte lobe
@@ -227,6 +227,7 @@ inline Frame basis(V n) {
 }
 
 struct Surface { V p, n, ng; const Material* m; double alpha; int64_t a2; };
+inline void add_light(V& L, V thr, const int64_t* c);
 
 // p from the clipped origin, whose t the traversal measured.
 inline Surface at_triangle(const Scene& s, V at, V d, const Shading& t, int64_t dist, int64_t u, int64_t v) {
@@ -253,6 +254,26 @@ inline Surface at_floor(const Scene& s, V o, V d, int64_t t) {
     const uint32_t j = uint32_t(mul(f.p[0], s.kx) + s.cx + s.ripple[i]) >> 22;
     f.alpha = s.floor_alpha[j]; f.a2 = s.floor_a2[j];
     return f;
+}
+
+// A ray that met no triangle: the sky, or the floor through fog. The floor lies below
+// the whole model, so it only shows where that is missed. hdl/pt_miss.sv.
+struct Miss { bool live; V thr, L; Surface f; };
+inline Miss miss(const Scene& s, V o, V d, int64_t invd_y, bool flat_y, bool last, V thr, V L) {
+    Miss r{false, thr, L, {}};
+    const bool up = d[1] >= 0;
+    V glow = sky(s, {d[0], up ? d[1] : fix(.02, U), d[2]});
+    const int64_t t = flat_y ? int64_t(1) << 40 : wide(s.floor_y - o[1], invd_y) >> 15;
+    const int64_t far = t >> (U - 4);
+    if (up || far >= 512) { add_light(r.L, thr, glow.data()); return r; }         // sky, or all fog
+    const int64_t fog = s.fog[far] + rsh(mul(s.fog[far + 1] - s.fog[far], t & 8191), 13);
+    for (int c = 0; c < 3; ++c) glow[c] = rsh(mul(glow[c], fog), U);
+    add_light(r.L, thr, glow.data());
+    for (int c = 0; c < 3; ++c) r.thr[c] = rsh(mul(ONE - fog, thr[c]), U);
+    r.f = at_floor(s, o, d, t);
+    if (last) add_light(r.L, r.thr, s.floor.last);
+    r.live = !last;
+    return r;
 }
 
 inline V to_view(const Frame& f, V d) {

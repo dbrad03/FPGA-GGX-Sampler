@@ -62,6 +62,30 @@ SOURCES = {
         "curve_rom.sv",
         "pt_ray_setup.sv",
     ),
+    "pt_miss": _hdl(
+        "fifo_lutram.sv",
+        "curve_rom.sv",
+        "ram_2clk.sv",
+        "pt_miss.sv",
+    ),
+    "pt_hit": _hdl(
+        "fifo_lutram.sv",
+        "curve_rom.sv",
+        "ram_2clk.sv",
+        "pt_hit.sv",
+    ),
+    "pt_aim": _hdl(
+        "fifo_lutram.sv",
+        "curve_rom.sv",
+        "ram_2clk.sv",
+        "pt_aim.sv",
+    ),
+    "pt_bounce": _hdl(
+        "fifo_lutram.sv",
+        "curve_rom.sv",
+        "ram_2clk.sv",
+        "pt_bounce.sv",
+    ),
     "axis_bvh_slab2": _hdl(
         "axis_bvh_slab2.sv",
     ),

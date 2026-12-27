@@ -422,7 +422,7 @@ static q::Material material_q(Vec3 base, Vec3 f0, Vec3 emit, double alpha) {
     q::Material m{};
     for (int k = 0; k < 3; ++k) {
         m.base[k] = q::fix(base[k], q::U); m.f0[k] = q::fix(f0[k], q::U);
-        m.emit[k] = q::fix(emit[k], q::RAD_W); m.last[k] = q::fix((base[k] + f0[k]) * .15, q::RAD_W);
+        m.emit[k] = q::fix(emit[k], q::RAD_W); m.last[k] = q::fix(emit[k] + (base[k] + f0[k]) * .15, q::RAD_W);
     }
     m.alpha = alpha; m.a2 = q::fix(alpha * alpha, q::U); m.two = base.x > .05;
     return m;
@@ -449,12 +449,18 @@ static void prepare_q() {
     s.kx = std::llround(1.3 * step * turn); s.cx = std::llround(1.3 * qs.origin.x * turn);
     for (int i = 0; i < 1024; ++i) {
         const double x = std::sin((i + .5) / 1024 * 2 * 3.14159265358979), wet = .5 + .5 * x, alpha = .03 + .20 * wet * wet;
-        s.ripple[i] = std::llround(1.5 * x * turn);
-        s.floor_alpha[i] = alpha; s.floor_a2[i] = q::fix(alpha * alpha, q::U);
+        s.ripple[i] = std::llround(1.5 * x * turn / 16384) * 16384;      // 18 bits
+        // and 18 of alpha
+        s.floor_alpha[i] = std::ldexp(std::round(std::ldexp(alpha, 18)), -18); s.floor_a2[i] = q::fix(alpha * alpha, q::U);
     }
     for (int i = 0; i <= 512; ++i) { const double t = i / 16. / qs.scale; s.fog[i] = q::unit(q::fix(1 - std::exp(-t * t / 260), q::U)); }
     s.fog[512] = q::ONE - 1;
-    for (int j = 0; j < SKY_N; ++j) for (int i = 0; i < SKY_N; ++i) for (int k = 0; k < 3; ++k) s.sky[j][i][k] = q::fix(sky_map[j][i][k], q::RAD_W);
+    for (int j = 0; j < SKY_N; ++j) for (int i = 0; i < SKY_N; ++i) {
+        int64_t* c = s.sky[j][i]; int e = 0;                    // three nine-bit numbers and a shift, 31 bits
+        for (int k = 0; k < 3; ++k) c[k] = q::fix(sky_map[j][i][k], q::RAD_W);
+        while (std::max({c[0], c[1], c[2]}) >> e > 511) ++e;
+        for (int k = 0; k < 3; ++k) c[k] = std::min<int64_t>(511, q::rsh(c[k], e)) << e;
+    }
 }
 
 // --dump-rtl: a ray and what setup makes of it, for sim/test_pt_ray_setup.py.
@@ -503,6 +509,121 @@ static bool dump_setup(const std::string& path) {
     return true;
 }
 
+// --dump-rtl: what each shading block is given and what it answers, one event a line,
+// for sim/test_pt_shade.py. A field that means nothing is written as x.
+static FILE* shade_file[5];
+enum { MISS, HIT, AIM, BOUNCE, NOISE };       // NOISE: misses again, with noise in every table
+struct Line {
+    std::string s;
+    Line& operator()(int64_t v) { s += std::to_string(v) + ' '; return *this; }
+    Line& operator()(const q::V& v, bool care = true) { for (int64_t x : v) care ? (*this)(x) : x_(); return *this; }
+    Line& x_() { s += "x "; return *this; }
+    Line& opt(int64_t v, bool care) { return care ? (*this)(v) : x_(); }
+    void to(int f) { static std::mutex m; std::lock_guard<std::mutex> lock(m); std::fprintf(shade_file[f], "%s\n", s.c_str()); }
+};
+static void dump_miss(q::V o, q::V d, int64_t invd, bool flat, bool last, q::V thr, q::V L, const q::Miss& m, int to = MISS) {
+    Line()(o)(d)(invd)(flat)(last)(thr)(L)(m.live)(m.L)(m.thr, m.live)(m.f.p, m.live)
+        .opt(std::llround(std::ldexp(m.f.alpha, 18)), m.live).opt(m.f.a2, m.live).to(to);
+}
+static void dump_hit(q::V at, q::V d, int64_t t, int64_t u, int64_t v, const q::Shading& r, const int64_t* c, q::V thr, q::V L0, const q::Surface& f, q::V L) {
+    Line l; l(at)(d)(t)(u)(v);
+    for (const auto& n : r.n) l(n[0])(n[1]);
+    l(r.ng[0])(r.ng[1])({c[0], c[1], c[2]})(thr)(L0)(f.p)(f.n)(f.ng)(L).to(HIT);
+}
+static void dump_aim(const q::Surface& f, q::V d, const q::Frame& b, q::V wo, q::V o) {
+    Line()(f.p)(f.n)(f.ng)(d)(b.x)(b.y)(wo)(o).to(AIM);
+}
+static void dump_bounce(uint32_t w1, uint32_t w2, const q::Surface& f, const q::Frame& b, bool matte, q::V wo, q::V thr0, bool live, q::V thr, q::V d) {
+    const q::Material& m = *f.m;
+    Line()(w1)(w2)(b.x)(b.y)(b.n)(f.ng)(wo)(thr0)({m.base[0], m.base[1], m.base[2]})({m.f0[0], m.f0[1], m.f0[2]})
+        (f.a2)(m.two)(matte)(live)(thr, live)(d, live).to(BOUNCE);
+}
+
+static bool dump_tables(const q::Scene& s, FILE* f) {
+    std::fprintf(f, "%lld %lld %lld %lld %lld %lld %lld %lld\n", (long long)s.floor_y, (long long)s.kx, (long long)(s.cx & 0xffffffff), (long long)s.kz, (long long)(s.cz & 0xffffffff),
+                 (long long)s.floor.last[0], (long long)s.floor.last[1], (long long)s.floor.last[2]);
+    for (int i = 0; i < q::SKY_N * q::SKY_N; ++i) {             // three nine-bit numbers and a shift
+        const int64_t* c = s.sky[i / q::SKY_N][i % q::SKY_N]; int e = 0;
+        while (std::max({c[0], c[1], c[2]}) >> e > 511) ++e;
+        for (int k = 0; k < 3; ++k) if (c[k] >> e << e != c[k]) { std::fprintf(stderr, "sky texel %d does not fit its format\n", i); return false; }
+        std::fprintf(f, "%lld%c", (long long)(int64_t(e) << 27 | (c[2] >> e) << 18 | (c[1] >> e) << 9 | c[0] >> e), i % 1024 == 1023 ? '\n' : ' ');
+    }
+    for (int i = 0; i <= 512; ++i) std::fprintf(f, "%lld ", (long long)s.fog[i]);
+    std::fputc('\n', f);
+    for (int i = 0; i < 1024; ++i) std::fprintf(f, "%lld ", (long long)((s.ripple[i] >> 14) & 0x3ffff));
+    std::fputc('\n', f);
+    for (int i = 0; i < 1024; ++i) std::fprintf(f, "%lld ", (long long)(std::llround(std::ldexp(s.floor_alpha[i], 18)) << 18 | s.floor_a2[i]));
+    std::fputc('\n', f);
+    return true;
+}
+
+// The host's tables, then events no frame would often have.
+static bool dump_shade(const std::string& base) {
+    const char* name[] = {"_miss.txt", "_hit.txt", "_aim.txt", "_bounce.txt", "_noise_miss.txt"};
+    for (int i = 0; i < 5; ++i) if (!(shade_file[i] = std::fopen((base + name[i]).c_str(), "w"))) return false;
+    const q::Scene& s = scene_q;
+    if (!dump_tables(s, shade_file[MISS])) return false;
+    std::fprintf(shade_file[AIM], "%lld\n", (long long)s.lift);
+
+    uint32_t seed = 11; auto rnd = [&](int64_t n) { seed = fmix32(seed + 0x9e3779b9u); return int64_t(seed % uint64_t(n)); };
+    auto dir = [&] {
+        q::V v; const int small = int(rnd(4)) ? 0 : int(rnd(3)) + 1;         // now and then an axis or two near zero
+        for (int a = 0; a < 3; ++a) v[a] = small && a != small - 1 ? rnd(41) - 20 : rnd(1 << 18) - (1 << 17);
+        return q::normalize(v);
+    };
+    auto col = [&](int64_t top) { q::V v; const int64_t m = rnd(3) ? top : top >> rnd(17); for (int64_t& x : v) x = rnd(2) ? m - 1 - rnd(std::min<int64_t>(m, 9)) : rnd(m); return v; };
+    q::Scene noise = s;
+    for (auto& row : noise.sky) for (auto& c : row) { const int e = int(rnd(16)); for (int64_t& x : c) x = (256 + rnd(256)) << e; }
+    for (int64_t& x : noise.fog) x = rnd(q::ONE);
+    for (int64_t& x : noise.ripple) x = (rnd(1 << 18) - (1 << 17)) * 16384;
+    for (double& x : noise.floor_alpha) x = std::ldexp(double(rnd(1 << 18)), -18);
+    for (int64_t& x : noise.floor_a2) x = rnd(1 << 18);
+    for (int64_t& x : noise.floor.last) x = rnd(1 << 22);
+    if (!dump_tables(noise, shade_file[NOISE])) return false;
+    for (int i = 0; i < 4000; ++i) {
+        q::V o, d = dir(), thr = col(1 << 17), L = col(1 << 22);
+        if (i % 2) {                            // the edge of the sky map: behind, and near an axis plane
+            const int a = int(rnd(2));
+            d[a] = rnd(1 << (i % 13)) - (1 << (i % 13)) / 2; d[1 - a] = rnd(1 << 17); d[2] = -(1 + rnd(1 << 17));
+            d = q::normalize(d);
+        } else if (i % 4) d[1] = -std::llabs(d[1]);
+        for (int a = 0; a < 3; ++a) o[a] = rnd(1 << 22) - (1 << 21);
+        o[1] = s.floor_y + 1 + rnd(int64_t(1) << (i % 23));
+        const q::Setup in = q::setup(s, o, d); const bool last = i % 5 == 0;
+        dump_miss(o, d, in.invd[1], in.flat[1], last, thr, L, q::miss(noise, o, d, in.invd[1], in.flat[1], last, thr, L), NOISE);
+    }
+    for (int i = 0; i < 3000; ++i) {
+        q::V o, d = dir(), thr = col(1 << 17), L = col(1 << 24);
+        if (i % 4) d[1] = -std::llabs(d[1]);
+        for (int a = 0; a < 3; ++a) o[a] = rnd(1 << 22) - (1 << 21);
+        o[1] = s.floor_y + 1 + rnd(int64_t(1) << (i % 20));
+        const q::Setup in = q::setup(s, o, d); const bool last = i % 5 == 0;
+        dump_miss(o, d, in.invd[1], in.flat[1], last, thr, L, q::miss(s, o, d, in.invd[1], in.flat[1], last, thr, L));
+
+        q::Shading t = s.tri[size_t(rnd(int64_t(s.tri.size())))]; q::V at;
+        if (i % 3 == 0) for (auto& n : t.n) for (uint16_t& x : n) x = uint16_t(rnd(1 << 11));      // normals that all but cancel
+        const int64_t u = rnd(4097), v = rnd(4097 - u), dist = rnd(7 << 20);
+        for (int a = 0; a < 3; ++a) at[a] = s.lo[a] + rnd(s.hi[a] - s.lo[a] + 1);
+        d = dir();
+        q::Surface f = q::at_triangle(s, at, d, t, dist, u, v);
+        const q::V c = col(1 << 24); q::V L1 = L; q::add_light(L1, thr, c.data());
+        dump_hit(at, d, dist, u, v, t, c.data(), thr, L, f, L1);
+
+        if (i % 2) f.n = dir();
+        const q::Frame b = q::basis(f.n); const q::V wo = q::to_view(b, d);
+        dump_aim(f, d, b, wo, q::leave(s, f));
+
+        q::Material m{}; const q::V base = col(1 << 17), f0 = col(1 << 17);
+        for (int k = 0; k < 3; ++k) { m.base[k] = base[k]; m.f0[k] = f0[k]; }
+        m.two = rnd(2); f.m = &m; f.a2 = 1 + (rnd(3) ? rnd(300) : rnd((1 << 17) - 1));
+        const bool matte = m.two && rnd(2); const uint32_t w1 = uint32_t(rnd(1 << 16)), w2 = uint32_t(rnd(1 << 16));
+        q::V thr1 = thr, d1 = d;
+        const bool live = q::bounce(f, b, matte, wo, q::normalize(q::oct_decode(w1, w2, 16)), thr1, d1);
+        dump_bounce(w1, w2, f, b, matte, wo, thr, live, thr1, d1);
+    }
+    return true;
+}
+
 static Vec3 path_q(q::V o, q::V d, uint32_t pixel, uint32_t index, Stats& st, int& first) {
     const q::Scene& s = scene_q;
     q::V L{}, thr{1 << q::THR_W, 1 << q::THR_W, 1 << q::THR_W};
@@ -523,21 +644,18 @@ static Vec3 path_q(q::V o, q::V d, uint32_t pixel, uint32_t index, Stats& st, in
         q::Surface f;
         if (h.tri >= 0) {
             f = q::at_triangle(s, in.at, d, s.tri[size_t(h.tri)], h.t, h.u, h.v);
-            q::add_light(L, thr, f.m->emit);
+            const bool last = k == opt.bounces;
+            const q::V L0 = L;
+            q::add_light(L, thr, last ? f.m->last : f.m->emit);
+            if (shade_file[0] && st.rays % 31 == 0) dump_hit(in.at, d, h.t, h.u, h.v, s.tri[size_t(h.tri)], last ? f.m->last : f.m->emit, thr, L0, f, L);
+            if (last) return light();
         } else {
-            // The floor lies below the whole model, so it only shows where that is missed.
-            if (d[1] >= 0) { q::add_light(L, thr, q::sky(s, d).data()); return light(); }
-            const int64_t t = in.flat[1] ? int64_t(1) << 40 : q::wide(s.floor_y - o[1], in.invd[1]) >> 15;
-            const int64_t far = t >> (q::U - 4);
-            q::V glow = q::sky(s, {d[0], q::fix(.02, q::U), d[2]});
-            if (far >= 512) { q::add_light(L, thr, glow.data()); return light(); }      // all fog
-            const int64_t fog = s.fog[far] + q::rsh(q::mul(s.fog[far + 1] - s.fog[far], t & 8191), 13);
-            for (int c = 0; c < 3; ++c) glow[c] = q::rsh(q::mul(glow[c], fog), q::U);
-            q::add_light(L, thr, glow.data());
-            for (int c = 0; c < 3; ++c) thr[c] = q::rsh(q::mul(q::ONE - fog, thr[c]), q::U);
-            f = q::at_floor(s, o, d, t);
+            const q::Miss m = q::miss(s, o, d, in.invd[1], in.flat[1], k == opt.bounces, thr, L);
+            if (shade_file[0] && st.rays % 31 == 0) dump_miss(o, d, in.invd[1], in.flat[1], k == opt.bounces, thr, L, m);
+            L = m.L; thr = m.thr;
+            if (!m.live) return light();
+            f = m.f;
         }
-        if (k == opt.bounces) { q::add_light(L, thr, f.m->last); return light(); }
 
         // The Command, and the Lane's answer
         const uint32_t turn = hash_combine(pixel, uint32_t(k));
@@ -552,9 +670,12 @@ static Vec3 path_q(q::V o, q::V d, uint32_t pixel, uint32_t index, Stats& st, in
         const Vec3 view = matte ? Vec3{0, 0, 1} : Vec3{std::ldexp(double(wo[0]), -q::U), std::ldexp(double(wo[1]), -q::U), std::ldexp(double(wo[2]), -q::U)};
         double a1, a2;
         oct_project(sample_ggx_vndf(u1, u2, view, matte ? 1 - std::ldexp(1.0, -32) : f.alpha), a1, a2);
-        const q::V word = q::normalize(q::oct_decode(oct_quantize(a1, 16), oct_quantize(a2, 16), 16));
-        if (!q::bounce(f, b, matte, wo, word, thr, d)) return light();
+        const uint32_t w1 = oct_quantize(a1, 16), w2 = oct_quantize(a2, 16);
+        const q::V word = q::normalize(q::oct_decode(w1, w2, 16)), d0 = d, thr0 = thr;
+        const bool live = q::bounce(f, b, matte, wo, word, thr, d);
         o = q::leave(s, f);
+        if (shade_file[0] && st.rays % 31 == 0) { dump_aim(f, d0, b, wo, o); dump_bounce(w1, w2, f, b, matte, wo, thr0, live, thr, d); }
+        if (!live) return light();
     }
 }
 
@@ -917,7 +1038,7 @@ int main(int argc, char** argv) {
     if (!opt.vectors.empty() && !(vec_file = std::fopen(opt.vectors.c_str(), "w"))) { std::perror(opt.vectors.c_str()); return 1; }
     if (!opt.dump.empty()) {
         if (!opt.hw || pairs > 8192 || mesh.tris.size() > 8192 || big > 4 || bvh.stats.max_depth > 16) { std::fprintf(stderr, "the scene does not fit the RTL's memories\n"); return 1; }
-        if (!dump_scene(opt.dump) || !dump_setup(opt.dump + "_setup.txt")) { std::perror(opt.dump.c_str()); return 1; }
+        if (!dump_scene(opt.dump) || !dump_setup(opt.dump + "_setup.txt") || !dump_shade(opt.dump)) { std::perror(opt.dump.c_str()); return 1; }
     }
     if (opt.check) { int bad = self_check(opt.check); if (vec_file) std::fclose(vec_file); return bad; }
 
@@ -941,6 +1062,6 @@ int main(int argc, char** argv) {
     double khz = 1e6 / 6, box = s.steps / fr / khz, tri = s.tris / fr / khz, cmd = (s.commands - s.matte) / fr * 17 / khz;
     std::printf("floor on frame time at 166.667 MHz: box %.1f ms, triangles %.1f ms, Commands %.1f ms\n", box, tri, cmd);
     if (opt.hw) std::printf("operand bits: s %d, e %d, d %d, p/q %d, sums %d; origins out of range %llu\n", bits(s.w.s), bits(s.w.e), bits(s.w.d), bits(s.w.pq), bits(s.w.acc), (unsigned long long)s.origin_oob);
-    if (ray_file) { std::fclose(ray_file); std::fclose(setup_file); }
+    if (ray_file) { std::fclose(ray_file); std::fclose(setup_file); for (FILE* f : shade_file) std::fclose(f); }
     std::printf("%.1f s on this CPU\n", sec);
 }

@@ -15,12 +15,13 @@ and for the tracer if it closes there, else 142.857.
 
 ## Queue
 
-1. [ ] Shading RTL (`q::at_triangle`, `at_floor`, `basis`, `bounce`, `sky`): a hit every
-       10 clocks, multipliers shared, bit for bit.
+1. [ ] Top level, moved up: it decides whether the paper frame rates are real. Path
+       state in LUT RAM by tag, the loop setup, traversal, miss or hit, aim, sampler,
+       bounce; materials and per-triangle words (about 24 BRAM); simulated end to end
+       against `preview`, pixel for pixel. Then its cycles per frame, then its fit.
 2. [ ] Reproject old frames while the camera moves: how much cleaner, at what cost.
 3. [ ] The head's face texture, if memory allows.
-4. [ ] Top level: tracer, sampler, frame buffer writes, simulated end to end.
-5. [ ] On the board, once it is free (`sudo` is sorted): the golden Commands
+4. [ ] On the board, once it is free (`sudo` is sorted): the golden Commands
        on `ggx_2clk_125_166_btt20_i17`,
        then matte and start-index Commands against words from simulation, then the
        real cycle cost of short Commands. The PL last held `tandem` (its bitstream is
@@ -37,6 +38,11 @@ and for the tracer if it closes there, else 142.857.
 
 ## Done
 
+- 2026-12-26 Shading RTL: `pt_miss`, `pt_hit`, `pt_aim`, `pt_bounce`, written by
+  `hdl/gen/shade.py` and bit for bit with `shade_q.hpp`. Alone at 6.000 ns: +0.272,
+  +0.102, +0.432, +0.433; together 17 DSP, 9,022 LUT, 22.5 BRAM. Each under 12 ms a
+  frame on paper. With sampler, traversal and ray setup: 136 of 220 DSP, 85 of 140
+  BRAM, about 27,700 of 53,200 LUT, before path state, triangle words and frame store.
 - 2026-12-26 Ray setup RTL (`pt_ray_setup.sv`): a ray every 3 clocks, bit for bit on
   20,000 rays; deliberate faults caught. Alone at 6.000 ns: +0.836, 4 DSP, 785 LUT, 1
   BRAM. Its table is computed in the RTL; Vivado's copy matches the model's.

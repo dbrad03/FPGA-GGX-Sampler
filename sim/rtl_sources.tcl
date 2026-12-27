@@ -218,6 +218,38 @@ set RTL_SOURCES(axis_trig_lut) [list \
   $_rtl_dir/axis_trig_lut.sv \
 ]
 
+set RTL_SOURCES(pt_aim) [list \
+  $_rtl_dir/ggx_latency_pkg.sv \
+  $_rtl_dir/fifo_lutram.sv \
+  $_rtl_dir/curve_rom.sv \
+  $_rtl_dir/ram_2clk.sv \
+  $_rtl_dir/pt_aim.sv \
+]
+
+set RTL_SOURCES(pt_bounce) [list \
+  $_rtl_dir/ggx_latency_pkg.sv \
+  $_rtl_dir/fifo_lutram.sv \
+  $_rtl_dir/curve_rom.sv \
+  $_rtl_dir/ram_2clk.sv \
+  $_rtl_dir/pt_bounce.sv \
+]
+
+set RTL_SOURCES(pt_hit) [list \
+  $_rtl_dir/ggx_latency_pkg.sv \
+  $_rtl_dir/fifo_lutram.sv \
+  $_rtl_dir/curve_rom.sv \
+  $_rtl_dir/ram_2clk.sv \
+  $_rtl_dir/pt_hit.sv \
+]
+
+set RTL_SOURCES(pt_miss) [list \
+  $_rtl_dir/ggx_latency_pkg.sv \
+  $_rtl_dir/fifo_lutram.sv \
+  $_rtl_dir/curve_rom.sv \
+  $_rtl_dir/ram_2clk.sv \
+  $_rtl_dir/pt_miss.sv \
+]
+
 set RTL_SOURCES(pt_ray_setup) [list \
   $_rtl_dir/ggx_latency_pkg.sv \
   $_rtl_dir/delay_line.sv \

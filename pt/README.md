@@ -60,9 +60,7 @@ Operands at 17 fractional bits, p and q at 25. Over 400,000 rays the traversal l
 no hit. Against double precision 5 of 212,308 hits were missed, 30 were extra and
 100 landed more than 1 mm away.
 
-**Ray setup and shading, in integers** (`shade_q.hpp`; ray setup is RTL,
-`hdl/pt_ray_setup.sv`, a ray every 3 clocks; shading is not yet): in `hw` mode a
-path is integers from the camera ray to the light it adds, except the sampler's own
+**Ray setup and shading, in integers** (`shade_q.hpp`), now RTL, below: in `hw` mode a path is integers from the camera ray to the light it adds, except the sampler's own
 formula. Every divide and square root is a 1,024-entry table and one multiply. Every
 product fits one DSP48E1, or two for the scene-box clip and the floor's distance;
 `make -C pt widths` builds a copy that stops if one does not. 256 paths, against
@@ -75,9 +73,25 @@ double precision, RMS as displayed:
 | sky | -0.4% | .007 |
 
 Clipping rays to the scene box takes six compares and no slab test, and dropped none
-of 53,006 rays that hit. A hit takes about 75 multiplies and there are about 11 clocks
-for each at 60 frames a second, so shading wants around 10 DSPs, shared. The tables
-and per-triangle shading words come to roughly 35 block RAMs, half of it the sky.
+of 53,006 rays that hit.
+
+**Shading, now RTL** (`hdl/pt_ray_setup.sv` and four blocks written by
+`hdl/gen/shade.py`, simulated): each bit for bit with `shade_q.hpp` on thousands of
+events of a real frame and thousands of made-up ones, noise in every table included.
+Paper time is for one path a pixel at 166.667 MHz.
+
+| block | a new one every | asked for, per frame | time |
+|---|---|---|---|
+| `pt_ray_setup`: 1/d, clip to the scene box | 3 clocks | 416,000 rays | 7.5 ms |
+| `pt_miss`: sky, fog, floor | 5 | 368,000 | 11.0 |
+| `pt_hit`: point and normals on a triangle | 12 | 47,000 | 3.4 |
+| `pt_aim`: frame for the Command, next origin | 10 | 188,000 | 11.3 |
+| `pt_bounce`: Sample to direction and weight | 10 | 188,000 | 11.3 |
+
+`hdl/gen/pipe.py` takes the arithmetic as Python expressions that know their ranges,
+shares multipliers between steps and registers what has to wait. The same expressions
+run in Python, so a wrong formula and wrong RTL show up apart. To change a block edit
+`hdl/gen/shade.py`, run it, then `sim/test_pt_shade.py`.
 
 **Sobol start index:** every Burst starts at index 0 today, so a pixel can only
 change its seed from frame to frame. Continuing the sequence instead (`--sequence
